@@ -1,0 +1,79 @@
+"""Tool operations used by the MCP server. Each one returns a JSON object."""
+
+import logging
+from typing import Any
+
+from sms_gateway_mcp.attachments import MAX_RAW_ATTACHMENT_BYTES, prepare_attachments
+from sms_gateway_mcp.errors import GatewayError
+from sms_gateway_mcp.gateway import GatewayClient
+from sms_gateway_mcp.gbconfig import list_bots as read_bots
+
+logger = logging.getLogger("sms_gateway_mcp.service")
+
+
+def send_sms(
+    phone_numbers: list[str],
+    text: str,
+    wait_for_sent: bool = True,
+    timeout_seconds: int = 30,
+    *,
+    client: GatewayClient | None = None,
+) -> dict[str, Any]:
+    try:
+        gateway = client or GatewayClient.from_env()
+        return gateway.send_sms(phone_numbers, text, wait_for_sent, timeout_seconds)
+    except GatewayError as exc:
+        return {"ok": False, "error": str(exc)}
+    except Exception:  # noqa: BLE001 -- the message may contain a credential
+        logger.warning("send_sms failed")
+        return {"ok": False, "error": "The request could not be completed."}
+
+
+def send_mms(
+    phone_numbers: list[str],
+    text: str,
+    attachment_paths: list[str],
+    subject: str | None = None,
+    wait_for_sent: bool = True,
+    timeout_seconds: int = 45,
+    *,
+    client: GatewayClient | None = None,
+    attachment_limit: int = MAX_RAW_ATTACHMENT_BYTES,
+) -> dict[str, Any]:
+    try:
+        attachments = prepare_attachments(attachment_paths, max_bytes=attachment_limit)
+        gateway = client or GatewayClient.from_env()
+        return gateway.send_mms(
+            phone_numbers,
+            text,
+            attachments,
+            subject,
+            wait_for_sent,
+            timeout_seconds,
+        )
+    except GatewayError as exc:
+        return {"ok": False, "error": str(exc)}
+    except Exception:  # noqa: BLE001 -- the message may contain a credential
+        logger.warning("send_mms failed")
+        return {"ok": False, "error": "The request could not be completed."}
+
+
+def get_message_status(message_id: str, *, client: GatewayClient | None = None) -> dict[str, Any]:
+    try:
+        gateway = client or GatewayClient.from_env()
+        return gateway.get_message(message_id)
+    except GatewayError as exc:
+        return {"ok": False, "error": str(exc)}
+    except Exception:  # noqa: BLE001 -- the message may contain a credential
+        logger.warning("get_message_status failed")
+        return {"ok": False, "error": "The request could not be completed."}
+
+
+def list_bots(config_path: str | None = None, *, env: dict[str, str] | None = None) -> dict[str, Any]:
+    try:
+        return read_bots(config_path, env)
+    except GatewayError as exc:
+        return {"ok": False, "error": str(exc)}
+    except Exception:  # noqa: BLE001 -- the message may contain a credential
+        logger.warning("list_bots failed")
+        return {"ok": False, "error": "The config could not be read."}

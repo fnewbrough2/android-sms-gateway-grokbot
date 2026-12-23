@@ -295,6 +295,8 @@ A failed delivery is repeated after 5 s, 10 s, 20 s and so on, up to 6 hours apa
 
 **Local server** offers the same API on port 8080 of the phone. It is off by default. Turn it on in **Settings > Advanced**. The addresses and the login are under "Local Server…" there. Android 17 needs a permission for that and asks for it when the gateway starts. It is worded as access to "nearby devices". The API is described in the app's own `/docs` page. New fields for webhooks are `authMode` and `secret`, which is never returned.
 
+**MCP.** [mcp/README.md](mcp/README.md) is a Python server for Cursor, Claude Desktop, Claude Code, and other MCP clients. It sends SMS and MMS through the Cloud Server or the Local Server and reads delivery status. The login stays in environment variables.
+
 `POST /messages/reply` (and `POST /message/reply`) types a reply into the RCS or MMS notification that is still on screen, using the `conversationKey` or `conversationTitle` from the webhook. The scope is `messages:send`. If that notification is gone, a `phoneNumber` on the request is sent as a normal SMS. A group with no open reply and no number returns HTTP 410. See [MMS](docs/MMS.md#replying-into-an-rcs-or-mms-group).
 
 For Tailscale, install Tailscale on the phone and use the phone's Tailscale address with port 8080. Only devices in your tailnet can reach that address. This setup has not been tested yet.
@@ -325,6 +327,8 @@ If you built the same thing with a Cloudflare Worker, MacroDroid or the original
 sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
 ./gradlew testDebugUnitTest lintDebug assembleDebug
 python3 -m unittest discover -s tools
+pip install -e "./mcp[images]"
+python3 -m unittest discover -s mcp/tests
 ```
 
 [Android CI](.github/workflows/android-ci.yml) runs the same commands for every pull request and every push to `main`, checks the 16 KB alignment of the APK and its native libraries, and uploads the debug APK. A tag that starts with `v` also builds a signed release APK and attaches it to a GitHub release.

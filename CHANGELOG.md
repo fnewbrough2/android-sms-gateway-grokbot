@@ -8,6 +8,12 @@ The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capco
 
 - Webhook filters on the Grok Bot tab. A blocklist or allowlist rule matches a sender (a phone number, short code, or name), a keyword, or a prefix, and each rule can be turned off. A blocklist drops the message before routing or webhook dispatch. Messages that match no prefix, contact or group rule, or allowlist still go to the default bot unless the unmatched policy is set to drop them. An optional guard ignores a text this phone just sent, so mapping your own number to a bot does not loop when the bot texts back. The same settings import from the optional `filters` object in a version 1 `.gbconfig` file. A file without `filters` imports as before.
 
+## Unreleased
+
+### Added
+
+- An MCP server under `mcp/` that sends SMS and MMS through the Cloud Server or the Local Server and reads delivery status. Webhook URLs and bot secrets are left out of `list_bots`.
+
 ## 5
 
 ### Added

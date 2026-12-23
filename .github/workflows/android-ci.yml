@@ -81,7 +81,7 @@ jobs:
           if-no-files-found: ignore
 
   config-tool:
-    name: Test the config generator
+    name: Test the Python tools
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -90,7 +90,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r tools/requirements.txt
+      - run: pip install -e "./mcp[images]"
       - run: python3 -m unittest discover -s tools -v
+      - run: python3 -m unittest discover -s mcp/tests -v
 
   python-lint:
     name: Lint the Python tools
@@ -102,7 +104,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install ruff==0.17.8
-      - run: ruff check tools
+      - run: ruff check tools mcp
 
   secrets:
     name: Scan for secrets
