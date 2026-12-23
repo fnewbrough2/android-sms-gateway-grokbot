@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "bots": [
+    {
+      "id": "atlas",
+      "name": "Atlas",
+      "prefix": "atlas:",
+      "webhookUrl": "https://example.com/hooks/atlas",
+      "authMode": "bearer",
+      "enabled": true,
+      "isDefault": true
+    },
+    {
+      "id": "juno",
+      "name": "Juno",
+      "prefix": "juno:",
+      "webhookUrl": "https://example.com/hooks/juno",
+      "authMode": "hmac-sha256",
+      "enabled": true,
+      "isDefault": false
+    }
+  ],
+  "filters": {
+    "allowedSenders": ["+1-555-555-0102"],
+    "dropOtp": true,
+    "dedupWindowSeconds": 30
+  }
+}

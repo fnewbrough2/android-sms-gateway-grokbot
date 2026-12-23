@@ -37,7 +37,12 @@ class SetupSkillTest(unittest.TestCase):
         env = {"GBCONFIG_PASSPHRASE": PASSPHRASE, "GBCONFIG_WEBHOOK_SECRET": SECRET, **env}
         return subprocess.run(
             [sys.executable, "-c", SCRIPT],
-            input=json.dumps(routes), env={**os.environ, **env}, cwd=self.folder, capture_output=True, text=True,
+            check=False,
+            input=json.dumps(routes),
+            env={**os.environ, **env},
+            cwd=self.folder,
+            capture_output=True,
+            text=True,
         )
 
     def read_config(self):

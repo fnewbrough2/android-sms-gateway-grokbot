@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "bots": [
+    {
+      "id": "atlas",
+      "webhookUrl": "https://example.com/hooks/atlas",
+      "authMode": "basic"
+    }
+  ]
+}

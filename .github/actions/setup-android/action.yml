@@ -1,0 +1,84 @@
+name: Set up JDK, Gradle, and Android SDK
+description: >-
+  Restores the Gradle dependency cache and the Android SDK packages this repo
+  compiles with. Does not read or write signing keys.
+
+inputs:
+  java-version:
+    description: Temurin JDK version
+    required: false
+    default: "21"
+  android-packages:
+    description: Space-separated sdkmanager package list
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set up JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v6
+
+    - name: Resolve the Android SDK path
+      id: sdk
+      shell: bash
+      run: |
+        home="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+        if [ -z "$home" ]; then
+          echo "::error::ANDROID_HOME is not set on this runner"
+          exit 1
+        fi
+        mkdir -p "$home/platforms" "$home/build-tools" "$home/platform-tools" "$home/cmdline-tools" "$home/licenses"
+        echo "home=$home" >> "$GITHUB_OUTPUT"
+        echo "ANDROID_HOME=$home" >> "$GITHUB_ENV"
+        echo "ANDROID_SDK_ROOT=$home" >> "$GITHUB_ENV"
+
+    - name: Compute the Android SDK cache key
+      id: cache-key
+      shell: bash
+      env:
+        ANDROID_PACKAGES: ${{ inputs.android-packages }}
+      run: |
+        files=(
+          gradle/wrapper/gradle-wrapper.properties
+          build.gradle
+          settings.gradle
+          gradle.properties
+          app/build.gradle
+        )
+        for file in "${files[@]}"; do
+          if [ ! -f "$file" ]; then
+            echo "::error::Missing $file, which the SDK cache key depends on"
+            exit 1
+          fi
+        done
+        versions="$(sha256sum "${files[@]}" | sha256sum | awk '{print $1}')"
+        packages="$(printf '%s' "$ANDROID_PACKAGES" | sha256sum | awk '{print $1}')"
+        echo "key=android-sdk-${RUNNER_OS}-${versions}-${packages}" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Android SDK packages
+      uses: actions/cache@v6
+      with:
+        path: |
+          ${{ steps.sdk.outputs.home }}/platforms
+          ${{ steps.sdk.outputs.home }}/build-tools
+          ${{ steps.sdk.outputs.home }}/platform-tools
+          ${{ steps.sdk.outputs.home }}/cmdline-tools
+          ${{ steps.sdk.outputs.home }}/licenses
+        key: ${{ steps.cache-key.outputs.key }}
+
+    - name: Install the Android SDK packages
+      shell: bash
+      env:
+        ANDROID_PACKAGES: ${{ inputs.android-packages }}
+      run: |
+        sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+        (yes || true) | "$sdkmanager" --licenses > /dev/null
+        # The package list is a fixed space-separated value from this repo's workflow.
+        # shellcheck disable=SC2086
+        "$sdkmanager" $ANDROID_PACKAGES

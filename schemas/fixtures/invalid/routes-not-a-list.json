@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "bots": [
+    {"id": "atlas", "webhookUrl": "https://example.com/hooks/atlas"}
+  ],
+  "routes": {"type": "contact", "phone": "+1-555-555-0100", "bot": "atlas"}
+}

@@ -1,3 +1,5 @@
 cryptography==51.0.1
 # Only for --qr
 qrcode[pil]==8.3.1
+# Schema fixture tests load schemas/gbconfig.v1.schema.json
+jsonschema==4.26.0
