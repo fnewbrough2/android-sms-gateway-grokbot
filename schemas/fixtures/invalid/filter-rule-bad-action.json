@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "filters": {
+    "rules": [
+      {"action": "drop", "match": "keyword", "value": "promo"}
+    ]
+  }
+}

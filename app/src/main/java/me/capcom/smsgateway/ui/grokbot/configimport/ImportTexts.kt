@@ -2,6 +2,7 @@ package me.capcom.smsgateway.ui.grokbot.configimport
 
 import android.content.Context
 import me.capcom.smsgateway.R
+import me.capcom.smsgateway.modules.filter.UnmatchedPolicy
 import me.capcom.smsgateway.modules.gbconfig.ImportPlan
 import me.capcom.smsgateway.modules.gbconfig.PlannedBot
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
@@ -71,6 +72,18 @@ class ImportTexts(private val context: Context) {
             },
             filters?.dedupWindowSeconds?.let {
                 context.resources.getQuantityString(R.plurals.import_dedup, it, it)
+            },
+            filters?.unmatchedPolicy?.let {
+                context.getString(
+                    if (it == UnmatchedPolicy.DROP_UNMATCHED) R.string.import_policy_drop
+                    else R.string.import_policy_default
+                )
+            },
+            filters?.ignoreSelfEcho?.let {
+                context.getString(if (it) R.string.import_echo_on else R.string.import_echo_off)
+            },
+            filters?.rules?.takeIf { it.isNotEmpty() }?.let {
+                context.resources.getQuantityString(R.plurals.import_filter_rules, it.size, it.size)
             },
             plan.routes?.takeIf { it.isNotEmpty() }?.let {
                 context.resources.getQuantityString(R.plurals.import_routes, it.size, it.size)

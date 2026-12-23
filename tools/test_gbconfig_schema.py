@@ -40,10 +40,23 @@ class SchemaFixturesTest(unittest.TestCase):
         )
         route = self.schema["$defs"]["route"]["properties"]
         self.assertEqual(set(route["type"]["enum"]), set(gen.ROUTE_TYPES))
-        window = self.schema["$defs"]["filters"]["properties"]["dedupWindowSeconds"]
+        filters = self.schema["$defs"]["filters"]["properties"]
+        window = filters["dedupWindowSeconds"]
         self.assertEqual((window["minimum"], window["maximum"]), gen.DEDUP_WINDOW_RANGE)
+        self.assertEqual(
+            {policy for policy in filters["unmatchedPolicy"]["enum"] if policy is not None},
+            set(gen.UNMATCHED_POLICIES),
+        )
+        self.assertEqual(filters["rules"]["maxItems"], gen.MAX_FILTER_RULES)
+        rule = self.schema["$defs"]["filterRule"]["properties"]
+        self.assertEqual(set(rule["action"]["enum"]), set(gen.FILTER_ACTIONS))
+        self.assertEqual(set(rule["match"]["enum"]), set(gen.FILTER_MATCHES))
         for name in ("version", "bots", "filters", "routes"):
             self.assertIn(name, self.schema["properties"])
+        for name in ("allowedSenders", "dropOtp", "dedupWindowSeconds", "unmatchedPolicy", "ignoreSelfEcho", "rules"):
+            self.assertIn(name, filters)
+        for name in ("action", "match", "value", "label", "enabled"):
+            self.assertIn(name, rule)
         for name in ("id", "name", "prefix", "webhookUrl", "authMode", "enabled", "isDefault", "secret"):
             self.assertIn(name, bot)
         for name in ("type", "bot", "phone", "label", "title", "conversationKey", "enabled"):
@@ -51,15 +64,30 @@ class SchemaFixturesTest(unittest.TestCase):
 
     def test_valid_fixtures(self):
         files = [case["file"] for case in self.manifest["valid"]]
+        self.assertIn("valid/v1-bots-only.json", files)
         self.assertIn("valid/v1-without-routes.json", files)
         self.assertIn("valid/v1-with-routes.json", files)
+        self.assertIn("valid/v1-with-filter-rules.json", files)
         for case in self.manifest["valid"]:
             with self.subTest(case["name"]):
                 config = self.load(case["file"])
                 self.validator.validate(config)
                 gen.validate(config)
+                if case["file"].endswith("v1-bots-only.json"):
+                    self.assertNotIn("filters", config)
+                    self.assertNotIn("routes", config)
                 if case["file"].endswith("v1-without-routes.json"):
                     self.assertNotIn("routes", config)
+                    self.assertNotIn("rules", config["filters"])
+                if case["file"].endswith("v1-with-filter-rules.json"):
+                    self.assertEqual(config["filters"]["unmatchedPolicy"], "drop_unmatched")
+                    self.assertTrue(config["filters"]["ignoreSelfEcho"])
+                    self.assertEqual(
+                        [(rule["action"], rule["match"]) for rule in config["filters"]["rules"]],
+                        [("block", "sender"), ("block", "keyword"), ("allow", "prefix"), ("allow", "sender")],
+                    )
+                    self.assertEqual(config["filters"]["rules"][0]["value"], "55501")
+                    self.assertEqual(config["filters"]["rules"][3]["value"], "+1-555-555-0102")
                 if case["file"].endswith("v1-with-routes.json"):
                     self.assertEqual([route["type"] for route in config["routes"]], ["contact", "group"])
                     self.assertEqual(config["routes"][0]["bot"], "atlas")

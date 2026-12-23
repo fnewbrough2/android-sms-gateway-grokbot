@@ -1,6 +1,8 @@
 package me.capcom.smsgateway.modules.gbconfig
 
 import com.google.gson.JsonParser
+import me.capcom.smsgateway.modules.filter.UnmatchedPolicy
+import me.capcom.smsgateway.modules.filter.db.WebhookFilterRule
 import me.capcom.smsgateway.modules.routing.db.RoutingRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -35,16 +37,34 @@ class GbConfigSchemaFixturesTest {
         assertTrue(
             route.containsAll(listOf("type", "bot", "phone", "label", "title", "conversationKey", "enabled")),
         )
+        val filters = defs.getAsJsonObject("filters").getAsJsonObject("properties").keySet()
+        assertTrue(
+            filters.containsAll(
+                listOf(
+                    "allowedSenders",
+                    "dropOtp",
+                    "dedupWindowSeconds",
+                    "unmatchedPolicy",
+                    "ignoreSelfEcho",
+                    "rules",
+                ),
+            ),
+        )
+        val filterRule = defs.getAsJsonObject("filterRule").getAsJsonObject("properties").keySet()
+        assertTrue(filterRule.containsAll(listOf("action", "match", "value", "label", "enabled")))
         assertEquals(50, defs.getAsJsonObject("bots").get("maxItems").asInt)
         assertEquals(200, defs.getAsJsonObject("routes").get("maxItems").asInt)
+        assertEquals(200, defs.getAsJsonObject("filters").getAsJsonObject("properties").getAsJsonObject("rules").get("maxItems").asInt)
     }
 
     @Test
     fun `valid fixtures match the app`() {
         val valid = manifest().getAsJsonArray("valid")
         val files = valid.map { it.asJsonObject.get("file").asString }
+        assertTrue(files.contains("valid/v1-bots-only.json"))
         assertTrue(files.contains("valid/v1-without-routes.json"))
         assertTrue(files.contains("valid/v1-with-routes.json"))
+        assertTrue(files.contains("valid/v1-with-filter-rules.json"))
 
         valid.forEach { element ->
             val case = element.asJsonObject
@@ -56,7 +76,28 @@ class GbConfigSchemaFixturesTest {
                 throw AssertionError("$name: ${e.message}")
             }
             when (file) {
-                "valid/v1-without-routes.json" -> assertNull(name, config.routes)
+                "valid/v1-bots-only.json" -> {
+                    assertNull(name, config.filters)
+                    assertNull(name, config.routes)
+                }
+                "valid/v1-without-routes.json" -> {
+                    assertNull(name, config.routes)
+                    assertNull(name, config.filters?.rules)
+                    assertNull(name, config.filters?.unmatchedPolicy)
+                }
+                "valid/v1-with-filter-rules.json" -> {
+                    val filters = config.filters ?: throw AssertionError("$name has no filters")
+                    assertEquals(name, UnmatchedPolicy.DROP_UNMATCHED, filters.unmatchedPolicy)
+                    assertEquals(name, true, filters.ignoreSelfEcho)
+                    val rules = filters.rules ?: throw AssertionError("$name has no filter rules")
+                    assertEquals(name, 4, rules.size)
+                    assertEquals(WebhookFilterRule.ACTION_BLOCK, rules[0].action)
+                    assertEquals(WebhookFilterRule.MATCH_SENDER, rules[0].match)
+                    assertEquals("55501", rules[0].value)
+                    assertEquals(false, rules[2].enabled)
+                    assertEquals("+1-555-555-0102", rules[3].value)
+                    assertNull(rules[3].enabled)
+                }
                 "valid/v1-with-routes.json" -> {
                     val routes = config.routes ?: throw AssertionError("$name has no routes")
                     assertEquals(name, 2, routes.size)

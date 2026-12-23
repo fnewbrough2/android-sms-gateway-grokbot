@@ -5,7 +5,10 @@ import com.aventrix.jnanoid.jnanoid.NanoIdUtils
 import kotlinx.coroutines.CancellationException
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.domain.EntitySource
+import me.capcom.smsgateway.modules.filter.FilterSettings
 import me.capcom.smsgateway.modules.filter.MessageFacts
+import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
+import me.capcom.smsgateway.modules.filter.WebhookFilterRulesService
 import me.capcom.smsgateway.modules.gateway.GatewaySettings
 import me.capcom.smsgateway.modules.localserver.LocalServerSettings
 import me.capcom.smsgateway.modules.logs.LogsService
@@ -13,7 +16,7 @@ import me.capcom.smsgateway.modules.logs.db.LogEntry
 import me.capcom.smsgateway.modules.notifications.NotificationsService
 import me.capcom.smsgateway.modules.routing.RoutingRulesService
 import me.capcom.smsgateway.modules.secrets.SecretStore
-import me.capcom.smsgateway.modules.targets.MessageRouter
+import me.capcom.smsgateway.modules.targets.InboundWebhookGate
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
 import me.capcom.smsgateway.modules.webhooks.db.WebHook
 import me.capcom.smsgateway.modules.webhooks.db.WebHooksDao
@@ -43,6 +46,9 @@ class WebHooksService(
     private val deliveries: WebhookDeliveryService,
     private val targetsService: WebhookTargetsService,
     private val routingRules: RoutingRulesService,
+    private val filterSettings: FilterSettings,
+    private val filterRules: WebhookFilterRulesService,
+    private val echoGuard: OutboundEchoGuard,
 ) : KoinComponent {
     private val eventsReceiver by lazy { EventsReceiver() }
 
@@ -147,6 +153,26 @@ class WebHooksService(
         payload: Any,
         facts: MessageFacts = MessageFacts(sender = null),
     ) {
+        val filters = filterRules.getAll()
+        val dispatch = InboundWebhookGate.evaluate(
+            event = event,
+            facts = facts,
+            targets = targetsService.getAll(),
+            routing = routingRules.getAll(),
+            filters = filters,
+            policy = filterSettings.unmatchedPolicy,
+            echo = filterSettings.ignoreSelfEcho && echoGuard.isEcho(facts),
+        )
+        if (dispatch.skip) {
+            logsService.insert(
+                LogEntry.Priority.INFO,
+                NAME,
+                "Inbound message not sent to webhooks",
+                mapOf("reason" to dispatch.reason),
+            )
+            return
+        }
+
         webHooksDao.selectByEvent(event).forEach { webhook ->
             // A source that is turned off, or has never been set up, has no device id to report.
             val deviceId = when (webhook.source) {
@@ -171,8 +197,7 @@ class WebHooksService(
             }
         }
 
-        MessageRouter.route(event, facts, targetsService.getAll(), routingRules.getAll())
-            .forEach { target ->
+        dispatch.targets.forEach { target ->
             enqueue(context, target.destination, event) {
                 BodyLimiter.fit(payload, target.maxBodyBytes) {
                     toJson(target.id, targetsService.deviceId, event, it)

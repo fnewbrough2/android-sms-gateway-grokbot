@@ -339,7 +339,7 @@
     <string name="bots_no_default">No default bot. Messages without a prefix or a routing rule go nowhere.</string>
     <string name="routes_open">Routing rules</string>
     <string name="routes_title">Routing rules</string>
-    <string name="routes_precedence">A message is routed in this order:\n1. A prefix such as Atlas: always chooses that bot, even inside a mapped contact or group.\n2. A contact or group rule sends it straight to the bot you picked.\n3. Otherwise the default bot gets it.</string>
+    <string name="routes_precedence">A message is routed in this order:\n1. Webhook filters run first. A blocklist drops the message.\n2. A prefix such as Atlas: always chooses that bot, even inside a mapped contact or group.\n3. A contact or group rule sends it straight to the bot you picked.\n4. Otherwise Webhook filters decides: the default bot, or no webhook.</string>
     <string name="routes_add">Add rule</string>
     <string name="routes_edit">Edit rule</string>
     <string name="routes_empty">No routing rules yet. A contact or a group can go straight to one bot, with no prefix.</string>
@@ -362,6 +362,30 @@
     <string name="routes_bot_missing">Bot missing</string>
     <string name="routes_untitled">Untitled rule</string>
     <string name="routes_invalid">That rule could not be saved.</string>
+    <string name="filters_webhook_open">Webhook filters</string>
+    <string name="filters_webhook_title">Webhook filters</string>
+    <string name="filters_webhook_precedence">These rules run before a bot is chosen:\n1. A blocklist drops the message. No webhook is sent.\n2. When Ignore recent replies is on, a copy of a text this phone just sent is dropped too.\n3. An allowlist entry, a bot prefix, or a contact or group rule sends it on.\n4. Anything else follows the setting below.</string>
+    <string name="filters_webhook_policy">Messages that match no rule</string>
+    <string name="filters_webhook_policy_default">Send them to the default bot</string>
+    <string name="filters_webhook_policy_drop">Drop them. Only a prefix, a route, or an allowlist wakes a bot.</string>
+    <string name="filters_webhook_echo">Ignore recent replies</string>
+    <string name="filters_webhook_echo_hint">Drops a text this phone sent in the last two minutes when the same number sends it back. Use this when your own number is mapped to a bot.</string>
+    <string name="filters_webhook_add">Add filter</string>
+    <string name="filters_webhook_edit">Edit filter</string>
+    <string name="filters_webhook_empty">No webhook filters yet. A blocklist drops promo and personal texts. An allowlist keeps a sender or a word.</string>
+    <string name="filters_webhook_block">Block</string>
+    <string name="filters_webhook_allow">Allow</string>
+    <string name="filters_webhook_sender">Sender</string>
+    <string name="filters_webhook_keyword">Keyword</string>
+    <string name="filters_webhook_prefix">Prefix</string>
+    <string name="filters_webhook_value">Value</string>
+    <string name="filters_webhook_sender_hint">Phone number, short code, or name. End with * to match the beginning. +1 555 555 0100 and 555-555-0100 match.</string>
+    <string name="filters_webhook_keyword_hint">A whole word, ignoring case. promo matches Promo, not promotion.</string>
+    <string name="filters_webhook_prefix_hint">The start of the message, ignoring case. The word has to end there.</string>
+    <string name="filters_webhook_label">Label</string>
+    <string name="filters_webhook_delete">Delete filter</string>
+    <string name="filters_webhook_delete_confirm">Delete this filter?</string>
+    <string name="filters_webhook_invalid">That filter could not be saved.</string>
     <string name="bot_edit_title">Bot</string>
     <string name="bot_edit">Edit</string>
     <string name="bot_secured">Secured ✓</string>
@@ -463,6 +487,14 @@
     <plurals name="import_routes">
         <item quantity="one">%1$d routing rule will be added or updated. Rules this file does not mention stay.</item>
         <item quantity="other">%1$d routing rules will be added or updated. Rules this file does not mention stay.</item>
+    </plurals>
+    <string name="import_policy_default">Messages that match no rule go to the default bot.</string>
+    <string name="import_policy_drop">Messages that match no rule are not sent to a webhook.</string>
+    <string name="import_echo_on">Copies of texts this phone just sent are ignored.</string>
+    <string name="import_echo_off">Copies of texts this phone just sent are still forwarded.</string>
+    <plurals name="import_filter_rules">
+        <item quantity="one">%1$d webhook filter will be added or updated. Filters this file does not mention stay.</item>
+        <item quantity="other">%1$d webhook filters will be added or updated. Filters this file does not mention stay.</item>
     </plurals>
     <string name="import_readable_secrets">Everyone who has this file can read its keys. Delete it after the import, and use an encrypted file next time.</string>
     <string name="import_done_filters">Filters imported</string>

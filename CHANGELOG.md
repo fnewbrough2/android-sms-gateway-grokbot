@@ -2,6 +2,12 @@
 
 The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) at commit `7c56ca2` (after v1.80.3). Upstream's own history is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
 
+## 1.2.0
+
+### Added
+
+- Webhook filters on the Grok Bot tab. A blocklist or allowlist rule matches a sender (a phone number, short code, or name), a keyword, or a prefix, and each rule can be turned off. A blocklist drops the message before routing or webhook dispatch. Messages that match no prefix, contact or group rule, or allowlist still go to the default bot unless the unmatched policy is set to drop them. An optional guard ignores a text this phone just sent, so mapping your own number to a bot does not loop when the bot texts back. The same settings import from the optional `filters` object in a version 1 `.gbconfig` file. A file without `filters` imports as before.
+
 ## 5
 
 ### Added

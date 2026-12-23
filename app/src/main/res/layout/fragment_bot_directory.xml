@@ -131,6 +131,15 @@
         android:text="@string/routes_open"
         android:textAlignment="textStart" />
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/buttonFilters"
+        style="@style/Widget.MaterialComponents.Button.TextButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="8dp"
+        android:text="@string/filters_webhook_open"
+        android:textAlignment="textStart" />
+
     <TextView
         android:id="@+id/textNoDefault"
         android:layout_width="match_parent"

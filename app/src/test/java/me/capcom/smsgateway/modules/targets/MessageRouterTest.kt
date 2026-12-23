@@ -1,6 +1,8 @@
 package me.capcom.smsgateway.modules.targets
 
 import me.capcom.smsgateway.modules.filter.MessageFacts
+import me.capcom.smsgateway.modules.filter.UnmatchedPolicy
+import me.capcom.smsgateway.modules.filter.db.WebhookFilterRule
 import me.capcom.smsgateway.modules.routing.db.RoutingRule
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
@@ -46,10 +48,14 @@ class MessageRouterTest {
         title: String? = null,
         group: Boolean = false,
         conversationKey: String? = null,
+        filters: List<WebhookFilterRule> = emptyList(),
+        policy: UnmatchedPolicy = UnmatchedPolicy.ROUTE_TO_DEFAULT_BOT,
+        name: String? = null,
     ) = MessageRouter.route(
         event,
         MessageFacts(
             sender = sender,
+            senderName = name,
             text = text,
             conversationTitle = title,
             isGroupConversation = group,
@@ -57,6 +63,8 @@ class MessageRouterTest {
         ),
         targets,
         rules,
+        filters,
+        policy,
     ).map { it.id }
 
     private fun rule(
@@ -244,4 +252,88 @@ class MessageRouterTest {
         val targets = listOf(fallback, atlas, juno.copy(enabled = false))
         assertEquals(listOf("fallback"), route("hello", sender = "+15555550100", targets = targets, rules = listOf(toJuno)))
     }
+
+    @Test
+    fun `dropping unmatched messages leaves a prefix and a route alone`() {
+        val contact = rule("ada", RoutingRule.KIND_CONTACT, "atlas", phone = "+15555550100")
+        assertEquals(
+            emptyList<String>(),
+            route("hello", policy = UnmatchedPolicy.DROP_UNMATCHED)
+        )
+        assertEquals(
+            listOf("atlas"),
+            route("Atlas: book it", policy = UnmatchedPolicy.DROP_UNMATCHED)
+        )
+        assertEquals(
+            listOf("atlas"),
+            route("hello", sender = "555-555-0100", rules = listOf(contact), policy = UnmatchedPolicy.DROP_UNMATCHED)
+        )
+        assertEquals(listOf("fallback"), route("hello"))
+    }
+
+    @Test
+    fun `a blocklist drops the message before a prefix or a route`() {
+        val blocked = filter(WebhookFilterRule.ACTION_BLOCK, WebhookFilterRule.MATCH_SENDER, "(555) 555-0100")
+        val contact = rule("ada", RoutingRule.KIND_CONTACT, "atlas", phone = "+15555550100")
+        assertEquals(
+            emptyList<String>(),
+            route("Atlas: hi", sender = "+15555550100", rules = listOf(contact), filters = listOf(blocked))
+        )
+        assertEquals(
+            listOf("atlas"),
+            route("Atlas: hi", sender = "+15555550199", filters = listOf(blocked))
+        )
+        val keyword = filter(WebhookFilterRule.ACTION_BLOCK, WebhookFilterRule.MATCH_KEYWORD, "Promo")
+        assertEquals(emptyList<String>(), route("big PROMO today", filters = listOf(keyword)))
+        assertEquals(listOf("fallback"), route("promotion today", filters = listOf(keyword)))
+        val off = keyword.copy(enabled = false)
+        assertEquals(listOf("fallback"), route("big PROMO today", filters = listOf(off)))
+    }
+
+    @Test
+    fun `an allowlist keeps a message for the default bot when nothing else matches`() {
+        val allowed = filter(WebhookFilterRule.ACTION_ALLOW, WebhookFilterRule.MATCH_SENDER, "Example Person")
+        assertEquals(
+            listOf("fallback"),
+            route(
+                "hello",
+                sender = "+15555550199",
+                name = "example person",
+                filters = listOf(allowed),
+                policy = UnmatchedPolicy.DROP_UNMATCHED,
+            )
+        )
+        assertEquals(
+            emptyList<String>(),
+            route("hello", sender = "+15555550199", filters = listOf(allowed), policy = UnmatchedPolicy.DROP_UNMATCHED)
+        )
+        val prefix = filter(WebhookFilterRule.ACTION_ALLOW, WebhookFilterRule.MATCH_PREFIX, "ping")
+        assertEquals(
+            listOf("fallback"),
+            route("Ping the gate", filters = listOf(prefix), policy = UnmatchedPolicy.DROP_UNMATCHED)
+        )
+    }
+
+    @Test
+    fun `a blocklist wins over an allowlist`() {
+        val rules = listOf(
+            filter(WebhookFilterRule.ACTION_ALLOW, WebhookFilterRule.MATCH_SENDER, "+15555550100"),
+            filter(WebhookFilterRule.ACTION_BLOCK, WebhookFilterRule.MATCH_KEYWORD, "promo"),
+        )
+        assertEquals(
+            emptyList<String>(),
+            route("promo", sender = "+15555550100", filters = rules, policy = UnmatchedPolicy.DROP_UNMATCHED)
+        )
+    }
+
+    private fun filter(action: String, match: String, value: String) = WebhookFilterRule(
+        id = "$action-$match-$value",
+        enabled = true,
+        action = action,
+        match = match,
+        value = value,
+        label = null,
+        createdAt = 1,
+        updatedAt = 1,
+    )
 }

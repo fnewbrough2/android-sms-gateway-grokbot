@@ -5,6 +5,9 @@ import me.capcom.smsgateway.data.AppDatabase
 import me.capcom.smsgateway.modules.filter.FilterRules
 import me.capcom.smsgateway.modules.filter.FilterSettings
 import me.capcom.smsgateway.modules.filter.MessageFacts
+import me.capcom.smsgateway.modules.filter.UnmatchedPolicy
+import me.capcom.smsgateway.modules.filter.WebhookFilterRulesService
+import me.capcom.smsgateway.modules.filter.db.WebhookFilterRule
 import me.capcom.smsgateway.modules.routing.RoutingRulesService
 import me.capcom.smsgateway.modules.routing.db.RoutingRule
 import me.capcom.smsgateway.modules.secrets.SecretCipher
@@ -326,5 +329,57 @@ class ConfigImporterTest {
         ).map { it.name }
         assertEquals(listOf("Juno"), routed("hello", "+15555550100"))
         assertEquals(listOf("Atlas"), routed("atlas: hello", "+15555550100"))
+    }
+
+    @Test
+    fun `a file without filter rules leaves the rules and the policy alone`() {
+        filters.unmatchedPolicy = UnmatchedPolicy.DROP_UNMATCHED
+        filters.ignoreSelfEcho = true
+        val saved = gateway.get<WebhookFilterRulesService>()
+        saved.save(saved.newRule(WebhookFilterRule.ACTION_BLOCK, WebhookFilterRule.MATCH_KEYWORD).copy(value = "promo"))
+
+        import("""{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/a"}""")
+
+        assertEquals(UnmatchedPolicy.DROP_UNMATCHED, filters.unmatchedPolicy)
+        assertTrue(filters.ignoreSelfEcho)
+        assertEquals("promo", saved.getAll().single().value)
+    }
+
+    @Test
+    fun `filter rules are added and a later file updates the same sender`() {
+        import(
+            """{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/a", "isDefault": true}""",
+            filters = """{"unmatchedPolicy": "drop_unmatched", "ignoreSelfEcho": true, "rules": [
+                {"action": "block", "match": "keyword", "value": "promo", "label": "Ads"},
+                {"action": "allow", "match": "sender", "value": "+1-555-555-0102", "label": "Example"}
+            ]}"""
+        )
+        assertEquals(UnmatchedPolicy.DROP_UNMATCHED, filters.unmatchedPolicy)
+        assertTrue(filters.ignoreSelfEcho)
+
+        val saved = gateway.get<WebhookFilterRulesService>()
+        assertEquals(setOf(WebhookFilterRule.ACTION_BLOCK, WebhookFilterRule.ACTION_ALLOW), saved.getAll().map { it.action }.toSet())
+        val targetsNow = targets.getAll()
+        fun routed(sender: String, text: String) = MessageRouter.route(
+            WebHookEvent.SmsReceived,
+            MessageFacts(sender, text = text),
+            targetsNow,
+            filters = saved.getAll(),
+            policy = filters.unmatchedPolicy,
+        ).map { it.name }
+        assertEquals(emptyList<String>(), routed("+15555550199", "hello"))
+        assertEquals(listOf("Atlas"), routed("555-555-0102", "hello"))
+        assertEquals(emptyList<String>(), routed("555-555-0102", "promo code"))
+
+        import(
+            """{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/a", "isDefault": true}""",
+            filters = """{"rules": [{"action": "allow", "match": "sender", "value": "555-555-0102", "enabled": false}]}"""
+        )
+        val allow = saved.getAll().single { it.action == WebhookFilterRule.ACTION_ALLOW }
+        assertFalse(allow.enabled)
+        assertEquals("Example", allow.label)
+        assertEquals(2, saved.getAll().size)
+        assertEquals(UnmatchedPolicy.DROP_UNMATCHED, filters.unmatchedPolicy)
+        assertEquals(emptyList<String>(), routed("555-555-0102", "hello"))
     }
 }

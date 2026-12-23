@@ -39,6 +39,24 @@ class FilterSettings(
     val dedupWindowMs: Long
         get() = dedupWindowSeconds * 1000L
 
+    /**
+     * [UnmatchedPolicy.ROUTE_TO_DEFAULT_BOT] when the setting has never been saved, so an update
+     * keeps sending unmatched messages to the default bot.
+     */
+    var unmatchedPolicy: UnmatchedPolicy
+        get() = storage.get<String>(UNMATCHED_POLICY)?.let(UnmatchedPolicy::fromWire)
+            ?: UnmatchedPolicy.ROUTE_TO_DEFAULT_BOT
+        set(value) {
+            storage.set(UNMATCHED_POLICY, value.wire)
+        }
+
+    /** Off until the user turns it on, so a normal reply is never treated as an echo. */
+    var ignoreSelfEcho: Boolean
+        get() = storage.get<Boolean>(IGNORE_SELF_ECHO) ?: false
+        set(value) {
+            storage.set(IGNORE_SELF_ECHO, value)
+        }
+
     private fun list(key: String): List<String> =
         storage.get<Array<String>>(key)?.toList().orEmpty()
 
@@ -56,5 +74,7 @@ class FilterSettings(
         private const val REQUIRED_KEYWORDS = "required_keywords"
         private const val DROP_SHORT_CODES = "drop_short_codes"
         private const val DROP_ONE_TIME_CODES = "drop_one_time_codes"
+        private const val UNMATCHED_POLICY = "unmatched_policy"
+        private const val IGNORE_SELF_ECHO = "ignore_self_echo"
     }
 }

@@ -171,7 +171,7 @@ JSON
 
 The script encrypts with AES-256-GCM. The key comes from the passphrase through PBKDF2-HMAC-SHA256 with 600,000 iterations. The config with the secret exists only in memory. Share the file only if the last line ends with `OK`.
 
-To also set filters on the phone, add a `"filters"` object to `config`, for example `{"allowedSenders": [], "dropOtp": true, "dedupWindowSeconds": 30}`. Without it, the phone keeps its filters.
+To also set filters on the phone, add a `"filters"` object to `config`, for example `{"allowedSenders": [], "dropOtp": true, "dedupWindowSeconds": 30}`. It can also set `unmatchedPolicy` (`route_to_default_bot` or `drop_unmatched`), `ignoreSelfEcho`, and `rules` (each rule has `action` of `block` or `allow`, `match` of `sender`, `keyword`, or `prefix`, and a `value`). Without the object, the phone keeps its filters. Without `rules`, it keeps its webhook filter rules.
 
 ## 4. Hand it over
 

@@ -9,6 +9,10 @@ import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import me.capcom.smsgateway.modules.filter.FilterSettings
+import me.capcom.smsgateway.modules.filter.UnmatchedPolicy
+import me.capcom.smsgateway.modules.filter.WebhookFilterIdentity
+import me.capcom.smsgateway.modules.filter.WebhookFilterRulesService
+import me.capcom.smsgateway.modules.filter.db.WebhookFilterRule
 import me.capcom.smsgateway.modules.routing.GroupNames
 import me.capcom.smsgateway.modules.routing.PhoneNumbers
 import me.capcom.smsgateway.modules.routing.db.RoutingRule
@@ -39,6 +43,7 @@ object GbConfigReader {
     const val MAX_BYTES = 256 * 1024
     private const val MAX_BOTS = 50
     private const val MAX_ROUTES = 200
+    private const val MAX_FILTER_RULES = WebhookFilterRulesService.MAX_RULES
     private val ID = Regex("[A-Za-z0-9._-]{1,64}")
 
     fun read(bytes: ByteArray): ConfigPayload {
@@ -223,13 +228,57 @@ object GbConfigReader {
         if (window != null && window !in range) {
             fail("${path}dedupWindowSeconds must be from ${range.first} to ${range.last}")
         }
+        val policy = json.text("unmatchedPolicy", path)
+        if (policy != null && UnmatchedPolicy.fromWire(policy) == null) {
+            fail("${path}unmatchedPolicy must be route_to_default_bot or drop_unmatched")
+        }
+        val rules = json.value("rules")?.let { element ->
+            val entries = element as? JsonArray ?: fail("${path}rules must be a list")
+            if (entries.size() > MAX_FILTER_RULES) {
+                fail("The config has more than $MAX_FILTER_RULES filter rules")
+            }
+            entries.mapIndexed { index, item ->
+                filterRule(item as? JsonObject ?: fail("${path}rules[$index] must be an object"), "${path}rules[$index].")
+            }.also { requireUniqueFilterRules(it) }
+        }
         return ConfigFilters(
             allowedSenders = json.array("allowedSenders", path)?.mapIndexed { index, element ->
                 text(element, "${path}allowedSenders[$index]")
             }?.filter(String::isNotEmpty)?.distinct(),
             dropOneTimeCodes = json.flag("dropOtp", path),
             dedupWindowSeconds = window,
+            unmatchedPolicy = policy?.let(UnmatchedPolicy::fromWire),
+            ignoreSelfEcho = json.flag("ignoreSelfEcho", path),
+            rules = rules,
         )
+    }
+
+    private fun filterRule(json: JsonObject, path: String): ConfigFilterRule {
+        val action = json.text("action", path) ?: fail("${path}action is missing")
+        if (action !in WebhookFilterRule.ACTIONS) fail("${path}action must be block or allow")
+        val match = json.text("match", path) ?: fail("${path}match is missing")
+        if (match !in WebhookFilterRule.MATCHES) fail("${path}match must be sender, keyword, or prefix")
+        val value = json.text("value", path)?.ifEmpty { null } ?: fail("${path}value is missing")
+        if (value.length > WebhookFilterRule.VALUE_MAX) fail("${path}value is too long")
+        val label = json.text("label", path)?.ifEmpty { null }
+        if (label != null && label.length > WebhookFilterRule.LABEL_MAX) fail("${path}label is too long")
+        return ConfigFilterRule(
+            action = action,
+            match = match,
+            value = value,
+            label = label,
+            enabled = json.flag("enabled", path),
+        )
+    }
+
+    private fun requireUniqueFilterRules(rules: List<ConfigFilterRule>) {
+        rules.forEachIndexed { index, rule ->
+            val key = WebhookFilterIdentity.key(rule.action, rule.match, rule.value)
+            val duplicate = rules.take(index).any {
+                WebhookFilterIdentity.key(it.action, it.match, it.value) == key
+            }
+            if (duplicate) fail("filters.rules[$index] repeats an earlier rule")
+        }
     }
 
     private fun List<String>.requireUnique(field: String) {

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "filters": {
+    "rules": [
+      {"action": "block", "match": "keyword", "value": "Sale"},
+      {"action": "block", "match": "keyword", "value": " sale "}
+    ]
+  }
+}
