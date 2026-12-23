@@ -13,10 +13,11 @@ Do not commit personal phone numbers, names, emails, passphrases, real webhook U
 ```bash
 ./gradlew testDebugUnitTest lintDebug assembleDebug
 python3 -m unittest discover -s tools -v
-ruff check tools
+python3 -m unittest discover -s mcp/tests -v
+ruff check tools mcp
 ```
 
-`pip install -r tools/requirements.txt` installs what the Python tests import. `ruff` is the lint gate and is not a runtime dependency.
+`pip install -r tools/requirements.txt` installs what the config-tool tests import. `pip install -e "./mcp[images]"` installs the MCP server and Pillow, which the MMS resize tests need. `ruff` is the lint gate and is not a runtime dependency.
 
 ## Product and schema invariants
 

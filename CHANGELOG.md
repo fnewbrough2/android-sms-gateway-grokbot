@@ -2,6 +2,12 @@
 
 The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) at commit `7c56ca2` (after v1.80.3). Upstream's own history is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
 
+## Unreleased
+
+### Added
+
+- An MCP server under `mcp/` that sends SMS and MMS through the Cloud Server or the Local Server and reads delivery status. Webhook URLs and bot secrets are left out of `list_bots`.
+
 ## 5
 
 ### Added

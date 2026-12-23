@@ -379,3 +379,5 @@ hs_err_pid*
 *.gbconfig.enc
 
 __pycache__/
+*.egg-info/
+.ruff_cache/

@@ -1,0 +1,28 @@
+[project]
+name = "android-sms-gateway-mcp"
+version = "1.0.0"
+description = "MCP server that sends SMS and MMS through the Android SMS Gateway."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = [
+  "mcp==2.4.1",
+  "httpx>=0.27.1,<1",
+  "jsonschema>=4.18,<5",
+]
+
+[project.optional-dependencies]
+images = ["pillow>=10.4"]
+
+[project.scripts]
+android-sms-gateway-mcp = "sms_gateway_mcp.server:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sms_gateway_mcp = ["gbconfig.v1.schema.json"]

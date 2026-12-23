@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/schemas/gbconfig.v1.schema.json",
+  "title": "Grok Bot .gbconfig version 1",
+  "description": "Plain .gbconfig document read by GbConfigReader and tools/gbconfig_gen.py. Unknown properties are ignored. Null means the file does not set that field, so an import leaves the phone's current value. An encrypted .gbconfig.enc envelope is a different document (format gbconfig-enc) and is not described here. Uniqueness of bot ids, prefixes, isDefault, and routes, plus phone-digit and webhook-secret checks, are enforced by both parsers and by schemas/fixtures/.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["version"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Only version 1 is accepted."
+    },
+    "bots": { "$ref": "#/$defs/bots" },
+    "filters": { "$ref": "#/$defs/filters" },
+    "routes": { "$ref": "#/$defs/routes" }
+  },
+  "anyOf": [
+    {
+      "description": "At least one bot.",
+      "required": ["bots"],
+      "properties": {
+        "bots": { "type": "array", "minItems": 1 }
+      }
+    },
+    {
+      "description": "Or a filters object, which may stand alone.",
+      "required": ["filters"],
+      "properties": {
+        "filters": { "type": "object" }
+      }
+    }
+  ],
+  "$defs": {
+    "bots": {
+      "description": "Missing, null, or [] adds no bots. At most 50. A file with no bots must include filters.",
+      "type": ["array", "null"],
+      "maxItems": 50,
+      "items": { "$ref": "#/$defs/bot" }
+    },
+    "bot": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["webhookUrl"],
+      "anyOf": [
+        {
+          "description": "An id, or a prefix, or both. The parsers reject a bot that has neither.",
+          "required": ["id"],
+          "properties": { "id": { "type": "string", "minLength": 1 } }
+        },
+        {
+          "required": ["prefix"],
+          "properties": { "prefix": { "type": "string", "minLength": 1 } }
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": ["string", "null"],
+          "pattern": "^$|^[A-Za-z0-9._-]{1,64}$",
+          "description": "Empty or null means no id. A non-empty id is at most 64 letters, digits, dots, dashes, or underscores. A bot needs an id or a prefix."
+        },
+        "name": { "type": ["string", "null"] },
+        "prefix": {
+          "type": ["string", "null"],
+          "description": "Matched case-insensitively, ignoring a trailing colon and surrounding space. Empty or null means this bot has no prefix. The prefix must contain a word."
+        },
+        "webhookUrl": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(https://\\S+|http://127\\.0\\.0\\.1(?::[0-9]{1,5})?(?:/\\S*)?)$",
+          "description": "https URL, or http://127.0.0.1 for loopback. No spaces."
+        },
+        "authMode": {
+          "description": "Null keeps the phone's current mode.",
+          "enum": ["hmac-sha256", "bearer", null]
+        },
+        "enabled": { "type": ["boolean", "null"] },
+        "isDefault": {
+          "type": ["boolean", "null"],
+          "description": "At most one bot may be true."
+        },
+        "secret": {
+          "type": ["string", "null"],
+          "description": "Webhook key. Empty or null keeps the key already on the phone. The app strips a pasted Authorization/Bearer prefix, then requires printable ASCII without spaces (U+0021 through U+007E)."
+        }
+      }
+    },
+    "filters": {
+      "description": "Null or absent leaves the phone's filters unchanged.",
+      "type": ["object", "null"],
+      "additionalProperties": true,
+      "properties": {
+        "allowedSenders": {
+          "type": ["array", "null"],
+          "items": { "type": "string" }
+        },
+        "dropOtp": { "type": ["boolean", "null"] },
+        "dedupWindowSeconds": {
+          "type": ["integer", "null"],
+          "minimum": 10,
+          "maximum": 600
+        }
+      }
+    },
+    "routes": {
+      "description": "Null or absent leaves routing rules on the phone unchanged. [] imports no rules and deletes none. At most 200.",
+      "type": ["array", "null"],
+      "maxItems": 200,
+      "items": { "$ref": "#/$defs/route" }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["type", "bot"],
+      "properties": {
+        "type": {
+          "enum": ["contact", "group"],
+          "description": "contact matches a phone number. group matches a conversation title and optional conversation key."
+        },
+        "bot": {
+          "type": "string",
+          "minLength": 1,
+          "description": "id of a bot in this same file."
+        },
+        "phone": {
+          "type": ["string", "null"],
+          "description": "Contact routes only. Must contain a digit. Punctuation and a leading NANP country code 1 are ignored when detecting duplicates."
+        },
+        "label": {
+          "type": ["string", "null"],
+          "description": "Shown in the list. Not used for matching."
+        },
+        "title": {
+          "type": ["string", "null"],
+          "description": "Group routes. Compared trimmed, ignoring case."
+        },
+        "conversationKey": {
+          "type": ["string", "null"],
+          "description": "Optional stable thread id. Group routes only."
+        },
+        "enabled": {
+          "type": ["boolean", "null"],
+          "description": "Null or absent keeps a saved rule's value. A new rule with no value is stored as enabled."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["type"],
+            "properties": { "type": { "const": "contact" } }
+          },
+          "then": {
+            "required": ["phone"],
+            "properties": { "phone": { "type": "string", "minLength": 1 } }
+          }
+        },
+        {
+          "if": {
+            "required": ["type"],
+            "properties": { "type": { "const": "group" } }
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": ["title"],
+                "properties": { "title": { "type": "string", "minLength": 1 } }
+              },
+              {
+                "required": ["conversationKey"],
+                "properties": { "conversationKey": { "type": "string", "minLength": 1 } }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
