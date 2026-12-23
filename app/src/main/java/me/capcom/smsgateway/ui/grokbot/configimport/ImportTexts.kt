@@ -1,0 +1,77 @@
+package me.capcom.smsgateway.ui.grokbot.configimport
+
+import android.content.Context
+import me.capcom.smsgateway.R
+import me.capcom.smsgateway.modules.gbconfig.ImportPlan
+import me.capcom.smsgateway.modules.gbconfig.PlannedBot
+import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
+import me.capcom.smsgateway.modules.webhooks.delivery.WebhookUrls
+
+/** The preview in words. */
+class ImportTexts(private val context: Context) {
+    /** For example "Importing 3 bots: Atlas, Juno, Hermes (1 new, 2 updated)". */
+    fun title(plan: ImportPlan): String {
+        val count = plan.bots.size
+        if (count == 0) return context.getString(R.string.import_title_filters)
+
+        val kinds = listOfNotNull(
+            plan.newBots.takeIf { it > 0 }?.let { context.getString(R.string.import_count_new, it) },
+            plan.updatedBots.takeIf { it > 0 }?.let { context.getString(R.string.import_count_updated, it) },
+        )
+        return context.resources.getQuantityString(
+            R.plurals.import_title,
+            count,
+            count,
+            plan.bots.joinToString { it.result.name },
+            kinds.joinToString()
+        )
+    }
+
+    fun kind(bot: PlannedBot): String =
+        context.getString(if (bot.isNew) R.string.import_new else R.string.import_updated)
+
+    fun details(bot: PlannedBot): String = listOfNotNull(
+        bot.result.prefixes.joinToString().ifEmpty { context.getString(R.string.import_no_prefix) },
+        context.getString(
+            when (bot.result.authMode) {
+                WebhookAuthMode.GROKBOT_HMAC -> R.string.import_auth_hmac
+                WebhookAuthMode.BEARER -> R.string.import_auth_bearer
+                WebhookAuthMode.LEGACY_SMSGATE -> R.string.import_auth_legacy
+            }
+        ),
+        context.getString(R.string.import_off).takeIf { !bot.result.enabled },
+    ).joinToString(" · ")
+
+    fun url(bot: PlannedBot): String = WebhookUrls.redact(bot.result.url)
+
+    fun key(bot: PlannedBot): String = context.getString(
+        when (bot.key) {
+            PlannedBot.Key.FromFile -> R.string.import_key_from_file
+            PlannedBot.Key.Stored -> R.string.import_key_kept
+            PlannedBot.Key.Missing -> R.string.bot_needs_secret
+        }
+    )
+
+    /** The new address gets the stored key, so the user has to know about it. */
+    fun warning(bot: PlannedBot): String? = bot.current?.takeIf { bot.usesStoredKeyElsewhere }?.let {
+        context.getString(R.string.import_url_changed, WebhookUrls.redact(it.url))
+    }
+
+    fun summary(plan: ImportPlan): String {
+        val filters = plan.filters
+        return listOfNotNull(
+            plan.defaultBot?.let { context.getString(R.string.import_default, it.name) }
+                ?: context.getString(R.string.import_no_default),
+            filters?.allowedSenders?.let {
+                if (it.isEmpty()) context.getString(R.string.import_all_senders)
+                else context.getString(R.string.import_allowed_senders, it.joinToString())
+            },
+            filters?.dropOneTimeCodes?.let {
+                context.getString(if (it) R.string.import_otp_dropped else R.string.import_otp_forwarded)
+            },
+            filters?.dedupWindowSeconds?.let {
+                context.resources.getQuantityString(R.plurals.import_dedup, it, it)
+            },
+        ).joinToString("\n")
+    }
+}

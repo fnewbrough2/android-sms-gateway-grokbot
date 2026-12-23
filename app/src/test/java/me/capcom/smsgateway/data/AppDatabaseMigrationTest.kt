@@ -1,0 +1,100 @@
+package me.capcom.smsgateway.data
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.test.core.app.ApplicationProvider
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import kotlinx.coroutines.runBlocking
+import me.capcom.smsgateway.modules.webhooks.db.WebhookStatus
+import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+class AppDatabaseMigrationTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+
+    /** Builds an older database from its exported schema. */
+    private fun createDatabase(version: Int, fill: SQLiteDatabase.() -> Unit) {
+        val schema = JsonParser.parseString(
+            File("schemas/me.capcom.smsgateway.data.AppDatabase/$version.json").readText()
+        ).asJsonObject["database"].asJsonObject
+
+        val file = context.getDatabasePath("gateway").apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            schema["entities"].asJsonArray.map { it.asJsonObject }.forEach { entity ->
+                fun JsonObject.sql() = this["createSql"].asString
+                    .replace("\${TABLE_NAME}", entity["tableName"].asString)
+                db.execSQL(entity.sql())
+                entity["indices"]?.asJsonArray?.forEach { db.execSQL(it.asJsonObject.sql()) }
+            }
+            schema["setupQueries"].asJsonArray.forEach { db.execSQL(it.asString) }
+            db.version = version
+            db.fill()
+        }
+    }
+
+    @Test
+    fun `an upstream database is upgraded with its data`() = runBlocking {
+        createDatabase(UPSTREAM) {
+            execSQL(
+                "INSERT INTO webhook_queue (id, url, payload, retry_count, next_attempt, status, created_at) " +
+                        "VALUES ('q1', 'https://example.com', '{}', 2, 5, 'failed', 4)"
+            )
+        }
+
+        val database = AppDatabase.getDatabase(context)
+        try {
+            val queued = database.webhookQueueDao().getById("q1")
+            assertEquals(WebhookStatus.FAILED, queued.status)
+            assertEquals(2, queued.retryCount)
+            assertNull(queued.targetId)
+            assertNull(queued.httpCode)
+            assertTrue(database.webhookTargetsDao().getAll().isEmpty())
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun `bots of the first version keep getting the same messages`() {
+        createDatabase(FIRST_WITH_BOTS) {
+            fun insert(id: String, isDefault: Int, prefixes: String) = execSQL(
+                "INSERT INTO webhook_target (id, name, url, authMode, enabled, isDefault, senders, " +
+                        "prefixes, keywords, events, maxBodyBytes, createdAt) VALUES " +
+                        "('$id', '$id', 'https://example.com', 'BEARER', 1, $isDefault, '[]', " +
+                        "'$prefixes', '[]', '[\"sms:received\"]', 1048576, 1)"
+            )
+            insert("iris", 1, "[]")
+            insert("atlas", 0, "[\"Atlas:\"]")
+            insert("archive", 0, "[]")
+        }
+
+        val database = AppDatabase.getDatabase(context)
+        try {
+            val targets = database.webhookTargetsDao().getAll().associateBy { it.id }
+            assertEquals(setOf("iris", "atlas", "archive"), targets.keys)
+            assertEquals(WebhookAuthMode.BEARER, targets.getValue("iris").authMode)
+            assertTrue(targets.getValue("iris").isDefault)
+            assertFalse(targets.getValue("iris").hasRules)
+            assertEquals(emptyList<String>(), targets.getValue("atlas").senders)
+            // It had no rules, which used to mean everything.
+            assertEquals(listOf("*"), targets.getValue("archive").senders)
+            assertNull(targets.getValue("archive").configId)
+        } finally {
+            database.close()
+        }
+    }
+
+    private companion object {
+        const val UPSTREAM = 25
+        const val FIRST_WITH_BOTS = 26
+    }
+}

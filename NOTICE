@@ -1,0 +1,12 @@
+SMS Gateway (Grok Bot)
+
+This product is a modified version of "SMS Gateway for Android"
+(https://github.com/capcom6/android-sms-gateway),
+Copyright (c) Aleksandr Soloshenko and contributors,
+licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Imported from upstream commit 7c56ca2 (after tag v1.80.3).
+The files were modified for this fork. CHANGELOG.md lists the modifications.
+
+This fork is not affiliated with or endorsed by the upstream authors, xAI,
+Google or Samsung.

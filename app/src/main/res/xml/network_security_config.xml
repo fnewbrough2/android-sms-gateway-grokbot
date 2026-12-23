@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  Upstream also trusts its private "SMS Gate Cloud Root CA" for every host. This fork sends bot
+  credentials, so only system CAs and CAs the user installed are trusted. Local HTTPS receivers
+  that use a certificate from that CA still work once the CA is installed on the phone.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="user" />
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

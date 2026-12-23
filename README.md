@@ -1,0 +1,324 @@
+# SMS Gateway (Grok Bot)
+
+Text your Grok Bots. This Android app sends the SMS, MMS and RCS messages your phone receives straight to Grok Bot webhooks, with no relay server in between.
+
+- **One number, many bots.** `Atlas: book a table` goes to Atlas, `Juno: call me` to Juno, and everything else to your default bot.
+- **SMS, MMS and RCS.** RCS is read from Google Messages notifications, if you allow it. Each message is forwarded once.
+- **A Grok Bot does the setup.** It creates the webhook routine and an encrypted config file with all your bots.
+- **Keys stay encrypted**, with a key in the Android Keystore. Requests are signed with HMAC-SHA256 or carry a Bearer token.
+- **Filters** on the phone for senders, keywords, short codes and one-time codes.
+- **Retries and a log.** Failed deliveries are repeated, and the log shows each request.
+
+It is a modified version of **[SMS Gateway for Android](https://github.com/capcom6/android-sms-gateway)** by Aleksandr Soloshenko (capcom6) and contributors, used under the [Apache License 2.0](LICENSE). It keeps the original's Cloud and Local Server modes for sending messages. This is an independent project, not affiliated with the original's authors, xAI, Google or Samsung.
+
+It installs on Android 8.0 and newer. It is built for Android 17 and was tested end to end on a Samsung Galaxy S23 Ultra with One UI 9.0.
+
+## Quick start
+
+1. **Install the APK** from the [latest release](../../releases/latest). On a Samsung phone, read [the notes on Android 17](#install-on-android-17) first.
+2. **Tap Copy Setup Prompt for Grok Bot** on the Grok Bot tab, and paste it into a chat with any of your Grok Bots. The bot asks you for a passphrase, creates the routine and sends you `bots.gbconfig.enc`.
+3. **Import `bots.gbconfig.enc`.** Save it to `Documents/GrokBot` on the phone. On the Grok Bot tab, tap **Set Config Folder**, choose that folder, tap **Import** and enter the passphrase.
+
+Now open **Grok Bot setup** on the Home tab, allow access to your messages, send a test ping and tap **Start Service**. Then text the phone from another number, once by SMS and once by RCS, and compare with the **Delivery log**.
+
+The bot's part is also available as [a skill you can install in Grok Bot](docs/GROKBOT_SETUP_SKILL.md).
+
+## Contents
+
+- [Install on Android 17](#install-on-android-17)
+- [Set up in detail](#set-up-in-detail)
+- [Where your messages go](#where-your-messages-go)
+- [Bots, rules and filters](#bots-rules-and-filters)
+- [Config files and QR codes](#config-files-and-qr-codes)
+- [Webhook authentication](#webhook-authentication)
+- [What a webhook receives](#what-a-webhook-receives)
+- [Delivery log and retries](#delivery-log-and-retries)
+- [Limits you should know](#limits-you-should-know)
+- [Sending messages: Cloud and Local Server](#sending-messages-cloud-and-local-server)
+- [Moving from a Cloudflare relay and MacroDroid](#moving-from-a-cloudflare-relay-and-macrodroid)
+- [Build and release](#build-and-release)
+- [License and attribution](#license-and-attribution)
+
+## Install on Android 17
+
+The app is not in the Play Store, so Android asks a few extra questions:
+
+1. **Auto Blocker (Samsung).** Turn it off while you install: Settings > Security and privacy > Auto Blocker. It blocks every app from outside the Play Store and Galaxy Store. Turn it on again afterwards.
+2. **Unknown apps.** Open the APK in My Files or your browser, and allow that app to install unknown apps when Android asks.
+3. **Restricted settings.** If a switch is grayed out later, or Android says "Restricted setting", tap the switch once. Then open App info, tap the menu at the top right, and choose **Allow restricted settings**. RCS usually needs this.
+
+The app ID is `me.capcom.smsgateway.grokbot`, so it installs next to the original app. A new release installs over the old one and keeps your bots.
+
+To try a build that isn't released yet, open Actions, choose a run of "Android CI" and download the `sms-gateway-grokbot-debug-…` artifact. Unless [the signing key](#signing-key) is set up, each of these builds has its own key. Android then refuses to install it over another one, and uninstalling deletes the bots and their keys.
+
+## Set up in detail
+
+At its first start, the app creates `Documents/GrokBot` with a short `README.txt` (Android 10 and newer). It needs no storage permission for that.
+
+**Grok Bot setup** on the Home tab has four steps:
+
+1. **Connect your bot.** An imported config file or QR code already did this, see [Config files and QR codes](#config-files-and-qr-codes). To do it by hand, open the routine in Grok Bot, add a webhook trigger, and copy its URL and key. "Paste URL and key from clipboard" also understands a whole `curl` command.
+2. **Allow access.**
+
+   | Check | Why |
+   | --- | --- |
+   | SMS and MMS | Receive and send messages |
+   | Notifications | Shows that the gateway runs, or that it needs you |
+   | Unrestricted battery | Otherwise Android delays messages while the phone sleeps |
+   | Never sleeping apps (Samsung) | One UI's own list, on top of the Android setting |
+   | RCS from Google Messages | Opt-in. Needs Notification Access |
+   | Contacts (optional) | Finds the phone number behind a contact name in an RCS notification |
+
+3. **Send a test ping.** This sends a real request, signed the same way as a message, and shows the HTTP status and the time it took. An active routine runs once.
+4. **Start.** The Cloud server is on by default, so the first start asks you to create an account or sign in. No personal details are needed. If you only want to forward messages to your bots, turn off **Cloud server** on the Home tab and start without an account. The gateway forwards from now on, and after every restart of the phone.
+
+## Where your messages go
+
+- **To your bots:** each message goes from the phone directly to the webhook of the bots it matches. Messages that a filter drops are not sent anywhere.
+- **To the Cloud server:** `api.sms-gate.app` belongs to the original project. While the Cloud server is on, the phone is registered there with its model name and, for each SIM, the last 4 characters of its number, carrier name and serial number. Texts that you send through its API pass through it. Incoming messages are uploaded only if you set a passphrase in Settings > Encryption, and then end-to-end encrypted. See its [privacy policy](https://docs.sms-gate.app/privacy/policy/).
+- **To nobody else.** The app has no analytics and no ads.
+
+## Bots, rules and filters
+
+The **Grok Bot** tab is the Bot Directory. Each card shows the bot's prefixes, whether its key is stored (**Secured ✓** or **Needs secret**), and its last ping or delivery. On the card you can turn the bot on or off, make it the default, send a **Test Ping** and set a missing key. Tap the card to edit the rest. A webhook from an older version of this app is the first entry.
+
+Each bot has a URL, an auth mode, a key and rules:
+
+- *Text starts with*, for example `Atlas:` or `Juno:`
+- *Text contains the word*
+- *Sender*: a number, short code or name. End it with `*` to match the beginning.
+
+If a bot has sender rules, the sender has to match. If it has text rules, one prefix or keyword has to match. Every bot whose rules match gets the message. The default bot gets what no other bot matched. A bot without rules gets messages only while it is the default. To copy every message to a bot, use `*` as its sender rule.
+
+A prefix ends where its word ends: `atlas` matches `Atlas: hi` and `atlas, hi`, but not `atlases: hi`.
+
+**Filters** (Grok Bot > Filters) come first and drop messages on the phone: blocked and allowed senders, blocked and required keywords or prefixes, short codes, and one-time codes. Nothing is filtered until you turn it on. Dropped messages are still listed in the app, but no bot, webhook or cloud inbox gets them.
+
+Prefer numbers to names in sender rules. An RCS sender who is not in your contacts can choose the name that the notification shows.
+
+## Config files and QR codes
+
+The **Grok Bot** tab imports a whole set of bots at once:
+
+- **Import File** opens a `.gbconfig`, `.gbconfig.json` or `.gbconfig.enc` file.
+- **Scan QR** reads the same content from a QR code. Only this button asks for the camera, and nothing else in the app uses it.
+- You can also tap the file in Google Drive or My Files and choose this app.
+
+A preview shows which bots are new or updated before anything changes. Every import is a merge:
+
+- A bot in the file updates the bot with the same `id`, or else the one with the same prefix.
+- A bot without a `secret` in the file keeps the key that is stored on the phone. If its address changes at the same time, the preview says so, because the stored key will be sent to, or used for, the new address.
+- Bots and settings that the file doesn't mention stay as they are. Only the default moves when the file names another default bot.
+- A new bot without a key is marked **Needs secret**. Tap **Set secret** to enter it.
+
+### Config Sync
+
+The app can look for new configs itself. In the **Grok Bot** tab:
+
+1. Tap **Set Config Folder**. Android's folder picker opens in `Documents/GrokBot`, which the app created at its first start. If you deleted the folder, create it again.
+2. Tap **Use this folder** and allow the access. It is read-only and survives restarts.
+3. Put `bots.gbconfig.enc` into the folder, by USB, a sync app or a download.
+
+Each time you open the tab, the app reads the folder. If the file is new or changed, a banner says **Updated bot config found in Documents/GrokBot — Tap to review & import**. It leads to the passphrase and the preview described above. The **×** hides it until the file changes. **Sync Now** offers a hidden file again.
+
+The gear opens the settings. There you can change the folder or save one **Config Sync URL**, a direct `https://` link to such a file. The app fetches it only when you tap **Sync Now**. The link is stored encrypted because it can contain a token. A link to a preview page, such as the normal share link of Google Drive, doesn't work.
+
+Nothing is ever imported without your confirmation in the preview.
+
+### The standard place for bot configs
+
+Any Android app that works with these bots can use the same folder, so that one file sets up all of them:
+
+| | |
+| --- | --- |
+| Folder | `Documents/GrokBot/` in the shared storage |
+| Encrypted file | `bots.gbconfig.enc` |
+| File without encryption | `bots.gbconfig.json`, for configs without keys |
+
+An app that follows the convention:
+
+1. Gets read access from the user with `ACTION_OPEN_DOCUMENT_TREE`, starting at `primary:Documents/GrokBot` (`EXTRA_INITIAL_URI`), and keeps it with `takePersistableUriPermission` and `FLAG_GRANT_READ_URI_PERMISSION`. It needs no storage permission.
+2. Reads one file, the first that exists: `bots.gbconfig.enc`, `bots.gbconfig.json`, any other `*.gbconfig.enc`, any other `*.gbconfig.json`. Upper and lower case don't matter. Of several other names, the newest file counts. A copy that a download app renamed to `bots.gbconfig (1).enc` doesn't match.
+3. Rejects files over 256 KB.
+4. Compares the SHA-256 of the file with the last import and stays quiet if it is the same.
+5. Shows what would change and imports only after the user agrees. Other apps with storage access can write to this folder too, so a file in it is not trusted just because it is there.
+6. Never changes a config in the folder. This app adds only a `README.txt`, once.
+
+For a download address, the same limits apply, and only `https://` is allowed, also after a redirect.
+
+### Make a config file
+
+[`tools/gbconfig_gen.py`](tools/gbconfig_gen.py) needs Python 3. Write the bots into a JSON file:
+
+```json
+{
+  "version": 1,
+  "bots": [
+    {
+      "id": "atlas",
+      "name": "Atlas",
+      "prefix": "atlas:",
+      "webhookUrl": "https://example.com/webhook",
+      "authMode": "bearer",
+      "enabled": true,
+      "isDefault": false
+    }
+  ],
+  "filters": { "allowedSenders": [], "dropOtp": false, "dedupWindowSeconds": 30 }
+}
+```
+
+`authMode` is `hmac-sha256` or `bearer`. An empty `allowedSenders` allows everyone. The keys go into a second file, `{"atlas": "whk_…"}`.
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
+
+# Without keys
+.venv/bin/python tools/gbconfig_gen.py plain bots.json -o bots.gbconfig.json
+
+# With keys, encrypted. Asks for a passphrase of at least 12 characters.
+.venv/bin/python tools/gbconfig_gen.py encrypt bots.json --secrets keys.json -o bots.gbconfig.enc --qr bots.png
+
+# Check a file like the app does
+.venv/bin/python tools/gbconfig_gen.py verify bots.gbconfig.enc
+```
+
+Send the passphrase another way than the file, and delete `keys.json` afterwards. A QR code of an encrypted config is only as safe as its passphrase, since anyone can photograph it and try passphrases offline. A long one makes that hopeless. The tool warns when a code gets too dense to scan well.
+
+The encrypted file is JSON: PBKDF2-HMAC-SHA256 with 600,000 rounds makes the key from the UTF-8 passphrase, and AES-256-GCM encrypts the config. The app and the tool are tested against [the same files](app/src/test/resources/gbconfig).
+
+The app decrypts in memory, moves the keys into the encrypted storage and overwrites its buffers. Keys are never logged or written to disk in plain text. The text field and the JSON parser of Android make short-lived copies that no app can overwrite. They stay in the app's own memory until Android reuses it.
+
+## Webhook authentication
+
+Each bot and each registered webhook has its own mode. The default for webhooks registered through the API is under Settings > Webhooks.
+
+| Mode | Headers | Use it for |
+| --- | --- | --- |
+| `GROKBOT_HMAC` (default) | `X-Hub-Signature-256: sha256=<hex HMAC-SHA256(body, key)>` | Receivers that check a GitHub-style signature. The key never leaves the phone. |
+| `BEARER` | `Authorization: Bearer <key>` | Receivers that expect the key itself. HTTPS protects it on the way. |
+| `LEGACY_SMSGATE` | `X-Signature`, `X-Timestamp` | Receivers written for the original app |
+
+> **Grok Bot documents only the Bearer header.** [Its page on routine triggers](https://docs.grok.com/grok-bot/routine-triggers) (as of December 8, 2026) does not mention `X-Hub-Signature-256`. The test ping shows which one your routine takes: if the signature is refused with 401 or 403, choose **Bearer token** and send the ping again.
+
+The signature covers the exact bytes of the request body. Redirects are not followed, so a key is never passed on to another address. Keys are encrypted with AES-256-GCM. The encryption key is in the Android Keystore and can't be copied off the phone, so backups don't contain usable secrets, and a new phone needs them entered or imported again.
+
+## What a webhook receives
+
+```json
+{
+  "deviceId": "SM-S918U",
+  "event": "sms:received",
+  "id": "Ey6ECgOkVVFjz3CL48B8C",
+  "webhookId": "LreFUt-Z3sSq0JufY9uWB",
+  "payload": {
+    "messageId": "abc123",
+    "message": "Atlas: are we still on for tonight?",
+    "sender": "+15551234567",
+    "phoneNumber": "+15551234567",
+    "recipient": "+15557654321",
+    "simNumber": 1,
+    "receivedAt": "2026-12-22T19:07:03.000Z",
+    "source": "sms_received"
+  }
+}
+```
+
+- `deviceId` is the phone model, or the ID from Cloud or Local Server mode once you have used one of them.
+- `source` is `sms_received` for SMS and `rcs_notification` for messages read from Google Messages.
+- RCS messages can also have `senderName`, `isGroup`, `groupName` and `hasMedia`. `sender` is the contact's name when no number is known.
+- `mms:downloaded` contains the text and the attachments as Base64. Two limits apply, and you can change both:
+  - One attachment: 1 MiB (Settings > Inbox). A larger one is listed without its `data`.
+  - One request: 1 MiB (*Largest request* in the bot). If it would be larger, the largest attachments lose their `data` and get `dataOmitted`. Base64 adds a third, so about 750 KB of photos fit.
+- Other events: `mms:received`, `sms:sent`, `sms:delivered`, `sms:failed` with a `reason`, `sms:cancelled`, `sms:data-received`, `system:ping`, `app:started`. Choose them per bot.
+
+**No doubles.** A plain SMS reaches the app as an SMS and as a Google Messages notification. The app compares sender and text over 30 seconds (Grok Bot > Filters) and forwards it once. The notification waits 3 to 8 seconds so that the SMS or MMS, which contains more, goes first. RCS messages therefore arrive a few seconds late.
+
+## Delivery log and retries
+
+Grok Bot > Deliveries lists each request with its time, bot, event, HTTP code, duration and error. Entries are kept for 7 days.
+
+A failed delivery is repeated after 5 s, 10 s, 20 s and so on, up to 6 hours apart and 15 times by default (Settings > Webhooks). Status codes that a repeat can't fix, such as 400 or 413, stop at once. **Send again now** and **Retry all failed** start over by hand. The queue survives restarts of the app and the phone.
+
+## Limits you should know
+
+- **One-time codes can be 3 hours late, or missing.** Android 17 hides texts that contain a one-time code from apps like this one for 3 hours, and removes the code from the notification. Making this app the default SMS app avoids that, but then Google Messages and its RCS stop working. A normal text that Android mistakes for a code is delayed too.
+- **RCS comes from notifications.** The app sees only what Google Messages shows:
+  - Nothing arrives while that conversation is open on the screen, or if its notifications are off or hide their content.
+  - Photos and files are reported as `hasMedia`, without the file.
+  - Very long texts are cut off at about 1,000 characters.
+- **Grok Bot limits** each routine to 200 runs per hour, and 300 across all routines. Filters help to stay below that.
+- **QR codes** hold about 2,900 characters. That is enough for about seven bots with their keys. Use a file for more, or several codes.
+- **Force stop** ends everything until you open the app again. Android works that way.
+
+## Sending messages: Cloud and Local Server
+
+**Cloud server** works as in the original app and is on by default after a new install. Send through `api.sms-gate.app` with the login shown on the Home tab. An update from a version that had it off leaves it off. Push notifications need a Firebase project. This repository has none, so the app keeps a connection to the server open instead and also checks for new messages regularly.
+
+**Local server** offers the same API on port 8080 of the phone. It is off by default. Turn it on in **Settings > Advanced**. The addresses and the login are under "Local Server…" there. Android 17 needs a permission for that and asks for it when the gateway starts. It is worded as access to "nearby devices". The API is described in the app's own `/docs` page. New fields for webhooks are `authMode` and `secret`, which is never returned.
+
+For Tailscale, install Tailscale on the phone and use the phone's Tailscale address with port 8080. Only devices in your tailnet can reach that address. This setup has not been tested yet.
+
+The original app trusts the SMSGate project's private certificate authority for every connection. This version doesn't, because it sends keys. If your webhook receiver uses a certificate from that authority, install the authority's certificate on the phone.
+
+More: [MMS](docs/MMS.md), [API](docs/api), [upstream README](docs/UPSTREAM_README.md).
+
+## Moving from a Cloudflare relay and MacroDroid
+
+If you built the same thing with a Cloudflare Worker, MacroDroid or the original app, retire them after the test ping and both test messages have worked. Until then, everything arrives twice.
+
+1. **MacroDroid:** turn off the macro that reads Google Messages. Uninstall MacroDroid if you use it for nothing else.
+2. **Original SMS Gateway app:** delete the webhook that points to the Worker, then stop or uninstall the app. If you registered the webhook in your sms-gate.app account, delete it there too. Otherwise it is copied to this app as soon as you use Cloud mode with the same account, and the Worker gets every message again.
+3. **Cloudflare:** delete the relay Worker and its secrets.
+4. **Grok Bot key:** if the Worker or MacroDroid held the routine's key, create a new key and enter it in the **Grok Bot** tab: tap the bot and paste the key.
+
+## Build and release
+
+| | |
+| --- | --- |
+| `compileSdk` | 37.2 (Android 17) |
+| `targetSdk` | 37 |
+| `minSdk` | 26 (Android 8.0) |
+| Toolchain | Gradle 9.9.4, Android Gradle Plugin 9.5.3, Kotlin 2.5.0, Java 17 bytecode, JDK 21 |
+
+```bash
+sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
+./gradlew testDebugUnitTest lintDebug assembleDebug
+python3 -m unittest discover -s tools
+```
+
+[Android CI](.github/workflows/android-ci.yml) runs the same commands for every pull request and every push to `main`, checks the 16 KB alignment of the APK and its native libraries, and uploads the debug APK. A tag that starts with `v` also builds a signed release APK and attaches it to a GitHub release.
+
+### Signing key
+
+Do this once on a computer with Java:
+
+```bash
+keytool -genkeypair -v -keystore keystore.jks -alias smsgateway \
+  -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 keystore.jks > keystore.txt   # macOS: base64 -i keystore.jks -o keystore.txt
+```
+
+In the repository, open Settings > Secrets and variables > Actions, and add:
+
+| Secret | Value |
+| --- | --- |
+| `KEYSTORE_BASE64` | The content of `keystore.txt` |
+| `KEYSTORE_PASSWORD` | The keystore password |
+| `KEY_ALIAS` | `smsgateway` |
+| `KEY_PASSWORD` | The key password. Same as the keystore password unless you chose another one |
+
+Keep `keystore.jks` and its password in a safe place and out of git. Without them you can't update the installed app. Debug and release builds from CI then use the same key, so each new build installs over the last one.
+
+Release:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+## License and attribution
+
+This project is a modified version of **[SMS Gateway for Android](https://github.com/capcom6/android-sms-gateway)**, Copyright (c) Aleksandr Soloshenko and contributors. It was imported from commit [`7c56ca2`](https://github.com/capcom6/android-sms-gateway/commit/7c56ca2) (after v1.80.3). Thank you to everybody who built it. Please report problems with this app here, not to the original project.
+
+The original and the changes are licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The changes are listed in [CHANGELOG.md](CHANGELOG.md).

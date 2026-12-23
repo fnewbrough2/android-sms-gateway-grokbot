@@ -1,0 +1,272 @@
+package me.capcom.smsgateway.modules.gbconfig
+
+import kotlinx.coroutines.runBlocking
+import me.capcom.smsgateway.data.AppDatabase
+import me.capcom.smsgateway.modules.filter.FilterRules
+import me.capcom.smsgateway.modules.filter.FilterSettings
+import me.capcom.smsgateway.modules.filter.MessageFacts
+import me.capcom.smsgateway.modules.secrets.SecretCipher
+import me.capcom.smsgateway.modules.secrets.SecretStore
+import me.capcom.smsgateway.modules.targets.MessageRouter
+import me.capcom.smsgateway.modules.targets.WebhookTargetsService
+import me.capcom.smsgateway.modules.targets.db.WebhookTarget
+import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
+import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
+import me.capcom.smsgateway.testing.GatewayRule
+import me.capcom.smsgateway.testing.TestCipher
+import mockwebserver3.MockResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.dsl.module
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class ConfigImporterTest {
+    @get:Rule
+    val gateway = GatewayRule()
+
+    private val importer by lazy { gateway.get<ConfigImporter>() }
+    private val targets by lazy { gateway.get<WebhookTargetsService>() }
+    private val secrets by lazy { gateway.get<SecretStore>() }
+    private val filters by lazy { gateway.get<FilterSettings>() }
+
+    private fun plan(bots: String, filters: String? = null): ImportPlan {
+        val text = """{"version": 1, "bots": [$bots]${filters?.let { """, "filters": $it""" }.orEmpty()}}"""
+        return importer.plan((GbConfigReader.read(text.toByteArray()) as ConfigPayload.Plain).config)
+    }
+
+    private fun import(bots: String, filters: String? = null) =
+        plan(bots, filters).also(importer::apply)
+
+    private fun secret(target: WebhookTarget) = secrets.get(SecretStore.target(target.id))
+
+    private fun named(name: String) = targets.getAll().single { it.name == name }
+
+    private fun route(text: String) = MessageRouter
+        .route(WebHookEvent.SmsReceived, MessageFacts("+15550000000", null, text), targets.getAll())
+        .map { it.name }
+
+    @Test
+    fun `an update keeps the stored secret and everything the file doesn't mention`() {
+        val atlas = gateway.addTarget("/old") {
+            copy(
+                name = "Old name", isDefault = false, prefixes = listOf("Atlas:", "D:"),
+                keywords = listOf("urgent"), senders = listOf("+15551234567"),
+                events = listOf("sms:received"), maxBodyBytes = 64 * 1024,
+            )
+        }
+
+        val plan = import(
+            """{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/new",
+               "authMode": "bearer"}"""
+        )
+
+        val result = targets.getAll().single()
+        assertEquals(
+            atlas.copy(
+                name = "Atlas", url = "https://example.com/new", authMode = WebhookAuthMode.BEARER,
+                prefixes = listOf("atlas:", "D:"), configId = "atlas",
+            ),
+            result
+        )
+        assertEquals(GatewayRule.SECRET, secret(result))
+        assertEquals(PlannedBot.Key.Stored, plan.bots.single().key)
+        assertTrue(plan.bots.single().usesStoredKeyElsewhere)
+        assertEquals(0 to 1, plan.newBots to plan.updatedBots)
+    }
+
+    @Test
+    fun `the id finds a bot again after its name and prefix changed`() {
+        import("""{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/1", "secret": "whk_1"}""")
+        val before = targets.getAll().single()
+
+        import("""{"id": "atlas", "name": "Titan", "prefix": "titan:", "webhookUrl": "https://example.com/2"}""")
+
+        val after = targets.getAll().single()
+        assertEquals(before.id, after.id)
+        assertEquals("Titan", after.name)
+        assertEquals(listOf("titan:"), after.prefixes)
+        assertEquals("whk_1", secret(after))
+    }
+
+    @Test
+    fun `bots can swap their prefixes`() {
+        import(
+            """{"id": "a", "name": "A", "prefix": "one:", "webhookUrl": "https://example.com/a", "secret": "whk_a"},
+               {"id": "b", "name": "B", "prefix": "two:", "webhookUrl": "https://example.com/b", "secret": "whk_b"}"""
+        )
+        val plan = import(
+            """{"id": "a", "prefix": "two:", "webhookUrl": "https://example.com/a"},
+               {"id": "b", "prefix": "one:", "webhookUrl": "https://example.com/b"}"""
+        )
+
+        assertEquals(0 to 2, plan.newBots to plan.updatedBots)
+        assertEquals(listOf("two:"), named("A").prefixes)
+        assertEquals("whk_a", secret(named("A")))
+        assertEquals("whk_b", secret(named("B")))
+    }
+
+    @Test
+    fun `a new secret replaces the stored one and is wiped afterwards`() {
+        gateway.addTarget("/atlas") { copy(name = "Atlas", prefixes = listOf("atlas:")) }
+
+        val plan = import("""{"id": "atlas", "prefix": "Atlas", "webhookUrl": "https://example.com", "secret": "whk_new"}""")
+
+        assertEquals("whk_new", secret(named("Atlas")))
+        assertEquals(PlannedBot.Key.FromFile, plan.bots.single().key)
+        assertTrue(plan.bots.single().secret!!.toByteArray().all { it == 0.toByte() })
+        val stored = gateway.context.getSharedPreferences(SecretStore.PREFERENCES_FILE, 0).all
+        assertFalse(stored.toString().contains("whk_new"))
+    }
+
+    @Test
+    fun `new bots without a secret are imported and marked`() {
+        val plan = import("""{"id": "atlas", "prefix": "atlas:", "webhookUrl": "https://example.com"}""")
+
+        assertEquals(1 to 0, plan.newBots to plan.updatedBots)
+        assertEquals(PlannedBot.Key.Missing, plan.bots.single().key)
+        val atlas = targets.getAll().single()
+        assertEquals("atlas", atlas.id)
+        assertEquals("the id is the name when there is none", "atlas", atlas.name)
+        assertEquals(WebhookTargetsService.DEFAULT_EVENTS, atlas.events)
+        assertTrue(atlas.enabled)
+        assertFalse(targets.hasSecret(atlas.id))
+
+        targets.setSecret(atlas.id, "Bearer whk_typed")
+        assertEquals("whk_typed", secret(atlas))
+    }
+
+    @Test
+    fun `the bot from the setup screen isn't added twice`() {
+        val setup = gateway.addTarget { copy(name = "Grok Bot", url = "https://example.com/iris") }
+
+        val plan = import("""{"id": "iris", "name": "Iris", "webhookUrl": "https://example.com/iris"}""")
+
+        assertEquals(1, plan.updatedBots)
+        assertEquals(setup.copy(name = "Iris", configId = "iris"), targets.getAll().single())
+    }
+
+    @Test
+    fun `bots that aren't in the file stay and lose only the default`() {
+        val old = gateway.addTarget("/old") { copy(name = "Old") }
+        assertTrue(old.isDefault)
+
+        val plan = import(
+            """{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/d"},
+               {"id": "hermes", "name": "Hermes", "isDefault": true, "webhookUrl": "https://example.com/h"}"""
+        )
+
+        assertEquals("Hermes", plan.defaultBot?.name)
+        assertEquals(old.copy(isDefault = false), named("Old"))
+        assertEquals(GatewayRule.SECRET, secret(old))
+        assertEquals(listOf("Atlas"), route("atlas: hi"))
+        assertEquals(listOf("Hermes"), route("atlases: hi"))
+        assertEquals(listOf("Hermes"), route("hello"))
+        assertEquals("in the order of the file", listOf("Old", "Atlas", "Hermes"), targets.getAll().sortedBy { it.createdAt }.map { it.name })
+    }
+
+    @Test
+    fun `the plan tells who gets messages without a prefix`() {
+        val atlas = """{"id": "atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/d"}"""
+        assertNull(plan(atlas).defaultBot)
+
+        gateway.addTarget("/old") { copy(name = "Old") }
+        assertEquals("Old", plan(atlas).defaultBot?.name)
+
+        targets.setEnabled(named("Old").id, false)
+        assertNull("it is turned off", plan(atlas).defaultBot)
+    }
+
+    @Test
+    fun `a default that is taken away leaves none`() {
+        gateway.addTarget("/a") { copy(name = "A", prefixes = listOf("a:")) }
+
+        val plan = import("""{"id": "a", "prefix": "a:", "isDefault": false, "webhookUrl": "https://example.com/a"}""")
+
+        assertNull(plan.defaultBot)
+        assertEquals(emptyList<String>(), route("hello"))
+    }
+
+    @Test
+    fun `filters are merged`() {
+        filters.rules = FilterRules(blockedSenders = listOf("Spam"), allowedSenders = listOf("+15550000001"))
+
+        import("", """{"dropOtp": true}""")
+        assertEquals(
+            FilterRules(listOf("Spam"), listOf("+15550000001"), dropOneTimeCodes = true), filters.rules
+        )
+        assertEquals(30, filters.dedupWindowSeconds)
+
+        import("", """{"allowedSenders": [], "dedupWindowSeconds": 60}""")
+        assertEquals(FilterRules(listOf("Spam"), dropOneTimeCodes = true), filters.rules)
+        assertEquals(60, filters.dedupWindowSeconds)
+    }
+
+    @Test
+    fun `a plan changes nothing until it is applied`() {
+        plan("""{"id": "atlas", "webhookUrl": "https://example.com", "secret": "whk_d"}""", """{"dropOtp": true}""")
+
+        assertEquals(emptyList<WebhookTarget>(), targets.getAll())
+        assertFalse(targets.hasSecret("atlas"))
+        assertFalse(filters.rules.dropOneTimeCodes)
+    }
+
+    @Test
+    fun `importing the same file again changes nothing`() {
+        val bots = """{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/d", "secret": "whk_d"},
+            {"prefix": "juno:", "webhookUrl": "https://example.com/l"}"""
+        import(bots)
+        val before = targets.getAll()
+
+        assertEquals(0 to 2, import(bots).let { it.newBots to it.updatedBots })
+        assertEquals(before, targets.getAll())
+        assertNotEquals("a bot without an id gets one", "", before.last().id)
+    }
+
+    @Test
+    fun `when the keystore fails nothing is imported`() {
+        gateway.koin.loadModules(listOf(module {
+            single<SecretCipher> {
+                object : SecretCipher by TestCipher() {
+                    override fun encrypt(plaintext: ByteArray, context: ByteArray): ByteArray =
+                        if (String(plaintext) == "whk_b") error("Keystore") else TestCipher().encrypt(plaintext, context)
+                }
+            }
+        }))
+        val plan = plan(
+            """{"id": "a", "webhookUrl": "https://example.com/a", "secret": "whk_a"},
+               {"id": "b", "webhookUrl": "https://example.com/b", "secret": "whk_b"}""",
+            """{"dropOtp": true}"""
+        )
+
+        assertThrows(IllegalStateException::class.java) { importer.apply(plan) }
+
+        assertEquals(emptyList<WebhookTarget>(), targets.getAll())
+        assertFalse(targets.hasSecret("a"))
+        assertFalse(filters.rules.dropOneTimeCodes)
+        assertTrue(plan.bots.all { bot -> bot.secret!!.toByteArray().all { it == 0.toByte() } })
+    }
+
+    @Test
+    fun `an imported secret signs the next ping`() = runBlocking {
+        gateway.server.enqueue(MockResponse(code = 200))
+        import(
+            """{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "${gateway.url("/atlas")}",
+               "authMode": "bearer", "secret": "whk_from_file"}"""
+        )
+
+        val result = targets.sendTestPing(named("Atlas"))
+
+        assertTrue(result.error, result.isSuccess)
+        assertEquals("Bearer whk_from_file", gateway.takeRequest().headers["Authorization"])
+        assertNotNull(gateway.get<AppDatabase>().webhookTargetsDao().get("atlas"))
+    }
+}

@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipToPadding="false"
+    android:paddingBottom="16dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <com.google.android.material.card.MaterialCardView style="@style/SetupCard">
+
+            <LinearLayout style="@style/SetupCardContent">
+
+                <TextView
+                    style="@style/SetupCardTitle"
+                    android:text="@string/setup_step_connect" />
+
+                <TextView
+                    style="@style/SetupCardText"
+                    android:text="@string/setup_prompt_hint" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/buttonCopyPrompt"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/setup_prompt_copy" />
+
+                <TextView
+                    style="@style/SetupCardText"
+                    android:text="@string/setup_step_connect_hint" />
+
+                <include
+                    android:id="@+id/connection"
+                    layout="@layout/view_connection" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/buttonSave"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/save" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/buttonTargets"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setup_more_bots" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView style="@style/SetupCard">
+
+            <LinearLayout style="@style/SetupCardContent">
+
+                <TextView
+                    style="@style/SetupCardTitle"
+                    android:text="@string/setup_step_permissions" />
+
+                <include
+                    android:id="@+id/checkSms"
+                    layout="@layout/view_setup_check" />
+
+                <include
+                    android:id="@+id/checkNotifications"
+                    layout="@layout/view_setup_check" />
+
+                <include
+                    android:id="@+id/checkBattery"
+                    layout="@layout/view_setup_check" />
+
+                <include
+                    android:id="@+id/checkRcs"
+                    layout="@layout/view_setup_check" />
+
+                <include
+                    android:id="@+id/checkContacts"
+                    layout="@layout/view_setup_check" />
+
+                <TextView
+                    android:id="@+id/textRestricted"
+                    style="@style/SetupCardText"
+                    android:text="@string/setup_restricted_hint" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/buttonAppInfo"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setup_open_app_info" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/buttonSamsungBattery"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setup_samsung_battery"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView style="@style/SetupCard">
+
+            <LinearLayout style="@style/SetupCardContent">
+
+                <TextView
+                    style="@style/SetupCardTitle"
+                    android:text="@string/setup_step_test" />
+
+                <TextView
+                    style="@style/SetupCardText"
+                    android:text="@string/setup_step_test_hint" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/buttonPing"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/send_test_ping" />
+
+                <include
+                    android:id="@+id/pingResult"
+                    layout="@layout/view_ping_result"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView style="@style/SetupCard">
+
+            <LinearLayout style="@style/SetupCardContent">
+
+                <TextView
+                    style="@style/SetupCardTitle"
+                    android:text="@string/setup_step_start" />
+
+                <TextView
+                    android:id="@+id/textRunning"
+                    style="@style/SetupCardText"
+                    android:text="@string/setup_step_start_hint" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/buttonStart"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/button_start_service" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+    </LinearLayout>
+</ScrollView>

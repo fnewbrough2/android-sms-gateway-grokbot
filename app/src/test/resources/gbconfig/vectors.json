@@ -1,0 +1,32 @@
+[
+  {
+    "name": "ASCII",
+    "passphrase": "correct horse battery staple",
+    "plaintext": "{\"version\":1,\"bots\":[{\"id\":\"atlas\",\"name\":\"Atlas\",\"prefix\":\"atlas:\",\"webhookUrl\":\"https://example.com/hooks/atlas\",\"authMode\":\"bearer\",\"enabled\":true,\"isDefault\":false,\"secret\":\"whk_vector_atlas\"},{\"id\":\"juno\",\"name\":\"Juno\",\"prefix\":\"juno:\",\"webhookUrl\":\"https://example.com/hooks/juno\",\"authMode\":\"hmac-sha256\",\"enabled\":true,\"isDefault\":false,\"secret\":\"whk_vector_juno\"},{\"id\":\"hermes\",\"name\":\"Hermes\",\"prefix\":\"\",\"webhookUrl\":\"https://example.com/hooks/hermes\",\"authMode\":\"bearer\",\"enabled\":true,\"isDefault\":true}],\"filters\":{\"allowedSenders\":[\"+15551234567\"],\"dropOtp\":true,\"dedupWindowSeconds\":45}}",
+    "envelope": {
+      "format": "gbconfig-enc",
+      "version": 1,
+      "kdf": "PBKDF2WithHmacSHA256",
+      "iterations": 600000,
+      "salt": "u+SjsNIZWM0ZNM0EooT6sA==",
+      "cipher": "AES/GCM/NoPadding",
+      "iv": "nBrXZdNxi5VDyMhI",
+      "ciphertext": "17Pa6WvW4JMoWnvmjSVrv/4mzJGrM/CBRi+hEtKskipXCI6S+JKH38z6505GlLy1Lg1tRbASiB9SmskkjgEN8AzMQHFR8UAlmC0p2sN63cL571yoP4IZpjunLFzBHlkyAmU0PO9/KXwz7UgCLLeBbD75w46Zdu0aEvXlynIDBKThfwMtRienklCui5YzkkcFk344P4RWK8wPPis0b1WMM6yB1kdQQffXjtmugRzGaNKxkvSrNB13zMtbXtQX99BF/SBn85e+Dccwjg3w4pqTn/4pwz7GCz3CtU70ayb9mnieyuAwRSe1PNOXHGdq38bTjcgY3t83pq8hpDX/KrZlysQJZmjyizp5Dk0XF7Pxp2inmFDvjvQI8JmZRh80peUsrGuU8s9N92g1uiAV9kowJmZ0Jlrka+jH4PBvB6un47lONZW2fuXC5Elju2n5m52T5ISw6oLg5eAhezaI14jgXgviq1uUCSaD9TpCQR+Ah9m4GF0SWjQAlFozmpX+NOm2T+5j3yMhWFFF733R9wjUuFVJbzEeJj/9KcR07QnxppzqdXUM6/QGJBa0ZkBFD+VKgUYS19xmu3AQmLDcz5d5Ctl4fI1Cjy3iZTKAdnQl8aO2AO6gr3HnKAjWyO+kzCIkS+GCLatuMOIWq0ylmK61PzkDzW75J9wdIApPizbfjxZSRujo8173Uhy66KFBQUdm13HpAe28dIevcVvMN+am/wIUbk/G592JJE+dgbK9IR6sPluqC8l7G/aBcLdcONOFWnYUJUZfx8T6PlqBoUM9RpggkZSvqNGG/I1Q72ytf318SBO5UyBRCaUdZg=="
+    }
+  },
+  {
+    "name": "not only ASCII",
+    "passphrase": "Grüße, Ødegård – 密码 🔑",
+    "plaintext": "{\"version\": 1, \"bots\": [{\"id\": \"atlas\", \"name\": \"Atlas Ødegård 🤖\", \"prefix\": \"atlas:\", \"webhookUrl\": \"https://example.com/hooks/atlas\", \"authMode\": \"bearer\", \"enabled\": true, \"isDefault\": false, \"secret\": \"whk_vector_atlas\"}, {\"id\": \"juno\", \"name\": \"Juno\", \"prefix\": \"juno:\", \"webhookUrl\": \"https://example.com/hooks/juno\", \"authMode\": \"hmac-sha256\", \"enabled\": true, \"isDefault\": false, \"secret\": \"whk_vector_juno\"}, {\"id\": \"hermes\", \"name\": \"Hermes\", \"prefix\": \"\", \"webhookUrl\": \"https://example.com/hooks/hermes\", \"authMode\": \"bearer\", \"enabled\": true, \"isDefault\": true}], \"filters\": {\"allowedSenders\": [\"+15551234567\"], \"dropOtp\": true, \"dedupWindowSeconds\": 45}}",
+    "envelope": {
+      "format": "gbconfig-enc",
+      "version": 1,
+      "kdf": "PBKDF2WithHmacSHA256",
+      "iterations": 600000,
+      "salt": "l9v2hGaTBzEFh5hJiwzJ3Q==",
+      "cipher": "AES/GCM/NoPadding",
+      "iv": "H7Eup1xZ3YFWYQqR",
+      "ciphertext": "5ngU9NFsZqW6oIc0IqxV38IO4cWWvFhfA+a4hjNQ9KuHQfezlNeaaW34M/KhAuCA1s5DAKtRqQPhk1S//Q1NwicunuilQqXttf8acAb3KJMjJwQCceJWRpC86kZXlmDRwVIzsEAotZjpKmRNHU3ngTTVP9ZEV22my3sqBC6ZaTrLwZWLGKdlpMBdklmO2QVLd5X4iY/++ucgW3GqAhn7Wd42sAhZjWkmDBe/f216Q76ceww60tjfoIGG9zVcIZzH/0JKcS1DCIO6nfmg3pCLmNBE1YKWmczS58ZyeZ3+hRvqlOgHKQnVTQNujWby1OYaejoSm5hJxLHFAzfqephzHlKZKGOHBpsOR6jAmrxdNa+vS5vEtLMvdyAoJGB0eB0PX9oxdfTvbWdOjutTdvQggY5R060VfNYXjNnMys7lNgqK1QB1jrK3+UEXXsBMZ2ReVmGUfOPqu7PJJlBIQi/v/7TT5YwiL6iYU+DlsAAlBESTY4h73+atKTZ5LKgkEYLFI77dh+LaF8hl9O2x8ycfEt8aGsBLQZ9KD4dwL4RGXEM///Qv2mGo7zm13CI7g03idh5QAyK/SdU28Y9rJ2CGtJIXffsTqlbK9iNsHKn7T/VlcceaI7r5W7/Tql9uN6V842LMXs5Me0cF4Umc0hLeww4sQa/DF9okHkWY8owKStSXjbED8oHGtgw5fKxY7sKW7LjAKYGYw7lPPtaMTHLYuKADGCQWQ0rKUNfh/BJDAGfsWvQ5iqBvREyx1sP52ytRnemRBHD/4Vndyeelxl/5/v44KI3IBa4jL+ADYf8Ar5yGTUOCS2sqFiqsq+JijC0I4kUOFYw6sOMuNgGc9SeDM2I/EJcNpbBQN90zi8esZWsiXNDKcyVFLMgCg6Mt0THpAMgoEYQWMNOsqQGMY+uSWEU="
+    }
+  }
+]

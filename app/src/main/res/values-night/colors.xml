@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="status_error">#FFEF9A9A</color>
+    <color name="status_ok">#FFA5D6A7</color>
+</resources>
