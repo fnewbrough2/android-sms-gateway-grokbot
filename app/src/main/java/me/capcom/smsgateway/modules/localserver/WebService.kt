@@ -164,7 +164,7 @@ class WebService : Service() {
                             it.register(this)
                         }
                     }
-                    MessagesRoutes(applicationContext, get(), get(), get()).let {
+                    MessagesRoutes(applicationContext, get(), get(), get(), get()).let {
                         route("/message") {
                             it.register(this)
                         }

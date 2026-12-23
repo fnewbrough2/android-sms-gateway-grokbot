@@ -14,6 +14,12 @@ data class NotificationMessage(
     val isGroup: Boolean,
     val groupName: String?,
     val hasMedia: Boolean,
+    /** Title of the thread, including a direct chat when Messages sets one. */
+    val conversationTitle: String? = null,
+    /** [android.app.Notification.getShortcutId] when Messages set one. */
+    val conversationKey: String? = null,
+    /** True when the notification has a [android.app.RemoteInput] reply action. */
+    val replyCapable: Boolean = false,
 )
 
 sealed class ParseResult {
@@ -43,10 +49,12 @@ object NotificationParser {
         val style = NotificationCompat.MessagingStyle
             .extractMessagingStyleFromNotification(notification)
 
+        val conversationKey = notification.shortcutId?.takeIf { it.isNotBlank() }
+        val replyCapable = NotificationReplies.hasReply(notification)
         val messages = when {
-            style != null -> parseStyle(style, postTime)
+            style != null -> parseStyle(style, postTime, conversationKey, replyCapable)
             notification.category == Notification.CATEGORY_MESSAGE ->
-                listOfNotNull(parsePlain(notification, postTime))
+                listOfNotNull(parsePlain(notification, postTime, conversationKey, replyCapable))
 
             else -> return ParseResult.NotAMessage
         }
@@ -62,6 +70,8 @@ object NotificationParser {
     private fun parseStyle(
         style: NotificationCompat.MessagingStyle,
         postTime: Long,
+        conversationKey: String?,
+        replyCapable: Boolean,
     ): List<NotificationMessage> {
         val title = style.conversationTitle?.toString()?.trim()?.ifEmpty { null }
 
@@ -84,6 +94,9 @@ object NotificationParser {
                 isGroup = style.isGroupConversation,
                 groupName = title.takeIf { style.isGroupConversation },
                 hasMedia = hasMedia,
+                conversationTitle = title,
+                conversationKey = conversationKey,
+                replyCapable = replyCapable,
             )
         }
     }
@@ -96,7 +109,12 @@ object NotificationParser {
         else -> !owner.name.isNullOrBlank() && person.name?.toString() == owner.name?.toString()
     }
 
-    private fun parsePlain(notification: Notification, postTime: Long): NotificationMessage? {
+    private fun parsePlain(
+        notification: Notification,
+        postTime: Long,
+        conversationKey: String?,
+        replyCapable: Boolean,
+    ): NotificationMessage? {
         val extras = notification.extras ?: return null
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
@@ -111,6 +129,9 @@ object NotificationParser {
             isGroup = false,
             groupName = null,
             hasMedia = false,
+            conversationTitle = null,
+            conversationKey = conversationKey,
+            replyCapable = replyCapable,
         )
     }
 

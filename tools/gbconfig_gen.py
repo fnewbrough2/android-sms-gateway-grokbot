@@ -13,8 +13,14 @@ bots.json is a config as the app reads it:
         {"id": "atlas", "name": "Atlas", "prefix": "atlas:", "authMode": "bearer",
          "webhookUrl": "https://...", "enabled": true, "isDefault": false}
       ],
-      "filters": {"allowedSenders": [], "dropOtp": true, "dedupWindowSeconds": 30}
+      "filters": {"allowedSenders": [], "dropOtp": true, "dedupWindowSeconds": 30},
+      "routes": [
+        {"type": "contact", "phone": "+15555550100", "label": "Ada", "bot": "atlas"},
+        {"type": "group", "title": "Family", "conversationKey": "conv-family", "bot": "atlas"}
+      ]
     }
+
+`routes` is optional. A file without it imports exactly as before.
 
 keys.json maps bot ids to webhook keys: {"atlas": "whk_..."}
 
@@ -44,6 +50,8 @@ TAG_BYTES = 16
 # The app has the same limits, see GbConfigReader.kt and GbConfigEnvelope.kt.
 MAX_BYTES = 256 * 1024
 MAX_BOTS = 50
+MAX_ROUTES = 200
+ROUTE_TYPES = ("contact", "group")
 ITERATIONS_RANGE = (100_000, 2_000_000)
 DEDUP_WINDOW_RANGE = (10, 600)
 AUTH_MODES = ("hmac-sha256", "bearer")
@@ -83,6 +91,10 @@ def validate(config):
     if not bots and filters is None:
         raise ConfigError("The config contains no bots and no filters")
 
+    routes = config.get("routes", None)
+    if routes is not None:
+        _validate_routes(routes, bots)
+
     _require_unique([bot["id"].strip() for bot in bots if bot.get("id")], "id")
     _require_unique([normalize_prefix(bot["prefix"]) for bot in bots if bot.get("prefix")], "prefix")
     if sum(bot.get("isDefault") is True for bot in bots) > 1:
@@ -91,6 +103,64 @@ def validate(config):
 
 def normalize_prefix(prefix):
     return prefix.strip().rstrip(":").rstrip().lower()
+
+
+def phone_key(value):
+    """Same key the app uses: digits only, and a leading 1 dropped from an 11-digit number."""
+    digits = re.sub(r"\D", "", value or "")
+    if len(digits) == 11 and digits.startswith("1"):
+        return digits[1:]
+    return digits
+
+
+def phones_match(left, right):
+    a = re.sub(r"\D", "", left or "")
+    b = re.sub(r"\D", "", right or "")
+    if not a or not b:
+        return False
+    if a == b or phone_key(left) == phone_key(right):
+        return True
+    return len(a) >= 10 and len(b) >= 10 and a[-10:] == b[-10:]
+
+
+def _validate_routes(routes, bots):
+    if not isinstance(routes, list):
+        raise ConfigError("routes must be a list")
+    if len(routes) > MAX_ROUTES:
+        raise ConfigError(f"The config has more than {MAX_ROUTES} routes")
+    ids = {bot.get("id") for bot in bots if bot.get("id")}
+    seen = []
+    for index, route in enumerate(routes):
+        path = f"routes[{index}]."
+        if not isinstance(route, dict):
+            raise ConfigError(f"routes[{index}] must be an object")
+        kind = _text(route, "type", path)
+        if kind not in ROUTE_TYPES:
+            raise ConfigError(f"{path}type must be contact or group")
+        bot = _text(route, "bot", path)
+        if not bot:
+            raise ConfigError(f"{path}bot is missing")
+        if bot not in ids:
+            raise ConfigError(f"{path}bot is not a bot in this config")
+        phone = _text(route, "phone", path)
+        title = _text(route, "title", path)
+        key = _text(route, "conversationKey", path)
+        _text(route, "label", path)
+        _typed(route, "enabled", path, bool, "true or false")
+        if kind == "contact" and not phone_key(phone):
+            raise ConfigError(f"{path}phone must contain a digit")
+        if kind == "group" and not title and not key:
+            raise ConfigError(f"{path}title or conversationKey is missing")
+        for earlier in seen:
+            same = earlier["type"] == kind and (
+                phones_match(earlier.get("phone"), phone)
+                if kind == "contact"
+                else (earlier.get("title") or "").strip().lower() == (title or "").strip().lower()
+                and (earlier.get("conversationKey") or "").strip() == (key or "").strip()
+            )
+            if same:
+                raise ConfigError(f"routes[{index}] repeats an earlier route")
+        seen.append(route)
 
 
 def _validate_bot(bot, path):

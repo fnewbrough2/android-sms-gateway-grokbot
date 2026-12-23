@@ -240,6 +240,10 @@ class ReceiverService : KoinComponent {
                 isGroup = message.isGroup,
                 groupName = message.groupName,
                 hasMedia = message.hasMedia.takeIf { it },
+                conversationTitle = message.conversationTitle,
+                isGroupConversation = message.isGroup,
+                conversationKey = message.conversationKey,
+                replyCapable = message.replyCapable,
             )
 
             is InboxMessage.Data -> WebHookEvent.SmsDataReceived to SmsEventPayload.SmsDataReceived(
@@ -338,6 +342,9 @@ class ReceiverService : KoinComponent {
     private fun InboxMessage.facts() = MessageFacts(
         sender = address,
         senderName = (this as? InboxMessage.Notification)?.senderName,
+        conversationTitle = (this as? InboxMessage.Notification)?.conversationTitle,
+        isGroupConversation = (this as? InboxMessage.Notification)?.isGroup == true,
+        conversationKey = (this as? InboxMessage.Notification)?.conversationKey,
         text = when (this) {
             is InboxMessage.Text -> text
             is InboxMessage.Notification -> text

@@ -280,7 +280,7 @@
     <string name="setup_check_rcs">RCS from Google Messages</string>
     <string name="setup_check_rcs_ok">On. New RCS messages are forwarded.</string>
     <string name="setup_check_rcs_off">Off. Only SMS and MMS are forwarded.</string>
-    <string name="setup_check_rcs_missing">Needs Notification Access. Only Google Messages is read.</string>
+    <string name="setup_check_rcs_missing">Needs Notification Access. Google Messages and Samsung Messages are read.</string>
     <string name="setup_check_contacts">Contacts (optional)</string>
     <string name="setup_check_contacts_ok">Allowed. RCS senders get their phone number.</string>
     <string name="setup_check_contacts_missing">RCS shows contact names only. This finds their number.</string>
@@ -336,7 +336,32 @@
     <string name="target_delete_confirm">Delete %1$s? Its key is removed from this phone.</string>
 
     <string name="bots_empty">No bots yet.\n\nLet a Grok Bot make a config file for you, or import a file, scan its QR code, or add a bot by hand. Each bot gets the messages that start with its prefix, and the default bot gets the rest.</string>
-    <string name="bots_no_default">No default bot. Messages without a prefix go nowhere.</string>
+    <string name="bots_no_default">No default bot. Messages without a prefix or a routing rule go nowhere.</string>
+    <string name="routes_open">Routing rules</string>
+    <string name="routes_title">Routing rules</string>
+    <string name="routes_precedence">A message is routed in this order:\n1. A prefix such as Atlas: always chooses that bot, even inside a mapped contact or group.\n2. A contact or group rule sends it straight to the bot you picked.\n3. Otherwise the default bot gets it.</string>
+    <string name="routes_add">Add rule</string>
+    <string name="routes_edit">Edit rule</string>
+    <string name="routes_empty">No routing rules yet. A contact or a group can go straight to one bot, with no prefix.</string>
+    <string name="routes_kind_contact">Contact</string>
+    <string name="routes_kind_group">Group</string>
+    <string name="routes_phone">Phone number</string>
+    <string name="routes_phone_hint">+1 555 555 0100, 555-555-0100 and 15555550100 match</string>
+    <string name="routes_group_title">Group title</string>
+    <string name="routes_title_hint">Matched ignoring case and extra spaces</string>
+    <string name="routes_key">Conversation key</string>
+    <string name="routes_key_hint">Optional. The key from a webhook, when the title changes.</string>
+    <string name="routes_label">Label</string>
+    <string name="routes_label_hint">Optional name shown in this list</string>
+    <string name="routes_bot">Bot</string>
+    <string name="routes_enabled">Rule is on</string>
+    <string name="routes_enabled_for">%1$s is on</string>
+    <string name="routes_delete">Delete rule</string>
+    <string name="routes_delete_confirm">Delete this routing rule?</string>
+    <string name="routes_need_bot">Add a bot before you add a routing rule.</string>
+    <string name="routes_bot_missing">Bot missing</string>
+    <string name="routes_untitled">Untitled rule</string>
+    <string name="routes_invalid">That rule could not be saved.</string>
     <string name="bot_edit_title">Bot</string>
     <string name="bot_edit">Edit</string>
     <string name="bot_secured">Secured ✓</string>
@@ -434,6 +459,10 @@
     <plurals name="import_dedup">
         <item quantity="one">Doubles within %1$d second count as one.</item>
         <item quantity="other">Doubles within %1$d seconds count as one.</item>
+    </plurals>
+    <plurals name="import_routes">
+        <item quantity="one">%1$d routing rule will be added or updated. Rules this file does not mention stay.</item>
+        <item quantity="other">%1$d routing rules will be added or updated. Rules this file does not mention stay.</item>
     </plurals>
     <string name="import_readable_secrets">Everyone who has this file can read its keys. Delete it after the import, and use an encrypted file next time.</string>
     <string name="import_done_filters">Filters imported</string>

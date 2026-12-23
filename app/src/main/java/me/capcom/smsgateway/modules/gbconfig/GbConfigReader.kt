@@ -9,6 +9,9 @@ import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import me.capcom.smsgateway.modules.filter.FilterSettings
+import me.capcom.smsgateway.modules.routing.GroupNames
+import me.capcom.smsgateway.modules.routing.PhoneNumbers
+import me.capcom.smsgateway.modules.routing.db.RoutingRule
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookSecret
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookUrls
@@ -35,6 +38,7 @@ object GbConfigReader {
     const val VERSION = 1
     const val MAX_BYTES = 256 * 1024
     private const val MAX_BOTS = 50
+    private const val MAX_ROUTES = 200
     private val ID = Regex("[A-Za-z0-9._-]{1,64}")
 
     fun read(bytes: ByteArray): ConfigPayload {
@@ -110,7 +114,15 @@ object GbConfigReader {
         bots.mapNotNull { it.prefix?.value?.let(ConfigPrefix::normalize) }.requireUnique("prefix")
         if (bots.count { it.isDefault == true } > 1) fail("Only one bot can have isDefault")
 
-        return GbConfig(bots, filters)
+        val routes = root.value("routes")?.let { element ->
+            val entries = element as? JsonArray ?: fail("routes must be a list")
+            if (entries.size() > MAX_ROUTES) fail("The config has more than $MAX_ROUTES routes")
+            entries.mapIndexed { index, item ->
+                route(item as? JsonObject ?: fail("routes[$index] must be an object"), "routes[$index].", bots)
+            }.also { requireUniqueRoutes(it) }
+        }
+
+        return GbConfig(bots, filters, routes)
     }
 
     private fun bot(json: JsonObject, path: String): ConfigBot {
@@ -155,6 +167,53 @@ object GbConfigReader {
                 }
             },
         )
+    }
+
+    private fun route(json: JsonObject, path: String, bots: List<ConfigBot>): ConfigRoute {
+        val kind = when (json.text("type", path)) {
+            "contact" -> RoutingRule.KIND_CONTACT
+            "group" -> RoutingRule.KIND_GROUP
+            null -> fail("${path}type is missing")
+            else -> fail("${path}type must be contact or group")
+        }
+        val botId = json.text("bot", path)?.ifEmpty { null } ?: fail("${path}bot is missing")
+        if (bots.none { it.id == botId }) fail("${path}bot is not a bot in this config")
+
+        val phone = json.text("phone", path)?.ifEmpty { null }
+        val title = json.text("title", path)?.ifEmpty { null }
+        val key = json.text("conversationKey", path)?.ifEmpty { null }
+        when (kind) {
+            RoutingRule.KIND_CONTACT -> if (phone == null || PhoneNumbers.digits(phone).isEmpty()) {
+                fail("${path}phone must contain a digit")
+            }
+
+            RoutingRule.KIND_GROUP -> if (title == null && key == null) {
+                fail("${path}title or conversationKey is missing")
+            }
+        }
+        return ConfigRoute(
+            kind = kind,
+            botId = botId,
+            phone = phone,
+            label = json.text("label", path)?.ifEmpty { null },
+            title = title,
+            conversationKey = key,
+            enabled = json.flag("enabled", path),
+        )
+    }
+
+    private fun requireUniqueRoutes(routes: List<ConfigRoute>) {
+        routes.forEachIndexed { index, route ->
+            val earlier = routes.take(index)
+            val duplicate = earlier.any {
+                it.kind == route.kind && when (route.kind) {
+                    RoutingRule.KIND_CONTACT -> PhoneNumbers.matches(it.phone.orEmpty(), route.phone)
+                    else -> GroupNames.key(it.title) == GroupNames.key(route.title) &&
+                            it.conversationKey?.trim().orEmpty() == route.conversationKey?.trim().orEmpty()
+                }
+            }
+            if (duplicate) fail("routes[$index] repeats an earlier route")
+        }
     }
 
     private fun filters(json: JsonObject): ConfigFilters {

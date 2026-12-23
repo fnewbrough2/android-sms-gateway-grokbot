@@ -2,8 +2,8 @@
 
 Text your Grok Bots. This Android app sends the SMS, MMS and RCS messages your phone receives straight to Grok Bot webhooks, with no relay server in between.
 
-- **One number, many bots.** `Atlas: book a table` goes to Atlas, `Juno: call me` to Juno, and everything else to your default bot.
-- **SMS, MMS and RCS.** RCS is read from Google Messages notifications, if you allow it. Each message is forwarded once.
+- **One number, many bots.** `Atlas: book a table` goes to Atlas, `Juno: call me` to Juno, and everything else to your default bot. A contact or a group can also be mapped straight to a bot, and a prefix still wins inside that chat.
+- **SMS, MMS and RCS.** RCS and MMS groups are read from Google Messages and Samsung Messages notifications, if you allow it. Each message is forwarded once. While that notification is on screen, a caller can reply into the thread.
 - **A Grok Bot does the setup.** It creates the webhook routine and an encrypted config file with all your bots.
 - **Keys stay encrypted**, with a key in the Android Keystore. Requests are signed with HMAC-SHA256 or carry a Bearer token.
 - **Filters** on the phone for senders, keywords, short codes and one-time codes.
@@ -92,6 +92,18 @@ If a bot has sender rules, the sender has to match. If it has text rules, one pr
 
 A prefix ends where its word ends: `atlas` matches `Atlas: hi` and `atlas, hi`, but not `atlases: hi`.
 
+### Routing rules
+
+Grok Bot > **Routing rules** maps a person or a group thread to one bot. The phone decides in this order, for every inbound SMS, MMS and RCS message:
+
+1. **A prefix wins.** `Juno: hi` goes to Juno even when that contact, or that group, is mapped to Atlas.
+2. **A contact or group rule.** The message goes straight to the bot on the rule, with no prefix. A phone number matches however it is written: `+15555550100`, `555-555-0100` and `15555550100` are the same number. A group title matches ignoring case and surrounding spaces. A conversation key, when you set one, matches that thread even if the title changes. In a group, the thread rule wins over a contact rule for someone in the group.
+3. **The default bot** gets what matched neither.
+
+A rule can be turned off without deleting it. Off rules are ignored. Deleting a bot deletes its rules.
+
+The same rules can live in a config file, as an optional `routes` list. A file that has no `routes` imports exactly as before and leaves the rules on the phone as they are. A file that has `routes` adds or updates those rules and does not delete the others.
+
 **Filters** (Grok Bot > Filters) come first and drop messages on the phone: blocked and allowed senders, blocked and required keywords or prefixes, short codes, and one-time codes. Nothing is filtered until you turn it on. Dropped messages are still listed in the app, but no bot, webhook or cloud inbox gets them.
 
 Prefer numbers to names in sender rules. An RCS sender who is not in your contacts can choose the name that the notification shows.
@@ -164,11 +176,15 @@ For a download address, the same limits apply, and only `https://` is allowed, a
       "isDefault": false
     }
   ],
-  "filters": { "allowedSenders": [], "dropOtp": false, "dedupWindowSeconds": 30 }
+  "filters": { "allowedSenders": [], "dropOtp": false, "dedupWindowSeconds": 30 },
+  "routes": [
+    { "type": "contact", "phone": "+15555550100", "label": "Ada", "bot": "atlas" },
+    { "type": "group", "title": "Family", "conversationKey": "conv-family", "bot": "atlas", "enabled": true }
+  ]
 }
 ```
 
-`authMode` is `hmac-sha256` or `bearer`. An empty `allowedSenders` allows everyone. The keys go into a second file, `{"atlas": "whk_…"}`.
+`authMode` is `hmac-sha256` or `bearer`. An empty `allowedSenders` allows everyone. `routes` is optional. `bot` is the bot's `id`. Leave `routes` out and an older file still imports. The keys go into a second file, `{"atlas": "whk_…"}`.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
@@ -225,8 +241,9 @@ The signature covers the exact bytes of the request body. Redirects are not foll
 ```
 
 - `deviceId` is the phone model, or the ID from Cloud or Local Server mode once you have used one of them.
-- `source` is `sms_received` for SMS and `rcs_notification` for messages read from Google Messages.
+- `source` is `sms_received` for SMS and `rcs_notification` for messages read from Google Messages or Samsung Messages.
 - RCS messages can also have `senderName`, `isGroup`, `groupName` and `hasMedia`. `sender` is the contact's name when no number is known.
+- Group and RCS notifications add `conversationTitle`, `isGroupConversation`, `conversationKey` and `replyCapable`. They are omitted when the message has none of that. The signature is still HMAC-SHA256 over the bytes that are sent, including these fields when they are present. `conversationKey` is what you send to [reply into the thread](docs/MMS.md#replying-into-an-rcs-or-mms-group).
 - `mms:downloaded` contains the text and the attachments as Base64. Two limits apply, and you can change both:
   - One attachment: 1 MiB (Settings > Inbox). A larger one is listed without its `data`.
   - One request: 1 MiB (*Largest request* in the bot). If it would be larger, the largest attachments lose their `data` and get `dataOmitted`. Base64 adds a third, so about 750 KB of photos fit.
@@ -256,6 +273,8 @@ A failed delivery is repeated after 5 s, 10 s, 20 s and so on, up to 6 hours apa
 **Cloud server** works as in the original app and is on by default after a new install. Send through `api.sms-gate.app` with the login shown on the Home tab. An update from a version that had it off leaves it off. Push notifications need a Firebase project. This repository has none, so the app keeps a connection to the server open instead and also checks for new messages regularly.
 
 **Local server** offers the same API on port 8080 of the phone. It is off by default. Turn it on in **Settings > Advanced**. The addresses and the login are under "Local Server…" there. Android 17 needs a permission for that and asks for it when the gateway starts. It is worded as access to "nearby devices". The API is described in the app's own `/docs` page. New fields for webhooks are `authMode` and `secret`, which is never returned.
+
+`POST /messages/reply` (and `POST /message/reply`) types a reply into the RCS or MMS notification that is still on screen, using the `conversationKey` or `conversationTitle` from the webhook. The scope is `messages:send`. If that notification is gone, a `phoneNumber` on the request is sent as a normal SMS. A group with no open reply and no number returns HTTP 410. See [MMS](docs/MMS.md#replying-into-an-rcs-or-mms-group).
 
 For Tailscale, install Tailscale on the phone and use the phone's Tailscale address with port 8080. Only devices in your tailnet can reach that address. This setup has not been tested yet.
 

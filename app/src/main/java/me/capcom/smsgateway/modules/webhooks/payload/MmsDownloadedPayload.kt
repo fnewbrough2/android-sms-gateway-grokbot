@@ -11,6 +11,10 @@ class MmsDownloadedPayload(
     val subject: String?,
     val attachments: List<Attachment>,
     val receivedAt: Date,
+    val conversationTitle: String? = null,
+    val isGroupConversation: Boolean? = null,
+    val conversationKey: String? = null,
+    val replyCapable: Boolean? = null,
 ) : MessageEventPayload(messageId, sender, recipient, simNumber, sender) {
     class Attachment(
         val partId: Long,
@@ -31,5 +35,9 @@ class MmsDownloadedPayload(
         subject = subject,
         attachments = attachments,
         receivedAt = receivedAt,
+        conversationTitle = conversationTitle,
+        isGroupConversation = isGroupConversation,
+        conversationKey = conversationKey,
+        replyCapable = replyCapable,
     )
 }

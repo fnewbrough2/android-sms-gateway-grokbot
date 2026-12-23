@@ -59,7 +59,48 @@ class NotificationParserTest {
         })
 
         assertEquals(listOf("Atlas", "Juno"), messages.map { it.senderName })
-        assertTrue(messages.all { it.isGroup && it.groupName == "Family" })
+        assertTrue(messages.all { it.isGroup && it.groupName == "Family" && it.conversationTitle == "Family" })
+    }
+
+    @Test
+    fun `a reply action and shortcut id are kept with the group`() {
+        val remote = androidx.core.app.RemoteInput.Builder("reply").setLabel("Reply").build()
+        val action = NotificationCompat.Action.Builder(
+            android.R.drawable.ic_menu_send,
+            "Reply",
+            android.app.PendingIntent.getBroadcast(
+                context,
+                0,
+                android.content.Intent("reply"),
+                android.app.PendingIntent.FLAG_IMMUTABLE,
+            ),
+        ).addRemoteInput(remote).build()
+
+        val message = parse(build {
+            setShortcutId("conv-family")
+            setStyle(
+                NotificationCompat.MessagingStyle(me)
+                    .setConversationTitle("  Family  ")
+                    .setGroupConversation(true)
+                    .addMessage("Dinner?", 1000, atlas)
+            )
+            addAction(action)
+        }).single()
+
+        assertEquals("Family", message.conversationTitle)
+        assertTrue(message.isGroup)
+        assertEquals("conv-family", message.conversationKey)
+        assertTrue(message.replyCapable)
+        assertTrue(NotificationReplies.hasReply(build {
+            setShortcutId("conv-family")
+            addAction(action)
+            setStyle(
+                NotificationCompat.MessagingStyle(me)
+                    .setGroupConversation(true)
+                    .setConversationTitle("Family")
+                    .addMessage("Dinner?", 1000, atlas)
+            )
+        }))
     }
 
     @Test

@@ -2,6 +2,10 @@ package me.capcom.smsgateway.modules.gbconfig
 
 import com.aventrix.jnanoid.jnanoid.NanoIdUtils
 import me.capcom.smsgateway.modules.filter.FilterSettings
+import me.capcom.smsgateway.modules.routing.GroupNames
+import me.capcom.smsgateway.modules.routing.PhoneNumbers
+import me.capcom.smsgateway.modules.routing.RoutingRulesService
+import me.capcom.smsgateway.modules.routing.db.RoutingRule
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 
@@ -12,6 +16,7 @@ import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 class ConfigImporter(
     private val targets: WebhookTargetsService,
     private val filters: FilterSettings,
+    private val routing: RoutingRulesService,
 ) {
     fun plan(config: GbConfig): ImportPlan {
         val saved = targets.getAll()
@@ -44,7 +49,12 @@ class ConfigImporter(
         val defaultBot = changed.find { it.isDefault }
             ?: saved.find { target -> target.isDefault && changed.none { it.id == target.id } }
 
-        return ImportPlan(planned, config.filters, defaultBot?.takeIf { it.enabled })
+        return ImportPlan(
+            planned,
+            config.filters,
+            defaultBot?.takeIf { it.enabled },
+            config.routes?.let { mergeRoutes(it, planned, saved) },
+        )
     }
 
     /** Applies everything or nothing, and wipes the secrets of the plan. */
@@ -54,8 +64,52 @@ class ConfigImporter(
             plan.bots.mapNotNull { bot -> bot.secret?.let { bot.result.id to it.toByteArray() } }.toMap()
         )
         plan.filters?.let(::applyFilters)
+        plan.routes?.let(routing::saveImported)
     } finally {
         plan.wipe()
+    }
+
+    /**
+     * A route updates the contact or group that is already on the phone. Routes the file does not
+     * mention are left out of the result, and [RoutingRulesService.saveImported] does not delete them.
+     */
+    private fun mergeRoutes(
+        routes: List<ConfigRoute>,
+        planned: List<PlannedBot>,
+        saved: List<WebhookTarget>,
+    ): List<RoutingRule> {
+        val existing = routing.getAll()
+        val now = System.currentTimeMillis()
+        return routes.map { route ->
+            val targetId = planned.find { it.result.configId == route.botId }?.result?.id
+                ?: saved.find { it.configId == route.botId || it.id == route.botId }?.id
+                ?: throw GbConfigException("A route names a bot that is not in this config")
+            val current = existing.find { sameRoute(it, route) }
+            RoutingRule(
+                id = current?.id ?: NanoIdUtils.randomNanoId(),
+                kind = route.kind,
+                enabled = route.enabled ?: current?.enabled ?: true,
+                label = route.label ?: current?.label,
+                phone = route.phone ?: current?.phone,
+                conversationTitle = route.title ?: current?.conversationTitle,
+                conversationKey = route.conversationKey ?: current?.conversationKey,
+                targetBotId = targetId,
+                createdAt = current?.createdAt ?: now,
+                updatedAt = now,
+            )
+        }
+    }
+
+    private fun sameRoute(saved: RoutingRule, route: ConfigRoute): Boolean {
+        if (saved.kind != route.kind) return false
+        return when (route.kind) {
+            RoutingRule.KIND_CONTACT -> PhoneNumbers.matches(saved.phone.orEmpty(), route.phone)
+            RoutingRule.KIND_GROUP ->
+                GroupNames.key(saved.conversationTitle) == GroupNames.key(route.title) &&
+                        saved.conversationKey?.trim().orEmpty() == route.conversationKey?.trim().orEmpty()
+
+            else -> false
+        }
     }
 
     private fun applyFilters(config: ConfigFilters) {

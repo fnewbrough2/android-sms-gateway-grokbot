@@ -5,6 +5,11 @@ data class MessageFacts(
     val sender: String?,
     val senderName: String? = null,
     val text: String? = null,
+    /** RCS or MMS group title, when the notification has one. */
+    val conversationTitle: String? = null,
+    val isGroupConversation: Boolean = false,
+    /** Stable id of the thread, used to reply and to match a group rule. */
+    val conversationKey: String? = null,
 )
 
 object SenderMatcher {

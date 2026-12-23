@@ -72,6 +72,9 @@ class ImportTexts(private val context: Context) {
             filters?.dedupWindowSeconds?.let {
                 context.resources.getQuantityString(R.plurals.import_dedup, it, it)
             },
+            plan.routes?.takeIf { it.isNotEmpty() }?.let {
+                context.resources.getQuantityString(R.plurals.import_routes, it.size, it.size)
+            },
         ).joinToString("\n")
     }
 }

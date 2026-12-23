@@ -1,5 +1,6 @@
 package me.capcom.smsgateway.modules.gbconfig
 
+import me.capcom.smsgateway.modules.routing.db.RoutingRule
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,6 +48,44 @@ class GbConfigReaderTest {
         assertNull(juno.secret)
 
         assertEquals(ConfigFilters(listOf("+15551234567", "Mum"), true, 45), config.filters)
+        assertNull(config.routes)
+    }
+
+    @Test
+    fun `a file without routes is the same config as before`() {
+        val without = read("""{"version":1,"bots":[{"id":"atlas","prefix":"atlas:","webhookUrl":"https://example.com"}]}""")
+        val withNull = read("""{"version":1,"bots":[{"id":"atlas","prefix":"atlas:","webhookUrl":"https://example.com"}],"routes":null}""")
+        assertNull(without.routes)
+        assertNull(withNull.routes)
+        assertEquals(without.bots, withNull.bots)
+    }
+
+    @Test
+    fun `routes are optional and checked`() {
+        val config = read(
+            """{"version":1,"bots":[
+                {"id":"atlas","prefix":"atlas:","webhookUrl":"https://example.com"},
+                {"id":"juno","prefix":"juno:","webhookUrl":"https://example.com/j"}
+              ],
+              "routes":[
+                {"type":"contact","phone":"+1 555-555-0100","label":"Ada","bot":"atlas","enabled":false},
+                {"type":"group","title":" Family ","conversationKey":"conv-family","bot":"juno"}
+              ]}"""
+        )
+        assertEquals(RoutingRule.KIND_CONTACT, config.routes!![0].kind)
+        assertEquals("+1 555-555-0100", config.routes[0].phone)
+        assertEquals(false, config.routes[0].enabled)
+        assertEquals("juno", config.routes[1].botId)
+        assertEquals("Family", config.routes[1].title)
+
+        assertEquals(
+            "routes[0].phone must contain a digit",
+            error("""{"version":1,"bots":[{"id":"atlas","webhookUrl":"https://example.com"}],"routes":[{"type":"contact","phone":"Ada","bot":"atlas"}]}""")
+        )
+        assertEquals(
+            "routes[0].bot is not a bot in this config",
+            error("""{"version":1,"bots":[{"id":"atlas","webhookUrl":"https://example.com"}],"routes":[{"type":"group","title":"Family","bot":"missing"}]}""")
+        )
     }
 
     @Test

@@ -4,6 +4,7 @@ import android.os.Build
 import com.aventrix.jnanoid.jnanoid.NanoIdUtils
 import me.capcom.smsgateway.modules.gateway.GatewaySettings
 import me.capcom.smsgateway.modules.localserver.LocalServerSettings
+import me.capcom.smsgateway.modules.routing.db.RoutingRulesDao
 import me.capcom.smsgateway.modules.secrets.SecretStore
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.targets.db.WebhookTargetsDao
@@ -23,6 +24,7 @@ class WebhookTargetsService(
     private val deliveries: WebhookDeliveryService,
     private val gatewaySettings: GatewaySettings,
     private val localServerSettings: LocalServerSettings,
+    private val routingRules: RoutingRulesDao,
 ) {
     /** Targets work without the cloud and local server modes, so neither id may exist. */
     val deviceId: String
@@ -96,6 +98,7 @@ class WebhookTargetsService(
 
     fun delete(id: String) {
         dao.delete(id)
+        routingRules.deleteForTarget(id)
         secrets.remove(SecretStore.target(id))
     }
 

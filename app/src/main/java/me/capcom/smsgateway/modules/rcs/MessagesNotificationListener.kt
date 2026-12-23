@@ -9,7 +9,7 @@ import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import org.koin.android.ext.android.inject
 
-/** Bound by the system once the user grants Notification Access. Looks at Google Messages only. */
+/** Bound by the system once the user grants Notification Access. Looks at Google and Samsung Messages. */
 class MessagesNotificationListener : NotificationListenerService() {
     private val service: RcsMessagesService by inject()
 
@@ -27,21 +27,42 @@ class MessagesNotificationListener : NotificationListenerService() {
         sbn?.let(::handle)
     }
 
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (sbn == null || !accepts(sbn)) return
+        try {
+            service.onNotificationRemoved(sbn.key)
+        } catch (e: Exception) {
+            Log.e("NotificationListener", "Can't drop a reply handle", e)
+        }
+    }
+
     override fun onListenerDisconnected() {
         requestRebind(component(this))
     }
 
     private fun handle(sbn: StatusBarNotification) {
-        if (sbn.packageName != RcsMessagesService.GOOGLE_MESSAGES) return
-        // The same app in a work profile or Secure Folder belongs to someone else's inbox.
-        if (sbn.user != Process.myUserHandle()) return
+        if (!accepts(sbn)) return
 
         try {
-            service.onNotification(sbn.notification, sbn.postTime)
+            val notification = sbn.notification
+            val key = notification.shortcutId?.takeIf { it.isNotBlank() } ?: sbn.key
+            service.onNotification(
+                notification,
+                sbn.postTime,
+                key,
+                sbn.key,
+                NotificationReplies.sender(this, notification),
+            )
         } catch (e: Exception) {
             // An exception here would make Android disconnect the listener.
             Log.e("NotificationListener", "Can't read notification", e)
         }
+    }
+
+    private fun accepts(sbn: StatusBarNotification): Boolean {
+        if (sbn.packageName !in RcsMessagesService.MESSAGING_APPS) return false
+        // The same app in a work profile or Secure Folder belongs to someone else's inbox.
+        return sbn.user == Process.myUserHandle()
     }
 
     companion object {

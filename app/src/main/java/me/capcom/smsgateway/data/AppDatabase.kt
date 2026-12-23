@@ -18,6 +18,8 @@ import me.capcom.smsgateway.modules.incoming.db.IncomingMessage
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessagesDao
 import me.capcom.smsgateway.modules.logs.db.LogEntriesDao
 import me.capcom.smsgateway.modules.logs.db.LogEntry
+import me.capcom.smsgateway.modules.routing.db.RoutingRule
+import me.capcom.smsgateway.modules.routing.db.RoutingRulesDao
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.targets.db.WebhookTargetsDao
 import me.capcom.smsgateway.modules.webhooks.db.WebHook
@@ -41,8 +43,9 @@ import me.capcom.smsgateway.modules.gateway.inbox.InboxUploadEntity
         IncomingMessage::class,
         DeviceKey::class,
         WebhookTarget::class,
+        RoutingRule::class,
     ],
-    version = 27,
+    version = 28,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -70,6 +73,7 @@ import me.capcom.smsgateway.modules.gateway.inbox.InboxUploadEntity
         AutoMigration(from = 24, to = 25),
         AutoMigration(from = 25, to = 26),
         AutoMigration(from = 26, to = 27, spec = KeepCatchAllTargets::class),
+        AutoMigration(from = 27, to = 28),
     ]
 )
 
@@ -84,6 +88,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tokensDao(): TokensDao
     abstract fun deviceKeysDao(): DeviceKeysDao
     abstract fun webhookTargetsDao(): WebhookTargetsDao
+    abstract fun routingRulesDao(): RoutingRulesDao
 
     companion object {
         fun getDatabase(context: android.content.Context): AppDatabase {

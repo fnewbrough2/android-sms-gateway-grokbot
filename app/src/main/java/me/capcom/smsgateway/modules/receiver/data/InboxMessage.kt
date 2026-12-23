@@ -28,6 +28,9 @@ sealed class InboxMessage(
         val hasMedia: Boolean,
         address: String,
         date: Date,
+        val conversationTitle: String? = null,
+        val conversationKey: String? = null,
+        val replyCapable: Boolean = false,
     ) : InboxMessage(address, date, null) {
         override fun equals(other: Any?): Boolean {
             return super.equals(other) && other is Notification &&

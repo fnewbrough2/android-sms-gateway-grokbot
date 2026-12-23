@@ -30,6 +30,7 @@ This document covers:
   - [Inbox API](#inbox-api)
   - [Cloud mode](#cloud-mode)
   - [Limits and carrier behavior](#limits-and-carrier-behavior)
+  - [Replying into an RCS or MMS group](#replying-into-an-rcs-or-mms-group)
   - [Troubleshooting](#troubleshooting)
 
 ## Requirements
@@ -364,6 +365,56 @@ are reported back to the cloud identically to SMS.
   malformed PDU, some MMSCs enter a backoff window (5–60 min) before
   re-pushing. If you're iterating on PDU issues, test against multiple
   recipient numbers/carriers to avoid getting stuck on one backoff.
+
+## Replying into an RCS or MMS group
+
+Google Messages and Samsung Messages put a Reply action on a conversation notification. While that notification is still posted, the app keeps the reply action in memory. It is not written to disk, and it is dropped when the notification is removed or after 30 minutes, whichever comes first.
+
+The inbound webhook for that message includes:
+
+| Field | Meaning |
+| --- | --- |
+| `conversationTitle` | The thread title. A group title matches a routing rule ignoring case and extra spaces. |
+| `isGroupConversation` | `true` for a group thread. |
+| `conversationKey` | Stable id for this notification, usually the conversation shortcut. |
+| `replyCapable` | `true` when a direct reply is cached right now. |
+
+These fields are added only when the app has them. Older fields (`sender`, `message`, `isGroup`, `groupName`, and the rest) stay as they are. The request is still signed with HMAC-SHA256 over the exact body.
+
+Reply with the local server (Settings > Advanced). Cloud mode does not carry this call, because the reply has to be typed into the notification on the phone.
+
+```sh
+curl -u "<user>:<pass>" -H 'Content-Type: application/json' \
+  -d '{"text":"On my way","conversationKey":"conv-family"}' \
+  http://<device_ip>:8080/messages/reply
+```
+
+`POST /message/reply` is the same call. The scope is `messages:send`.
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `text` | yes | Up to 4000 characters. |
+| `conversationKey` | no | From the webhook. This wins over the title. |
+| `conversationTitle` | no | Used when you have no key. `Family` and ` family ` match. |
+| `phoneNumber` | no | Used only when the notification reply is missing or has expired. |
+
+Answers:
+
+| HTTP | `status` | `via` | When |
+| --- | --- | --- | --- |
+| 200 | `sent` | `remote_input` | The text was typed into the open notification. |
+| 200 | `sent` | `sms` | There was no live reply handle, and `phoneNumber` was a real 1:1 number, so the text was queued as an SMS. |
+| 400 | `invalid` | | The text is missing, or you gave no key, title or number. |
+| 410 | `expired` | | The handle is gone (dismissed, replaced, or older than 30 minutes) and there is no 1:1 number to fall back to. A group title alone cannot be sent as SMS. |
+| 500 | `failed` | | The SMS fallback could not be queued. |
+
+```json
+{ "status": "sent", "message": "Sent into the open conversation.", "via": "remote_input", "conversationKey": "conv-family" }
+```
+
+```json
+{ "status": "expired", "message": "The reply handle for this conversation has expired or the notification was dismissed." }
+```
 
 ## Troubleshooting
 
