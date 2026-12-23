@@ -51,6 +51,13 @@ sealed class SmsEventPayload(
         val groupName: String? = null,
         /** True when the message has a photo or file, which a notification doesn't contain. */
         val hasMedia: Boolean? = null,
+        /** Thread title from a Messages notification. Omitted when the message has none. */
+        val conversationTitle: String? = null,
+        val isGroupConversation: Boolean? = null,
+        /** Key to pass to `POST /messages/reply` while the notification is still on screen. */
+        val conversationKey: String? = null,
+        /** True when a direct reply into that notification is cached. */
+        val replyCapable: Boolean? = null,
     ) : SmsEventPayload(messageId, sender, recipient, simNumber, sender)
 
     class SmsDataReceived(

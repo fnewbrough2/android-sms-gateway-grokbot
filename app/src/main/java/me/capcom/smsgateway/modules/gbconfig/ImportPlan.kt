@@ -1,5 +1,6 @@
 package me.capcom.smsgateway.modules.gbconfig
 
+import me.capcom.smsgateway.modules.routing.db.RoutingRule
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 
 /** What an import is going to do, for the user to check first. */
@@ -8,6 +9,8 @@ class ImportPlan(
     val filters: ConfigFilters?,
     /** Gets the messages without a prefix afterwards. Null when nobody does. */
     val defaultBot: WebhookTarget?,
+    /** Null when the file has no `routes` field, so the rules on the phone stay as they are. */
+    val routes: List<RoutingRule>? = null,
 ) {
     val newBots: Int
         get() = bots.count { it.isNew }

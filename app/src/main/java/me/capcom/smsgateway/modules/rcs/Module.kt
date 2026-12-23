@@ -7,5 +7,10 @@ import org.koin.dsl.module
 val rcsModule = module {
     factory { RcsSettings(PreferencesStorage(get(), "rcs")) }
     singleOf(::SenderResolver)
-    single { RcsMessagesService(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single {
+        RcsMessagesService(
+            get(), get(), get(), get(), get(), get(), get(), get(),
+            replies = get(),
+        )
+    }
 }

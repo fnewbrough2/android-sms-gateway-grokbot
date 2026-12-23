@@ -1,6 +1,7 @@
 package me.capcom.smsgateway.modules.targets
 
 import me.capcom.smsgateway.modules.filter.MessageFacts
+import me.capcom.smsgateway.modules.routing.db.RoutingRule
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
@@ -41,7 +42,44 @@ class MessageRouterTest {
         sender: String = "+15550000000",
         targets: List<WebhookTarget> = all,
         event: WebHookEvent = WebHookEvent.SmsReceived,
-    ) = MessageRouter.route(event, MessageFacts(sender, null, text), targets).map { it.id }
+        rules: List<RoutingRule> = emptyList(),
+        title: String? = null,
+        group: Boolean = false,
+        conversationKey: String? = null,
+    ) = MessageRouter.route(
+        event,
+        MessageFacts(
+            sender = sender,
+            text = text,
+            conversationTitle = title,
+            isGroupConversation = group,
+            conversationKey = conversationKey,
+        ),
+        targets,
+        rules,
+    ).map { it.id }
+
+    private fun rule(
+        id: String,
+        kind: String,
+        bot: String,
+        enabled: Boolean = true,
+        phone: String? = null,
+        title: String? = null,
+        key: String? = null,
+        createdAt: Long = 1,
+    ) = RoutingRule(
+        id = id,
+        kind = kind,
+        enabled = enabled,
+        label = null,
+        phone = phone,
+        conversationTitle = title,
+        conversationKey = key,
+        targetBotId = bot,
+        createdAt = createdAt,
+        updatedAt = createdAt,
+    )
 
     @Test
     fun `a prefix picks its bot`() {
@@ -123,5 +161,87 @@ class MessageRouterTest {
             listOf("fallback", "atlas", "juno", "mum"),
             route(null, sender = "+15551234567", event = WebHookEvent.SmsFailed)
         )
+    }
+
+    @Test
+    fun `a contact rule beats the default and ignores how the number is written`() {
+        val contact = rule("ada", RoutingRule.KIND_CONTACT, "atlas", phone = "+15555550100")
+        listOf("+15555550100", "555-555-0100", "15555550100", "+1 (555) 555-0100").forEach { sender ->
+            assertEquals(listOf("atlas"), route("hello", sender = sender, rules = listOf(contact)))
+        }
+        assertEquals(listOf("fallback"), route("hello", sender = "+15555550199", rules = listOf(contact)))
+    }
+
+    @Test
+    fun `an explicit prefix beats a contact rule and a group rule`() {
+        val contact = rule("ada", RoutingRule.KIND_CONTACT, "atlas", phone = "+15555550100")
+        val group = rule("family", RoutingRule.KIND_GROUP, "atlas", title = "Family", key = "conv-family")
+        assertEquals(
+            listOf("juno"),
+            route("juno: book it", sender = "+15555550100", rules = listOf(contact))
+        )
+        assertEquals(
+            listOf("juno"),
+            route(
+                "Juno: hi",
+                sender = "+15555550100",
+                rules = listOf(group),
+                title = " family ",
+                group = true,
+                conversationKey = "conv-family",
+            )
+        )
+    }
+
+    @Test
+    fun `a prefix still shares the message with a sender rule`() {
+        val contact = rule("ada", RoutingRule.KIND_CONTACT, "juno", phone = "+15551234567")
+        assertEquals(
+            listOf("atlas", "mum"),
+            route("Atlas: hi", sender = "+15551234567", rules = listOf(contact))
+        )
+    }
+
+    @Test
+    fun `a group title or key routes the thread and beats a contact rule`() {
+        val contact = rule("ada", RoutingRule.KIND_CONTACT, "mum", phone = "+15555550100", createdAt = 1)
+        val byTitle = rule("family", RoutingRule.KIND_GROUP, "atlas", title = "Family", createdAt = 2)
+        val byKey = rule("trip", RoutingRule.KIND_GROUP, "juno", title = "Old name", key = "conv-trip", createdAt = 3)
+        assertEquals(
+            listOf("atlas"),
+            route(
+                "dinner?",
+                sender = "+15555550100",
+                rules = listOf(contact, byTitle),
+                title = " FAMILY ",
+                group = true,
+            )
+        )
+        assertEquals(
+            listOf("juno"),
+            route(
+                "dinner?",
+                sender = "+15555550100",
+                rules = listOf(contact, byTitle, byKey),
+                title = "Family",
+                group = true,
+                conversationKey = "conv-trip",
+            )
+        )
+        // A direct chat uses the contact, even when its title happens to match a group.
+        assertEquals(
+            listOf("mum"),
+            route("hello", sender = "555-555-0100", rules = listOf(contact, byTitle), title = "Family")
+        )
+    }
+
+    @Test
+    fun `disabled rules and disabled bots are ignored`() {
+        val off = rule("ada", RoutingRule.KIND_CONTACT, "atlas", enabled = false, phone = "+15555550100")
+        assertEquals(listOf("fallback"), route("hello", sender = "+15555550100", rules = listOf(off)))
+
+        val toJuno = rule("ada", RoutingRule.KIND_CONTACT, "juno", phone = "+15555550100")
+        val targets = listOf(fallback, atlas, juno.copy(enabled = false))
+        assertEquals(listOf("fallback"), route("hello", sender = "+15555550100", targets = targets, rules = listOf(toJuno)))
     }
 }

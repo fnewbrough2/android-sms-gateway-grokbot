@@ -9,9 +9,26 @@ class GbConfigException(message: String) : Exception(message)
 data class GbConfig(
     val bots: List<ConfigBot>,
     val filters: ConfigFilters?,
+    /**
+     * Null when the file says nothing about routing, so an import leaves the rules on the phone
+     * as they are. An empty list adds nothing and still deletes nothing.
+     */
+    val routes: List<ConfigRoute>? = null,
 ) {
     fun wipe() = bots.forEach { it.secret?.wipe() }
 }
+
+/** One contact or group routed to the bot with [botId]. */
+data class ConfigRoute(
+    /** [me.capcom.smsgateway.modules.routing.db.RoutingRule.KIND_CONTACT] or KIND_GROUP. */
+    val kind: String,
+    val botId: String,
+    val phone: String?,
+    val label: String?,
+    val title: String?,
+    val conversationKey: String?,
+    val enabled: Boolean?,
+)
 
 data class ConfigBot(
     val id: String?,

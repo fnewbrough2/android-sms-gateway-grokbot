@@ -80,6 +80,9 @@ class BotDirectoryFragment : Fragment() {
             GrokBotActivity.start(requireContext(), GrokBotActivity.Screen.ScanConfig)
         }
         binding.buttonAdd.setOnClickListener { GrokBotActivity.startBot(requireContext(), null) }
+        binding.buttonRoutes.setOnClickListener {
+            GrokBotActivity.start(requireContext(), GrokBotActivity.Screen.Routes)
+        }
 
         binding.buttonCopyPrompt.setOnClickListener { it.copySetupPrompt() }
         binding.buttonSync.setOnClickListener {

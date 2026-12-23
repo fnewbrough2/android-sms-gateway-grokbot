@@ -184,5 +184,34 @@ class CommandTest(unittest.TestCase):
         self.assertEqual((code, "pip install" in err), (1, True))
 
 
+class RoutesTest(unittest.TestCase):
+    def test_optional_and_matching_numbers(self):
+        gen.validate(CONFIG)
+        with_routes = {
+            **CONFIG,
+            "routes": [
+                {"type": "contact", "phone": "+15555550100", "label": "Ada", "bot": "atlas"},
+                {"type": "group", "title": " Family ", "bot": "juno", "enabled": False},
+            ],
+        }
+        gen.validate(with_routes)
+        self.assertTrue(gen.phones_match("+15555550100", "555-555-0100"))
+        self.assertTrue(gen.phones_match("15555550100", "(555) 555-0100"))
+        self.assertFalse(gen.phones_match("+15555550100", "+15555550199"))
+
+    def test_rejects_a_broken_route(self):
+        broken = {
+            **CONFIG,
+            "routes": [{"type": "contact", "phone": "ada", "bot": "atlas"}],
+        }
+        with self.assertRaises(gen.ConfigError) as caught:
+            gen.validate(broken)
+        self.assertIn("phone must contain a digit", str(caught.exception))
+
+        unknown = {**CONFIG, "routes": [{"type": "group", "title": "Family", "bot": "nobody"}]}
+        with self.assertRaises(gen.ConfigError):
+            gen.validate(unknown)
+
+
 if __name__ == "__main__":
     unittest.main()

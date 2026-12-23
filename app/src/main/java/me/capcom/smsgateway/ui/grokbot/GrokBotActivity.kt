@@ -24,6 +24,7 @@ class GrokBotActivity : AppCompatActivity() {
         ConfigSync(R.string.sync_title, { ConfigSyncFragment() }),
         Filters(R.string.filters_title, { FiltersFragment() }),
         Deliveries(R.string.deliveries_title, { WebhookQueueListFragment() }),
+        Routes(R.string.routes_title, { RoutingRulesFragment() }),
     }
 
     override fun attachBaseContext(newBase: Context) {

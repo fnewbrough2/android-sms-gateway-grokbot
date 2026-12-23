@@ -29,6 +29,7 @@ import me.capcom.smsgateway.modules.localserver.domain.messages.MmsMessage
 import me.capcom.smsgateway.modules.localserver.domain.messages.PostMessageRequest
 import me.capcom.smsgateway.modules.localserver.domain.messages.TextMessage
 import me.capcom.smsgateway.modules.messages.MessagesService
+import me.capcom.smsgateway.modules.routing.DirectReplyService
 import me.capcom.smsgateway.modules.messages.data.Message
 import me.capcom.smsgateway.modules.messages.data.SendParams
 import me.capcom.smsgateway.modules.messages.data.SendRequest
@@ -36,11 +37,20 @@ import me.capcom.smsgateway.modules.messages.exceptions.ConflictException
 import me.capcom.smsgateway.modules.receiver.ReceiverService
 import java.util.Date
 
+/** Body of `POST /messages/reply`. Every field except the text is optional. */
+data class DirectReplyBody(
+    val text: String? = null,
+    val conversationKey: String? = null,
+    val conversationTitle: String? = null,
+    val phoneNumber: String? = null,
+)
+
 class MessagesRoutes(
     private val context: Context,
     private val messagesService: MessagesService,
     private val receiverService: ReceiverService,
     private val settings: LocalServerSettings,
+    private val directReply: DirectReplyService,
 ) {
     fun register(routing: Route) {
         routing.apply {
@@ -52,6 +62,29 @@ class MessagesRoutes(
     }
 
     private fun Route.messagesRoutes() {
+        post("reply") {
+            if (!requireScope(AuthScopes.MessagesSend)) return@post
+            val request = call.receive<DirectReplyBody>()
+            val result = directReply.reply(
+                text = request.text,
+                conversationKey = request.conversationKey,
+                conversationTitle = request.conversationTitle,
+                phoneNumber = request.phoneNumber,
+            )
+            val body = linkedMapOf<String, Any?>(
+                "status" to result.status,
+                "message" to result.message,
+            )
+            result.via?.let { body["via"] = it }
+            result.conversationKey?.let { body["conversationKey"] = it }
+            val status = when (result.httpStatus) {
+                200 -> HttpStatusCode.OK
+                400 -> HttpStatusCode.BadRequest
+                410 -> HttpStatusCode.Gone
+                else -> HttpStatusCode.InternalServerError
+            }
+            call.respond(status, body)
+        }
         get {
             if (!requireScope(AuthScopes.MessagesRead)) return@get
             // Parse and validate parameters

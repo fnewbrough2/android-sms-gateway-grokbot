@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.capcom.smsgateway.modules.filter.FilterSettings
+import me.capcom.smsgateway.modules.routing.ConversationReplyRegistry
 import me.capcom.smsgateway.modules.incoming.IncomingMessagesService
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessageType
 import me.capcom.smsgateway.modules.logs.LogsService
@@ -33,6 +34,7 @@ class RcsMessagesService(
     private val logs: LogsService,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val clock: () -> Long = System::currentTimeMillis,
+    private val replies: ConversationReplyRegistry = ConversationReplyRegistry(),
 ) {
     private val inProgress = mutableSetOf<String>()
 
@@ -43,11 +45,19 @@ class RcsMessagesService(
      * Google Messages posts the whole visible conversation again with every new message, so most
      * of what comes in here was handled before.
      */
-    fun onNotification(notification: Notification, postTime: Long) {
+    fun onNotification(
+        notification: Notification,
+        postTime: Long,
+        conversationKey: String? = null,
+        notificationKey: String? = null,
+        reply: ((String) -> Boolean)? = null,
+    ) {
+        val parsed = NotificationParser.parse(notification, postTime)
+        rememberReply(parsed, conversationKey, notificationKey, reply)
         if (!isActive) return
 
-        val messages = when (val result = NotificationParser.parse(notification, postTime)) {
-            is ParseResult.Messages -> result.messages
+        val messages = when (parsed) {
+            is ParseResult.Messages -> parsed.messages
             ParseResult.NotAMessage -> return
             ParseResult.Redacted -> {
                 logs.insert(
@@ -63,8 +73,36 @@ class RcsMessagesService(
             .filter { it.timestamp >= settings.ignoreBefore }
             .forEach { message ->
                 val key = fingerprint(message)
-                if (claim(key)) scope.launch { handle(key, message) }
+                val stamped = message.copy(
+                    conversationKey = conversationKey ?: message.conversationKey,
+                    replyCapable = reply != null,
+                )
+                if (claim(key)) scope.launch { handle(key, stamped) }
             }
+    }
+
+    fun onNotificationRemoved(notificationKey: String) {
+        replies.removeByNotificationKey(notificationKey)
+    }
+
+    private fun rememberReply(
+        parsed: ParseResult,
+        conversationKey: String?,
+        notificationKey: String?,
+        reply: ((String) -> Boolean)?,
+    ) {
+        if (reply == null || conversationKey.isNullOrBlank() || notificationKey.isNullOrBlank()) return
+        val sample = (parsed as? ParseResult.Messages)?.messages?.firstOrNull()
+        replies.put(
+            ConversationReplyRegistry.Handle(
+                conversationKey = conversationKey,
+                conversationTitle = sample?.conversationTitle ?: sample?.groupName,
+                isGroupConversation = sample?.isGroup == true,
+                notificationKey = notificationKey,
+                cachedAt = clock(),
+                send = reply,
+            )
+        )
     }
 
     private suspend fun handle(key: String, message: NotificationMessage) {
@@ -85,6 +123,9 @@ class RcsMessagesService(
                     hasMedia = message.hasMedia,
                     address = sender,
                     date = Date(message.timestamp),
+                    conversationTitle = message.conversationTitle,
+                    conversationKey = message.conversationKey,
+                    replyCapable = message.replyCapable,
                 ),
                 MessageChannel.Notification,
             )
@@ -152,6 +193,9 @@ class RcsMessagesService(
 
     companion object {
         const val GOOGLE_MESSAGES = "com.google.android.apps.messaging"
+        const val SAMSUNG_MESSAGES = "com.samsung.android.messaging"
+
+        val MESSAGING_APPS = setOf(GOOGLE_MESSAGES, SAMSUNG_MESSAGES)
 
         private const val MODULE_NAME = "rcs"
         private const val HOLD_MS = 3_000L

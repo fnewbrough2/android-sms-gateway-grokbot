@@ -2,6 +2,13 @@
 
 The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) at commit `7c56ca2` (after v1.80.3). Upstream's own history is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
 
+## 5
+
+### Added
+
+- Routing rules: a contact phone number or an RCS/MMS group thread can be mapped to a bot. A prefix still wins, then a rule, then the default bot. Rules can be turned off, and they can be imported from an optional `routes` list in a version 1 `.gbconfig` file. A file without `routes` imports as before.
+- RCS and MMS notifications from Google Messages and Samsung Messages include `conversationTitle`, `isGroupConversation`, `conversationKey` and `replyCapable`. `POST /messages/reply` types a reply into the notification that is still on screen, and falls back to SMS for a 1:1 number when that handle has expired.
+
 ## 1.0.0
 
 ### Added

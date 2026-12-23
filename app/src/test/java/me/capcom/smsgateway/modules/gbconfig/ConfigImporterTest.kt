@@ -5,6 +5,8 @@ import me.capcom.smsgateway.data.AppDatabase
 import me.capcom.smsgateway.modules.filter.FilterRules
 import me.capcom.smsgateway.modules.filter.FilterSettings
 import me.capcom.smsgateway.modules.filter.MessageFacts
+import me.capcom.smsgateway.modules.routing.RoutingRulesService
+import me.capcom.smsgateway.modules.routing.db.RoutingRule
 import me.capcom.smsgateway.modules.secrets.SecretCipher
 import me.capcom.smsgateway.modules.secrets.SecretStore
 import me.capcom.smsgateway.modules.targets.MessageRouter
@@ -38,13 +40,17 @@ class ConfigImporterTest {
     private val secrets by lazy { gateway.get<SecretStore>() }
     private val filters by lazy { gateway.get<FilterSettings>() }
 
-    private fun plan(bots: String, filters: String? = null): ImportPlan {
-        val text = """{"version": 1, "bots": [$bots]${filters?.let { """, "filters": $it""" }.orEmpty()}}"""
+    private fun plan(bots: String, filters: String? = null, routes: String? = null): ImportPlan {
+        val extra = buildString {
+            if (filters != null) append(""", "filters": $filters""")
+            if (routes != null) append(""", "routes": $routes""")
+        }
+        val text = """{"version": 1, "bots": [$bots]$extra}"""
         return importer.plan((GbConfigReader.read(text.toByteArray()) as ConfigPayload.Plain).config)
     }
 
-    private fun import(bots: String, filters: String? = null) =
-        plan(bots, filters).also(importer::apply)
+    private fun import(bots: String, filters: String? = null, routes: String? = null) =
+        plan(bots, filters, routes).also(importer::apply)
 
     private fun secret(target: WebhookTarget) = secrets.get(SecretStore.target(target.id))
 
@@ -268,5 +274,57 @@ class ConfigImporterTest {
         assertTrue(result.error, result.isSuccess)
         assertEquals("Bearer whk_from_file", gateway.takeRequest().headers["Authorization"])
         assertNotNull(gateway.get<AppDatabase>().webhookTargetsDao().get("atlas"))
+    }
+
+    @Test
+    fun `a file without routes leaves the rules on the phone alone`() {
+        import("""{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/a"}""")
+        val routing = gateway.get<RoutingRulesService>()
+        routing.save(routing.newRule(RoutingRule.KIND_CONTACT, named("Atlas").id).copy(phone = "+15555550100"))
+
+        import("""{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/b"}""")
+
+        val rule = routing.getAll().single()
+        assertEquals("+15555550100", rule.phone)
+        assertEquals(named("Atlas").id, rule.targetBotId)
+        assertNull(importer.plan((GbConfigReader.read(
+            """{"version":1,"bots":[{"id":"atlas","prefix":"atlas:","webhookUrl":"https://example.com/b"}]}""".toByteArray()
+        ) as ConfigPayload.Plain).config).routes)
+    }
+
+    @Test
+    fun `routes are added and a later file updates the same contact`() {
+        val plan = import(
+            """{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/a", "isDefault": true},
+               {"id": "juno", "name": "Juno", "prefix": "juno:", "webhookUrl": "https://example.com/j"}""",
+            routes = """[
+                {"type": "contact", "phone": "+15555550100", "label": "Ada", "bot": "atlas"},
+                {"type": "group", "title": "Family", "conversationKey": "conv-family", "bot": "juno", "enabled": false}
+            ]"""
+        )
+        assertEquals(2, plan.routes?.size)
+
+        val routing = gateway.get<RoutingRulesService>()
+        assertEquals(setOf(RoutingRule.KIND_CONTACT, RoutingRule.KIND_GROUP), routing.getAll().map { it.kind }.toSet())
+        assertEquals("Ada", routing.getAll().single { it.kind == RoutingRule.KIND_CONTACT }.label)
+        assertFalse(routing.getAll().single { it.kind == RoutingRule.KIND_GROUP }.enabled)
+
+        import(
+            """{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/a"},
+               {"id": "juno", "name": "Juno", "prefix": "juno:", "webhookUrl": "https://example.com/j"}""",
+            routes = """[{"type": "contact", "phone": "555-555-0100", "bot": "juno"}]"""
+        )
+        val contact = routing.getAll().single { it.kind == RoutingRule.KIND_CONTACT }
+        assertEquals(named("Juno").id, contact.targetBotId)
+        assertEquals("Ada", contact.label)
+        assertEquals(2, routing.getAll().size)
+        fun routed(text: String, sender: String) = MessageRouter.route(
+            WebHookEvent.SmsReceived,
+            MessageFacts(sender, text = text),
+            targets.getAll(),
+            routing.getAll(),
+        ).map { it.name }
+        assertEquals(listOf("Juno"), routed("hello", "+15555550100"))
+        assertEquals(listOf("Atlas"), routed("atlas: hello", "+15555550100"))
     }
 }

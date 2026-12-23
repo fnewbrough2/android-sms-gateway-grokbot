@@ -12,4 +12,8 @@ class MmsReceivedPayload(
     val size: Long,
     val contentClass: String?,
     val receivedAt: Date,
+    val conversationTitle: String? = null,
+    val isGroupConversation: Boolean? = null,
+    val conversationKey: String? = null,
+    val replyCapable: Boolean? = null,
 ) : MessageEventPayload(messageId, sender, recipient, simNumber, sender)

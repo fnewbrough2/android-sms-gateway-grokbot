@@ -11,6 +11,7 @@ import me.capcom.smsgateway.modules.localserver.LocalServerSettings
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
 import me.capcom.smsgateway.modules.notifications.NotificationsService
+import me.capcom.smsgateway.modules.routing.RoutingRulesService
 import me.capcom.smsgateway.modules.secrets.SecretStore
 import me.capcom.smsgateway.modules.targets.MessageRouter
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
@@ -41,6 +42,7 @@ class WebHooksService(
     private val secrets: SecretStore,
     private val deliveries: WebhookDeliveryService,
     private val targetsService: WebhookTargetsService,
+    private val routingRules: RoutingRulesService,
 ) : KoinComponent {
     private val eventsReceiver by lazy { EventsReceiver() }
 
@@ -169,7 +171,8 @@ class WebHooksService(
             }
         }
 
-        MessageRouter.route(event, facts, targetsService.getAll()).forEach { target ->
+        MessageRouter.route(event, facts, targetsService.getAll(), routingRules.getAll())
+            .forEach { target ->
             enqueue(context, target.destination, event) {
                 BodyLimiter.fit(payload, target.maxBodyBytes) {
                     toJson(target.id, targetsService.deviceId, event, it)
