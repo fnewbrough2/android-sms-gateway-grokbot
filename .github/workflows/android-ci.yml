@@ -1,0 +1,167 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  # The compile SDK is Android 17 (API 37.2), see app/build.gradle.
+  ANDROID_PACKAGES: "platform-tools platforms;android-37.2 build-tools;37.0.0"
+  # Android refuses to install an APK over one with a higher version code.
+  VERSION_CODE: ${{ github.run_number }}
+
+jobs:
+  build:
+    name: Test, lint and build the debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install the Android SDK packages
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" $ANDROID_PACKAGES
+
+      # Secrets are empty for pull requests from forks. Those builds use a throwaway debug key.
+      - name: Restore the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/keystore.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/keystore.jks" >> "$GITHUB_ENV"
+          else
+            echo "::notice::KEYSTORE_BASE64 is not set. This debug APK has a one-time key and can't update an installed copy."
+          fi
+
+      - name: Test, lint and build
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+
+      - name: Check 16 KB alignment
+        run: |
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 -v 4 \
+            app/build/outputs/apk/debug/app-debug.apk
+          # zipalign only looks at the position in the APK, not at the libraries themselves.
+          unzip -q app/build/outputs/apk/debug/app-debug.apk 'lib/*' -d "$RUNNER_TEMP/apk"
+          find "$RUNNER_TEMP/apk/lib" -name '*.so' | sort | while read -r library; do
+            echo "${library#"$RUNNER_TEMP/apk/"}"
+            readelf -lW "$library" | awk '$1 == "LOAD" { print "  segment alignment " $NF }'
+            if readelf -lW "$library" | grep -Eq '^ *LOAD .* 0x[0-9a-f]{1,3}$|^ *LOAD .* 0x[123][0-9a-f]{3}$'; then
+              echo "::error::${library##*/} is not aligned to 16 KB"
+              exit 1
+            fi
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sms-gateway-grokbot-debug-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: reports-${{ github.run_number }}
+          path: app/build/reports
+          if-no-files-found: ignore
+
+  config-tool:
+    name: Test the config generator
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r tools/requirements.txt
+      - run: python3 -m unittest discover -s tools -v
+
+  release:
+    name: Build the signed release APK
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, config-tool]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install the Android SDK packages
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" $ANDROID_PACKAGES
+
+      - name: Restore the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::Add the secrets KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD, see README.md."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/keystore.jks"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/keystore.jks" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Build
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Verify the signature and alignment
+        run: |
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          apk="$RUNNER_TEMP/sms-gateway-grokbot-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sms-gateway-grokbot-${{ github.ref_name }}
+          path: ${{ runner.temp }}/*.apk
+          if-no-files-found: error
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/*.apk \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            || gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP"/*.apk \
+              --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Delete the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/keystore.jks"
