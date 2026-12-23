@@ -202,3 +202,9 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit-ktx:1.3.0"
     androidTestImplementation "androidx.test.espresso:espresso-core:3.7.0"
 }
+
+// Golden .gbconfig fixtures live next to the schema, outside the app module.
+tasks.withType(Test).configureEach {
+    systemProperty "gbconfig.fixtures", rootProject.file("schemas/fixtures").absolutePath
+    systemProperty "gbconfig.schema", rootProject.file("schemas/gbconfig.v1.schema.json").absolutePath
+}

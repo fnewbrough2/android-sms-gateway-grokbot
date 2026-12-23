@@ -1,0 +1,102 @@
+name: Reusable Android release
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: Temurin JDK version
+        type: string
+        default: "21"
+      android-packages:
+        description: Space-separated sdkmanager package list
+        type: string
+        required: true
+      build-tools-version:
+        description: Build-tools version used for apksigner and zipalign
+        type: string
+        required: true
+      version-code:
+        description: Android versionCode baked into the APK
+        type: string
+        required: true
+      artifact-name:
+        description: Base name of the published APK, without .apk
+        type: string
+        default: sms-gateway-grokbot
+    secrets:
+      KEYSTORE_BASE64:
+        required: true
+      KEYSTORE_PASSWORD:
+        required: true
+      KEY_ALIAS:
+        required: true
+      KEY_PASSWORD:
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build the signed release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-android
+        with:
+          java-version: ${{ inputs.java-version }}
+          android-packages: ${{ inputs.android-packages }}
+
+      - name: Restore the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::Add the secrets KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD, see README.md."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/keystore.jks"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/keystore.jks" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${{ inputs.version-code }}" >> "$GITHUB_ENV"
+
+      - name: Build
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Verify the signature and alignment
+        env:
+          BUILD_TOOLS: ${{ inputs.build-tools-version }}
+          ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        run: |
+          tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          apk="$RUNNER_TEMP/${ARTIFACT_NAME}-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact-name }}-${{ github.ref_name }}
+          path: ${{ runner.temp }}/*.apk
+          if-no-files-found: error
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/*.apk \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            || gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP"/*.apk \
+              --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Delete the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/keystore.jks"

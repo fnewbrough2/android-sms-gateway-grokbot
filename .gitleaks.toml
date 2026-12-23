@@ -1,0 +1,14 @@
+title = "SMS Gateway (Grok Bot)"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic webhook key in WebhookImportTest. The host is example.com and the key is sequential hex, not a live credential."
+regexTarget = "secret"
+regexes = ['''whk_0123456789abcdef''']
+
+[[allowlists]]
+description = "Synthetic RSA public keys (SubjectPublicKeyInfo) used as fingerprint fixtures. These are not private keys."
+paths = ['''app/src/test/java/me/capcom/smsgateway/modules/device/keys/FingerprintTest\.kt''']
+regexes = ['''MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA''']

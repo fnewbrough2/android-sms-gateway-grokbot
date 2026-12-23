@@ -1,0 +1,6 @@
+{
+  "version": 2,
+  "bots": [
+    {"id": "atlas", "webhookUrl": "https://example.com/hooks/atlas"}
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "bots": [
+    {"id": "atlas", "webhookUrl": "https://example.com/hooks/atlas"}
+  ],
+  "routes": [
+    {"type": "group", "bot": "atlas"}
+  ]
+}

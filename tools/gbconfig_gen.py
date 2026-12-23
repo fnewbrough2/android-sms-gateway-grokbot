@@ -210,7 +210,7 @@ def _validate_filters(filters):
 def _is_valid_url(url):
     try:
         parts = urlsplit(url)
-        parts.port  # Raises for a port that is no number.
+        _ = parts.port  # Raises ValueError when the port is not a number.
     except ValueError:
         return False
     if re.search(r"\s", url) or not parts.hostname:
