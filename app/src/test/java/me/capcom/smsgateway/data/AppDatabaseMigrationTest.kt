@@ -58,6 +58,7 @@ class AppDatabaseMigrationTest {
             assertNull(queued.targetId)
             assertNull(queued.httpCode)
             assertTrue(database.webhookTargetsDao().getAll().isEmpty())
+            assertTrue(database.webhookFilterRulesDao().getAll().isEmpty())
         } finally {
             database.close()
         }

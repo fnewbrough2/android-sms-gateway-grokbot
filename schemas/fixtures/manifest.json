@@ -1,16 +1,21 @@
 {
   "valid": [
+    {"name": "v1 bots only", "file": "valid/v1-bots-only.json"},
     {"name": "v1 without routes", "file": "valid/v1-without-routes.json"},
-    {"name": "v1 with routes", "file": "valid/v1-with-routes.json"}
+    {"name": "v1 with routes", "file": "valid/v1-with-routes.json"},
+    {"name": "v1 with filter rules", "file": "valid/v1-with-filter-rules.json"}
   ],
   "invalid": [
     {"name": "version 2", "file": "invalid/version-2.json", "schemaValid": false},
     {"name": "version as text", "file": "invalid/version-as-text.json", "schemaValid": false},
     {"name": "routes is not a list", "file": "invalid/routes-not-a-list.json", "schemaValid": false},
+    {"name": "filters is not an object", "file": "invalid/filters-not-an-object.json", "schemaValid": false},
+    {"name": "filter rule action is unknown", "file": "invalid/filter-rule-bad-action.json", "schemaValid": false},
     {"name": "bad auth mode", "file": "invalid/bad-auth-mode.json", "schemaValid": false},
     {"name": "group without title or key", "file": "invalid/group-without-target.json", "schemaValid": false},
     {"name": "contact phone has no digit", "file": "invalid/contact-phone-no-digit.json", "schemaValid": true},
     {"name": "route bot is unknown", "file": "invalid/unknown-route-bot.json", "schemaValid": true},
-    {"name": "two default bots", "file": "invalid/two-default-bots.json", "schemaValid": true}
+    {"name": "two default bots", "file": "invalid/two-default-bots.json", "schemaValid": true},
+    {"name": "filter rule is repeated", "file": "invalid/repeated-filter-rule.json", "schemaValid": true}
   ]
 }

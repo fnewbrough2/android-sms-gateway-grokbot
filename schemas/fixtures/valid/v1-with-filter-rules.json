@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "bots": [
+    {
+      "id": "atlas",
+      "name": "Atlas",
+      "prefix": "atlas:",
+      "webhookUrl": "https://example.com/hooks/atlas",
+      "authMode": "bearer",
+      "enabled": true,
+      "isDefault": true
+    }
+  ],
+  "filters": {
+    "allowedSenders": [],
+    "dropOtp": false,
+    "dedupWindowSeconds": 30,
+    "unmatchedPolicy": "drop_unmatched",
+    "ignoreSelfEcho": true,
+    "rules": [
+      {
+        "action": "block",
+        "match": "sender",
+        "value": "55501",
+        "label": "Example short code",
+        "enabled": true
+      },
+      {
+        "action": "block",
+        "match": "keyword",
+        "value": "promo",
+        "enabled": true
+      },
+      {
+        "action": "allow",
+        "match": "prefix",
+        "value": "atlas:",
+        "enabled": false
+      },
+      {
+        "action": "allow",
+        "match": "sender",
+        "value": "+1-555-555-0102",
+        "label": "Example contact"
+      }
+    ]
+  }
+}

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.com/schemas/gbconfig.v1.schema.json",
   "title": "Grok Bot .gbconfig version 1",
-  "description": "Plain .gbconfig document read by GbConfigReader and tools/gbconfig_gen.py. Unknown properties are ignored. Null means the file does not set that field, so an import leaves the phone's current value. An encrypted .gbconfig.enc envelope is a different document (format gbconfig-enc) and is not described here. Uniqueness of bot ids, prefixes, isDefault, and routes, plus phone-digit and webhook-secret checks, are enforced by both parsers and by schemas/fixtures/.",
+  "description": "Plain .gbconfig document read by GbConfigReader and tools/gbconfig_gen.py. Unknown properties are ignored. Null means the file does not set that field, so an import leaves the phone's current value. An encrypted .gbconfig.enc envelope is a different document (format gbconfig-enc) and is not described here. Uniqueness of bot ids, prefixes, isDefault, routes, and webhook filter rules, plus phone-digit and webhook-secret checks, are enforced by both parsers and by schemas/fixtures/.",
   "type": "object",
   "additionalProperties": true,
   "required": ["version"],
@@ -87,7 +87,7 @@
       }
     },
     "filters": {
-      "description": "Null or absent leaves the phone's filters unchanged.",
+      "description": "Null or absent leaves the phone's filters unchanged. Omitting a property inside filters also leaves that setting unchanged.",
       "type": ["object", "null"],
       "additionalProperties": true,
       "properties": {
@@ -100,6 +100,49 @@
           "type": ["integer", "null"],
           "minimum": 10,
           "maximum": 600
+        },
+        "unmatchedPolicy": {
+          "description": "Null leaves the phone's policy. route_to_default_bot sends an unmatched message to the default bot. drop_unmatched sends no webhook.",
+          "enum": ["route_to_default_bot", "drop_unmatched", null]
+        },
+        "ignoreSelfEcho": {
+          "description": "Null leaves the phone's setting. When true, a copy of a text this phone just sent is not forwarded.",
+          "type": ["boolean", "null"]
+        },
+        "rules": {
+          "description": "Null or absent leaves webhook filter rules on the phone unchanged. [] imports no rules and deletes none. At most 200.",
+          "type": ["array", "null"],
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/filterRule" }
+        }
+      }
+    },
+    "filterRule": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["action", "match", "value"],
+      "properties": {
+        "action": {
+          "enum": ["block", "allow"],
+          "description": "block drops the message before routing. allow marks it as meant for a bot."
+        },
+        "match": {
+          "enum": ["sender", "keyword", "prefix"],
+          "description": "sender is a phone number, short code, or display name. keyword and prefix are matched ignoring case."
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "label": {
+          "type": ["string", "null"],
+          "maxLength": 80,
+          "description": "Shown in the list. Not used for matching."
+        },
+        "enabled": {
+          "type": ["boolean", "null"],
+          "description": "Null or absent keeps a saved rule's value. A new rule with no value is stored as enabled."
         }
       }
     },

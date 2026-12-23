@@ -98,13 +98,24 @@ Grok Bot > **Routing rules** maps a person or a group thread to one bot. The pho
 
 1. **A prefix wins.** `Juno: hi` goes to Juno even when that contact, or that group, is mapped to Atlas.
 2. **A contact or group rule.** The message goes straight to the bot on the rule, with no prefix. A phone number matches however it is written: `+15555550100`, `555-555-0100` and `15555550100` are the same number. A group title matches ignoring case and surrounding spaces. A conversation key, when you set one, matches that thread even if the title changes. In a group, the thread rule wins over a contact rule for someone in the group.
-3. **The default bot** gets what matched neither.
+3. **The default bot** gets what matched neither, unless Webhook filters is set to drop unmatched messages.
 
 A rule can be turned off without deleting it. Off rules are ignored. Deleting a bot deletes its rules.
 
 The same rules can live in a config file, as an optional `routes` list. A file that has no `routes` imports exactly as before and leaves the rules on the phone as they are. A file that has `routes` adds or updates those rules and does not delete the others.
 
-**Filters** (Grok Bot > Filters) come first and drop messages on the phone: blocked and allowed senders, blocked and required keywords or prefixes, short codes, and one-time codes. Nothing is filtered until you turn it on. Dropped messages are still listed in the app, but no bot, webhook or cloud inbox gets them.
+### Webhook filters
+
+Grok Bot > **Webhook filters** decides which inbound SMS, MMS and RCS messages wake a bot. The phone checks them in this order:
+
+1. **Blocklist.** A sender (a number, short code or name) or a keyword or prefix drops the message before any webhook is sent. `promo` matches `Promo` and not `promotion`.
+2. **Recent replies.** When **Ignore recent replies** is on, a message that repeats a text this phone sent in the last two minutes, to that same number, is dropped. That stops a loop when your own number is mapped to a bot and the bot texts back.
+3. **Allowlist, prefix, or routing rule.** An allowlist entry, a bot prefix such as `Atlas:`, or a contact or group rule sends the message on. An allowlist entry with no other match goes to the default bot.
+4. **Unmatched messages.** **Send them to the default bot** is the default and keeps the previous behavior. **Drop them** sends no webhook, so a personal or promo text that names no bot and matches no rule stays on the phone.
+
+A rule can be turned off without deleting it. Off rules are ignored. The same settings can live in the optional `filters` object: `unmatchedPolicy` (`route_to_default_bot` or `drop_unmatched`), `ignoreSelfEcho`, and `rules`. A file with no `filters` imports exactly as before. A `filters` object that omits `rules` leaves the webhook filter rules on the phone as they are. `[]` adds none and deletes none.
+
+**Message filters** (Grok Bot > Filters) still run before that and can drop one-time codes, short codes, and the sender and keyword lists saved there. Nothing is filtered until you turn it on. Dropped messages are still listed in the app, but no bot, webhook or cloud inbox gets them.
 
 Prefer numbers to names in sender rules. An RCS sender who is not in your contacts can choose the name that the notification shows.
 
@@ -176,7 +187,17 @@ For a download address, the same limits apply, and only `https://` is allowed, a
       "isDefault": false
     }
   ],
-  "filters": { "allowedSenders": [], "dropOtp": false, "dedupWindowSeconds": 30 },
+  "filters": {
+    "allowedSenders": [],
+    "dropOtp": false,
+    "dedupWindowSeconds": 30,
+    "unmatchedPolicy": "route_to_default_bot",
+    "ignoreSelfEcho": false,
+    "rules": [
+      {"action": "block", "match": "keyword", "value": "promo"},
+      {"action": "allow", "match": "sender", "value": "+15555550102", "label": "Example"}
+    ]
+  },
   "routes": [
     { "type": "contact", "phone": "+15555550100", "label": "Ada", "bot": "atlas" },
     { "type": "group", "title": "Family", "conversationKey": "conv-family", "bot": "atlas", "enabled": true }
@@ -184,7 +205,7 @@ For a download address, the same limits apply, and only `https://` is allowed, a
 }
 ```
 
-`authMode` is `hmac-sha256` or `bearer`. An empty `allowedSenders` allows everyone. `routes` is optional. `bot` is the bot's `id`. Leave `routes` out and an older file still imports. The keys go into a second file, `{"atlas": "whk_…"}`.
+`authMode` is `hmac-sha256` or `bearer`. An empty `allowedSenders` allows everyone. `routes` and `filters.rules` are optional. `bot` is the bot's `id`. Leave `routes` or `filters` out and an older file still imports. The keys go into a second file, `{"atlas": "whk_…"}`.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt

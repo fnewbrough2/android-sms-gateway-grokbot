@@ -1,5 +1,7 @@
 package me.capcom.smsgateway.modules.gbconfig
 
+import me.capcom.smsgateway.modules.filter.UnmatchedPolicy
+import me.capcom.smsgateway.modules.filter.db.WebhookFilterRule
 import me.capcom.smsgateway.modules.routing.db.RoutingRule
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
 import org.junit.Assert.assertEquals
@@ -85,6 +87,47 @@ class GbConfigReaderTest {
         assertEquals(
             "routes[0].bot is not a bot in this config",
             error("""{"version":1,"bots":[{"id":"atlas","webhookUrl":"https://example.com"}],"routes":[{"type":"group","title":"Family","bot":"missing"}]}""")
+        )
+    }
+
+    @Test
+    fun `a file without filters is the same config as before`() {
+        val without = read("""{"version":1,"bots":[{"id":"atlas","prefix":"atlas:","webhookUrl":"https://example.com"}]}""")
+        val withNull = read("""{"version":1,"bots":[{"id":"atlas","prefix":"atlas:","webhookUrl":"https://example.com"}],"filters":null}""")
+        assertNull(without.filters)
+        assertNull(withNull.filters)
+        assertEquals(without.bots, withNull.bots)
+    }
+
+    @Test
+    fun `webhook filter rules are optional and checked`() {
+        val config = read(
+            """{"version":1,"bots":[{"id":"atlas","prefix":"atlas:","webhookUrl":"https://example.com"}],
+              "filters":{"unmatchedPolicy":"drop_unmatched","ignoreSelfEcho":true,"rules":[
+                {"action":"block","match":"sender","value":" +1 555-555-0100 ","label":"Example","enabled":false},
+                {"action":"allow","match":"keyword","value":"Promo"}
+              ]}}"""
+        )
+        val filters = config.filters!!
+        assertEquals(UnmatchedPolicy.DROP_UNMATCHED, filters.unmatchedPolicy)
+        assertEquals(true, filters.ignoreSelfEcho)
+        assertEquals(WebhookFilterRule.ACTION_BLOCK, filters.rules!![0].action)
+        assertEquals("+1 555-555-0100", filters.rules[0].value)
+        assertEquals(false, filters.rules[0].enabled)
+        assertNull(filters.rules[1].enabled)
+
+        val kept = read("""{"version":1,"filters":{"dropOtp":true}}""")
+        assertNull(kept.filters!!.rules)
+        assertNull(kept.filters.unmatchedPolicy)
+        assertNull(kept.filters.ignoreSelfEcho)
+
+        assertEquals(
+            "filters.rules[1] repeats an earlier rule",
+            error("""{"version":1,"filters":{"rules":[{"action":"block","match":"keyword","value":"Sale"},{"action":"block","match":"keyword","value":" sale "}]}}""")
+        )
+        assertEquals(
+            "filters.unmatchedPolicy must be route_to_default_bot or drop_unmatched",
+            error("""{"version":1,"filters":{"unmatchedPolicy":"drop"}}""")
         )
     }
 

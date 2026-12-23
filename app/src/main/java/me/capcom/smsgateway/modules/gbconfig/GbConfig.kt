@@ -1,5 +1,6 @@
 package me.capcom.smsgateway.modules.gbconfig
 
+import me.capcom.smsgateway.modules.filter.UnmatchedPolicy
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
 
 /** The message is for the user. It must never contain a secret or quote the file at large. */
@@ -53,6 +54,24 @@ data class ConfigFilters(
     val allowedSenders: List<String>?,
     val dropOneTimeCodes: Boolean?,
     val dedupWindowSeconds: Int?,
+    /** Null leaves the phone's unmatched-message policy as it is. */
+    val unmatchedPolicy: UnmatchedPolicy? = null,
+    /** Null leaves the outbound-echo guard as it is. */
+    val ignoreSelfEcho: Boolean? = null,
+    /**
+     * Null when the file says nothing about webhook filter rules, so an import leaves them.
+     * An empty list adds nothing and still deletes nothing.
+     */
+    val rules: List<ConfigFilterRule>? = null,
+)
+
+/** One blocklist or allowlist entry. [action] and [match] use the webhook filter constants. */
+data class ConfigFilterRule(
+    val action: String,
+    val match: String,
+    val value: String,
+    val label: String?,
+    val enabled: Boolean?,
 )
 
 /** A webhook secret on its way from the file to the Keystore. */

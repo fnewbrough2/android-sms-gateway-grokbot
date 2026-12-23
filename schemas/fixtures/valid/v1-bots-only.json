@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "bots": [
+    {
+      "id": "atlas",
+      "name": "Atlas",
+      "prefix": "atlas:",
+      "webhookUrl": "https://example.com/hooks/atlas",
+      "authMode": "bearer",
+      "enabled": true,
+      "isDefault": true
+    }
+  ]
+}

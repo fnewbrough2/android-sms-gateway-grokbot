@@ -21,6 +21,8 @@ bots.json is a config as the app reads it:
     }
 
 `routes` is optional. A file without it imports exactly as before.
+`filters` is optional. A file without it imports exactly as before. Inside `filters`,
+`rules`, `unmatchedPolicy` and `ignoreSelfEcho` are optional too.
 
 keys.json maps bot ids to webhook keys: {"atlas": "whk_..."}
 
@@ -51,7 +53,13 @@ TAG_BYTES = 16
 MAX_BYTES = 256 * 1024
 MAX_BOTS = 50
 MAX_ROUTES = 200
+MAX_FILTER_RULES = 200
 ROUTE_TYPES = ("contact", "group")
+FILTER_ACTIONS = ("block", "allow")
+FILTER_MATCHES = ("sender", "keyword", "prefix")
+UNMATCHED_POLICIES = ("route_to_default_bot", "drop_unmatched")
+FILTER_VALUE_MAX = 200
+FILTER_LABEL_MAX = 80
 ITERATIONS_RANGE = (100_000, 2_000_000)
 DEDUP_WINDOW_RANGE = (10, 600)
 AUTH_MODES = ("hmac-sha256", "bearer")
@@ -193,6 +201,25 @@ def _validate_bot(bot, path):
         raise ConfigError(f"{path}secret can only have printable ASCII characters without spaces")
 
 
+def _looks_like_phone(value):
+    compact = re.sub(r"[\s().-]", "", value or "")
+    return bool(compact) and re.fullmatch(r"\+?\d+", compact) is not None
+
+
+def _filter_rule_key(rule):
+    action = (rule.get("action") or "")
+    match = (rule.get("match") or "")
+    value = (rule.get("value") or "")
+    if not isinstance(action, str) or not isinstance(match, str) or not isinstance(value, str):
+        return (action, match, value)
+    value = value.strip()
+    if match.strip() == "sender" and _looks_like_phone(value):
+        identity = phone_key(value)
+    else:
+        identity = value.casefold()
+    return (action.strip(), match.strip(), identity)
+
+
 def _validate_filters(filters):
     path = "filters."
     senders = _typed(filters, "allowedSenders", path, list, "a list") or []
@@ -205,6 +232,43 @@ def _validate_filters(filters):
     low, high = DEDUP_WINDOW_RANGE
     if window is not None and not low <= window <= high:
         raise ConfigError(f"{path}dedupWindowSeconds must be from {low} to {high}")
+    policy = _text(filters, "unmatchedPolicy", path)
+    if policy not in (None, *UNMATCHED_POLICIES):
+        raise ConfigError(f"{path}unmatchedPolicy must be route_to_default_bot or drop_unmatched")
+    _typed(filters, "ignoreSelfEcho", path, bool, "true or false")
+    if "rules" in filters and filters.get("rules") is not None:
+        _validate_filter_rules(filters["rules"])
+
+
+def _validate_filter_rules(rules):
+    if not isinstance(rules, list):
+        raise ConfigError("filters.rules must be a list")
+    if len(rules) > MAX_FILTER_RULES:
+        raise ConfigError(f"The config has more than {MAX_FILTER_RULES} filter rules")
+    seen = []
+    for index, rule in enumerate(rules):
+        path = f"filters.rules[{index}]."
+        if not isinstance(rule, dict):
+            raise ConfigError(f"filters.rules[{index}] must be an object")
+        action = _text(rule, "action", path)
+        if action not in FILTER_ACTIONS:
+            raise ConfigError(f"{path}action must be block or allow")
+        match = _text(rule, "match", path)
+        if match not in FILTER_MATCHES:
+            raise ConfigError(f"{path}match must be sender, keyword, or prefix")
+        value = _text(rule, "value", path)
+        if not value:
+            raise ConfigError(f"{path}value is missing")
+        if len(value) > FILTER_VALUE_MAX:
+            raise ConfigError(f"{path}value is too long")
+        label = _text(rule, "label", path)
+        if label is not None and len(label) > FILTER_LABEL_MAX:
+            raise ConfigError(f"{path}label is too long")
+        _typed(rule, "enabled", path, bool, "true or false")
+        key = _filter_rule_key(rule)
+        if key in seen:
+            raise ConfigError(f"filters.rules[{index}] repeats an earlier rule")
+        seen.append(key)
 
 
 def _is_valid_url(url):

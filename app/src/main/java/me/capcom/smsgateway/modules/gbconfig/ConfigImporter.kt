@@ -2,6 +2,9 @@ package me.capcom.smsgateway.modules.gbconfig
 
 import com.aventrix.jnanoid.jnanoid.NanoIdUtils
 import me.capcom.smsgateway.modules.filter.FilterSettings
+import me.capcom.smsgateway.modules.filter.WebhookFilterIdentity
+import me.capcom.smsgateway.modules.filter.WebhookFilterRulesService
+import me.capcom.smsgateway.modules.filter.db.WebhookFilterRule
 import me.capcom.smsgateway.modules.routing.GroupNames
 import me.capcom.smsgateway.modules.routing.PhoneNumbers
 import me.capcom.smsgateway.modules.routing.RoutingRulesService
@@ -17,6 +20,7 @@ class ConfigImporter(
     private val targets: WebhookTargetsService,
     private val filters: FilterSettings,
     private val routing: RoutingRulesService,
+    private val webhookFilters: WebhookFilterRulesService,
 ) {
     fun plan(config: GbConfig): ImportPlan {
         val saved = targets.getAll()
@@ -119,6 +123,35 @@ class ConfigImporter(
             dropOneTimeCodes = config.dropOneTimeCodes ?: rules.dropOneTimeCodes,
         )
         config.dedupWindowSeconds?.let { filters.dedupWindowSeconds = it }
+        config.unmatchedPolicy?.let { filters.unmatchedPolicy = it }
+        config.ignoreSelfEcho?.let { filters.ignoreSelfEcho = it }
+        config.rules?.let { webhookFilters.saveImported(mergeFilterRules(it)) }
+    }
+
+    /**
+     * A rule updates the block or allow entry that is already on the phone. Rules the file does
+     * not mention are left out of the result, and [WebhookFilterRulesService.saveImported] does
+     * not delete them.
+     */
+    private fun mergeFilterRules(rules: List<ConfigFilterRule>): List<WebhookFilterRule> {
+        val existing = webhookFilters.getAll()
+        val now = System.currentTimeMillis()
+        return rules.map { rule ->
+            val current = existing.find {
+                WebhookFilterIdentity.key(it.action, it.match, it.value) ==
+                    WebhookFilterIdentity.key(rule.action, rule.match, rule.value)
+            }
+            WebhookFilterRule(
+                id = current?.id ?: NanoIdUtils.randomNanoId(),
+                enabled = rule.enabled ?: current?.enabled ?: true,
+                action = rule.action,
+                match = rule.match,
+                value = rule.value,
+                label = rule.label ?: current?.label,
+                createdAt = current?.createdAt ?: now,
+                updatedAt = now,
+            )
+        }
     }
 
     /** Ids win over prefixes for the whole file, so that two bots can swap their prefixes. */

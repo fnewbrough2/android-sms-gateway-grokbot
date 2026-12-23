@@ -3,6 +3,8 @@
     {"name": "one bot with an id", "config": {"version": 1, "bots": [{"id": "a", "webhookUrl": "https://example.com/a"}]}},
     {"name": "a prefix instead of an id", "config": {"version": 1, "bots": [{"prefix": "a:", "webhookUrl": "https://example.com/a"}]}},
     {"name": "only filters", "config": {"version": 1, "filters": {"dropOtp": true}}},
+    {"name": "webhook filter rules", "config": {"version": 1, "filters": {"unmatchedPolicy": "drop_unmatched", "ignoreSelfEcho": false, "rules": [{"action": "block", "match": "keyword", "value": "promo"}, {"action": "allow", "match": "sender", "value": "+1-555-555-0102", "label": "Example"}]}}},
+    {"name": "block and allow the same sender", "config": {"version": 1, "filters": {"rules": [{"action": "block", "match": "sender", "value": "+1-555-555-0100"}, {"action": "allow", "match": "sender", "value": "555-555-0100"}]}}},
     {"name": "null means not set", "config": {"version": 1, "bots": [{"id": "a", "name": null, "prefix": null, "webhookUrl": "https://example.com", "authMode": null, "enabled": null, "secret": null}], "filters": null}},
     {"name": "unknown fields", "config": {"version": 1, "note": "x", "bots": [{"id": "a", "webhookUrl": "https://example.com", "color": "red"}]}},
     {"name": "loopback without https", "config": {"version": 1, "bots": [{"id": "a", "webhookUrl": "http://127.0.0.1:8080/a"}]}}
@@ -31,6 +33,11 @@
     {"name": "allowed senders as text", "config": {"version": 1, "filters": {"allowedSenders": "+15551234567"}}},
     {"name": "allowed sender as a number", "config": {"version": 1, "filters": {"allowedSenders": [15551234567]}}},
     {"name": "window too short", "config": {"version": 1, "filters": {"dedupWindowSeconds": 1}}},
-    {"name": "window with a fraction", "config": {"version": 1, "filters": {"dedupWindowSeconds": 30.5}}}
+    {"name": "window with a fraction", "config": {"version": 1, "filters": {"dedupWindowSeconds": 30.5}}},
+    {"name": "unknown unmatched policy", "config": {"version": 1, "filters": {"unmatchedPolicy": "drop"}}},
+    {"name": "filter rules as an object", "config": {"version": 1, "filters": {"rules": {"action": "block"}}}},
+    {"name": "filter rule without a value", "config": {"version": 1, "filters": {"rules": [{"action": "block", "match": "sender"}]}}},
+    {"name": "the same sender filter twice", "config": {"version": 1, "filters": {"rules": [{"action": "block", "match": "sender", "value": "+1-555-555-0100"}, {"action": "block", "match": "sender", "value": "555-555-0100"}]}}},
+    {"name": "the same keyword filter twice", "config": {"version": 1, "filters": {"rules": [{"action": "block", "match": "keyword", "value": "Sale"}, {"action": "block", "match": "keyword", "value": " sale "}]}}}
   ]
 }
