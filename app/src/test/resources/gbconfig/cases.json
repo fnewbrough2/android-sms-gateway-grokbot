@@ -1,0 +1,36 @@
+{
+  "valid": [
+    {"name": "one bot with an id", "config": {"version": 1, "bots": [{"id": "a", "webhookUrl": "https://example.com/a"}]}},
+    {"name": "a prefix instead of an id", "config": {"version": 1, "bots": [{"prefix": "a:", "webhookUrl": "https://example.com/a"}]}},
+    {"name": "only filters", "config": {"version": 1, "filters": {"dropOtp": true}}},
+    {"name": "null means not set", "config": {"version": 1, "bots": [{"id": "a", "name": null, "prefix": null, "webhookUrl": "https://example.com", "authMode": null, "enabled": null, "secret": null}], "filters": null}},
+    {"name": "unknown fields", "config": {"version": 1, "note": "x", "bots": [{"id": "a", "webhookUrl": "https://example.com", "color": "red"}]}},
+    {"name": "loopback without https", "config": {"version": 1, "bots": [{"id": "a", "webhookUrl": "http://127.0.0.1:8080/a"}]}}
+  ],
+  "invalid": [
+    {"name": "no version", "config": {"bots": [{"id": "a", "webhookUrl": "https://example.com"}]}},
+    {"name": "newer version", "config": {"version": 2, "bots": [{"id": "a", "webhookUrl": "https://example.com"}]}},
+    {"name": "version as text", "config": {"version": "1", "bots": [{"id": "a", "webhookUrl": "https://example.com"}]}},
+    {"name": "a list", "config": [1, 2]},
+    {"name": "nothing to import", "config": {"version": 1, "bots": []}},
+    {"name": "bots as an object", "config": {"version": 1, "bots": {"id": "a"}}},
+    {"name": "a bot that is a text", "config": {"version": 1, "bots": ["a"]}},
+    {"name": "no id and no prefix", "config": {"version": 1, "bots": [{"name": "A", "webhookUrl": "https://example.com"}]}},
+    {"name": "id with a slash", "config": {"version": 1, "bots": [{"id": "../a", "webhookUrl": "https://example.com"}]}},
+    {"name": "prefix without a word", "config": {"version": 1, "bots": [{"id": "a", "prefix": " : ", "webhookUrl": "https://example.com"}]}},
+    {"name": "prefix with a line break", "config": {"version": 1, "bots": [{"id": "a", "prefix": "a\nb", "webhookUrl": "https://example.com"}]}},
+    {"name": "no url", "config": {"version": 1, "bots": [{"id": "a"}]}},
+    {"name": "url without https", "config": {"version": 1, "bots": [{"id": "a", "webhookUrl": "ftp://example.com"}]}},
+    {"name": "url without a host", "config": {"version": 1, "bots": [{"id": "a", "webhookUrl": "https://"}]}},
+    {"name": "unknown auth mode", "config": {"version": 1, "bots": [{"id": "a", "webhookUrl": "https://example.com", "authMode": "basic"}]}},
+    {"name": "enabled as text", "config": {"version": 1, "bots": [{"id": "a", "webhookUrl": "https://example.com", "enabled": "yes"}]}},
+    {"name": "secret with a space", "config": {"version": 1, "bots": [{"id": "a", "webhookUrl": "https://example.com", "secret": "two words"}]}},
+    {"name": "the same id twice", "config": {"version": 1, "bots": [{"id": "a", "webhookUrl": "https://example.com"}, {"id": "a", "webhookUrl": "https://example.com"}]}},
+    {"name": "the same prefix twice", "config": {"version": 1, "bots": [{"id": "a", "prefix": "x:", "webhookUrl": "https://example.com"}, {"id": "b", "prefix": "X", "webhookUrl": "https://example.com"}]}},
+    {"name": "two default bots", "config": {"version": 1, "bots": [{"id": "a", "isDefault": true, "webhookUrl": "https://example.com"}, {"id": "b", "isDefault": true, "webhookUrl": "https://example.com"}]}},
+    {"name": "allowed senders as text", "config": {"version": 1, "filters": {"allowedSenders": "+15551234567"}}},
+    {"name": "allowed sender as a number", "config": {"version": 1, "filters": {"allowedSenders": [15551234567]}}},
+    {"name": "window too short", "config": {"version": 1, "filters": {"dedupWindowSeconds": 1}}},
+    {"name": "window with a fraction", "config": {"version": 1, "filters": {"dedupWindowSeconds": 30.5}}}
+  ]
+}

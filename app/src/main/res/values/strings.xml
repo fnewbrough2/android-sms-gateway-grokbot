@@ -1,0 +1,495 @@
+<resources>
+    <string name="address_is">%1$s</string>
+    <string name="api_url_private_token_credentials_etc">API URL, private token, credentials, etc.</string>
+    <string name="api_url">API URL</string>
+    <string name="app_name" translatable="false">SMS Gateway (Grok Bot)</string>
+    <string name="app_version_build">App version (build)</string>
+    <string name="automatic_key_rotation">Automatic key rotation</string>
+    <string name="battery_optimization_already_disabled">Battery optimization already disabled</string>
+    <string name="battery_optimization_is_not_supported_on_this_device">Battery optimization is not
+        supported on this device</string>
+    <string name="battery_optimization">Battery optimization</string>
+    <string name="btn_continue">Continue</string>
+    <string name="by_code">By Code</string>
+    <string name="can_affect_battery_life">can affect battery life</string>
+    <string
+        name="click_continue_to_create_an_account_no_personal_information_is_required_nby_continuing_you_agree_to_our_privacy_policy_at_https_docs_sms_gate_app_privacy_policy">Click
+        Continue to create an account. No personal information is required.\nBy continuing, you
+        agree to our Privacy Policy at https://docs.sms-gate.app/privacy/policy/</string>
+    <string name="cloud_server_dotdotdot">Cloud server…</string>
+    <string name="cloud_server">Cloud server</string>
+    <string name="cloud">Cloud</string>
+    <string name="copied_to_clipboard">Copied</string>
+    <string name="credentials">Credentials</string>
+    <string name="delays_limits_etc">Delays, limits, etc.</string>
+    <string name="delays_seconds">Delays, seconds</string>
+    <string name="delete_after_days">Delete after, days</string>
+    <string name="device_id">Device ID</string>
+    <string name="device">Device</string>
+    <string name="device_dotdotdot">Device…</string>
+    <string name="disabled">Disabled</string>
+    <string name="dots">…</string>
+    <string name="enabled">Enabled</string>
+    <string name="encryption">Encryption</string>
+    <string name="enter_current_password">Enter current password</string>
+    <string name="failed_to_change_password">Failed to change password: %1$s</string>
+    <string name="failed_to_get_login_code">Failed to get login code: %1$s</string>
+    <string name="failed_to_register_device">Failed to register device: %1$s</string>
+    <string name="id_copied">Webhook ID copied to clipboard</string>
+    <string name="if_sim_number_is_not_specified_use">If SIM number is not specified, use</string>
+    <string name="key_fingerprint">Key fingerprint</string>
+    <string name="key_fingerprint_copied">Key fingerprint copied to clipboard</string>
+    <string name="key_fingerprint_not_available">Not available</string>
+    <string name="key_rotation_failed">Key rotation failed: %1$s</string>
+    <string name="key_rotation_upload_failed">Key rotated, but the server upload failed. Will retry
+        on the next launch.</string>
+    <string name="key_rotated_successfully">Encryption key rotated</string>
+    <string name="ignored_for_public_server">Ignored for public server</string>
+    <string name="information">Information</string>
+    <string name="internet_connection_available">Internet connection: available</string>
+    <string name="internet_connection_unavailable">Internet connection: unavailable</string>
+    <string name="interval_seconds">Interval (seconds)</string>
+    <string name="invalid_url">Invalid URL</string>
+    <string name="is_not_a_valid_port_must_be_between_1024_and_65535">%1$s is not a valid port. Must
+        be between 1024 and 65535.</string>
+    <string name="limits">Limits</string>
+    <string name="list_of_last_50_log_entries">List of last 50 log entries</string>
+    <string name="listening_to_the_server_events">Listening to server events…</string>
+    <string name="local_address">Local address</string>
+    <string name="local_server_dotdotdot">Local Server…</string>
+    <string name="local_sms_gateway_notifications">Local SMSGate notifications</string>
+    <string name="local">Local</string>
+    <string name="login_code_expires">Login Code, expires %1$s</string>
+    <string name="login_code">Login Code</string>
+    <string name="logs">Logs</string>
+    <string name="maximum">Maximum</string>
+    <string name="messages_count">Messages count</string>
+    <string name="messages_header">Messages</string>
+    <string name="messages">Messages…</string>
+    <string name="minimum">Minimum</string>
+    <string name="mms_max_inline_attachment_size">Max inline attachment size, bytes</string>
+    <string name="mms_max_inline_attachment_size_invalid">Enter a number between 0 and 67108864</string>
+    <string name="n_a">n/a</string>
+    <string name="new_sms_received_webhooks_registered">New SMS Received Webhooks registered</string>
+    <string name="no_webhooks_found">No webhooks configured</string>
+    <string name="not_registered">not registered</string>
+    <string name="not_set">Not set</string>
+    <string name="notification_channel">Notification channel</string>
+    <string name="online_status_at_the_cost_of_battery_life">Online status at the cost of battery
+        life</string>
+    <string name="passphrase">Passphrase</string>
+    <string name="password_changed_successfully">Password changed successfully</string>
+    <string name="password_must_be_at_least_14_characters">Password must be at least 14 characters</string>
+    <string name="password_must_be_at_least_8_characters">Password must be at least 8 characters</string>
+    <string name="password">Password</string>
+    <string name="password_hidden" translatable="false">••••••••</string>
+    <string name="period">Period</string>
+    <string name="ping_service_is_active">Ping service is active</string>
+    <string name="ping">Ping</string>
+    <string name="please_enter_one_time_code_displayed_on_already_registered_device">Please enter
+        the one-time code displayed on the already-registered device</string>
+    <string name="port_credentials_etc">Port, credentials, etc.</string>
+    <string name="port">Port</string>
+    <string name="private_token">Private Token</string>
+    <string name="public_address">Public address</string>
+    <string name="require_internet_connection">Require Internet connection</string>
+    <string name="restart_required_to_apply_changes">Restart required to apply changes</string>
+    <string name="retries_signing_etc">Retries, signing, etc.</string>
+    <string name="retry_count">Retry count</string>
+    <string name="rotate_device_key_summary">Generate a new key pair. Old keys stay valid for 7
+        days.</string>
+    <string name="rotate_device_key">Rotate device key</string>
+    <string name="send_messages_notification">Sending messages…</string>
+    <string name="sending_webhook">Sending webhook…</string>
+    <string name="processing_webhook_queue">Processing webhook queue…</string>
+    <string name="processing_inbox_queue">Processing inbox upload…</string>
+    <string name="server_address">Server address</string>
+    <string name="server">Server</string>
+    <string name="set_maximum_value_to_activate">Set maximum value to activate</string>
+    <string name="settings_address_is_sms_capcom_me" translatable="false">api.sms-gate.app</string>
+    <string name="settings_changed_via_api_restart_the_app_to_apply_changes">Settings changed via
+        API. Restart the app to apply changes.</string>
+    <string name="not_available">Not available</string>
+    <string name="settings_local_server">Local server</string>
+    <string name="button_start_service">Start Service</string>
+    <string name="button_stop_service">Stop Service</string>
+    <string name="settings_start_on_boot">Start on boot</string>
+    <string name="sign_in">Sign In</string>
+    <string name="sign_up">Sign Up</string>
+    <string name="sms_gateway_is_running_on_port">SMSGate is running on port %1$d</string>
+    <string name="sms_gateway">SMSGate</string>
+    <string name="sms" translatable="false">sms</string>
+    <string name="success_long_press_to_copy">Success, long press to copy</string>
+    <string name="system">System</string>
+    <string name="clear_password">Clear password</string>
+    <string name="password_cleared">Password cleared</string>
+    <string name="tab_text_home">Home</string>
+    <string name="tab_text_messages">Messages</string>
+    <string name="tab_text_settings">Settings</string>
+    <string name="the_webhook_request_will_wait_for_an_internet_connection">The webhook request will
+        wait for an internet connection</string>
+    <string name="to_add_a_device_to_an_existing_account_please_fill_in_the_credentials_below">To
+        add a device to an existing account, please fill in the credentials below.</string>
+    <string name="to_apply_the_changes_restart_the_app_using_the_button_below">To apply the changes,
+        restart the app using the button below.</string>
+    <string name="use_empty_to_disable">Use empty to disable</string>
+    <string name="use_this_code_to_sign_in_on_another_device">Use this code to sign in on another
+        device</string>
+    <string name="username_must_be_at_least_3_characters">Username must be at least 3 characters</string>
+    <string name="username">Username</string>
+    <string name="view">View</string>
+    <string name="webhook_id_format" translatable="false">ID: %1$s</string>
+    <string name="webhook_list_summary">View registered webhooks</string>
+    <string name="webhook_list_title">Registered Webhooks</string>
+    <string name="webhook_queue_empty">No webhook queue entries</string>
+    <string name="webhook_queue_empty_filter">No %1$s entries</string>
+    <string name="filter_all_count">All (%1$d)</string>
+    <string name="filter_pending_count">Pending (%1$d)</string>
+    <string name="filter_processing_count">Processing (%1$d)</string>
+    <string name="filter_completed_count">Completed (%1$d)</string>
+    <string name="filter_failed_count">Failed (%1$d)</string>
+    <string name="filter_permanently_failed_count">Permanently Failed (%1$d)</string>
+    <string name="webhook_queue_retry_count_format" translatable="false">Retries: %1$d</string>
+    <string name="webhook_queue_summary">View recent webhook queue entries</string>
+    <string name="webhook_queue_title">Webhook Queue</string>
+    <string name="webhook_queue_detail_title">Webhook Queue Entry</string>
+    <string name="webhook_queue_entry_not_found">Webhook entry not found</string>
+    <string name="webhook_queue_label_url">URL</string>
+    <string name="webhook_queue_label_status">Status</string>
+    <string name="webhook_queue_label_last_error">Last error</string>
+    <string name="webhook_queue_label_created_at">Created</string>
+    <string name="webhook_queue_label_next_attempt">Next attempt</string>
+    <string name="webhook_queue_label_retry_count">Retries</string>
+    <string name="webhook_queue_label_payload">Payload</string>
+    <string name="webhook_queue_payload_unavailable">Payload unavailable</string>
+    <string name="webhook_queue_no_error">None</string>
+    <string name="webhooks_dotdotdot">Webhooks…</string>
+    <string name="webhooks">Webhooks</string>
+    <plurals name="review_incoming_sms_webhooks">
+        <item quantity="one">You have %1$d incoming SMS webhook registered. Please review it to
+            avoid any security risks.</item>
+        <item quantity="other">You have %1$d incoming SMS webhooks registered. Please review them to
+            avoid any security risks.</item>
+    </plurals>
+    <string name="processing">Processing</string>
+    <string name="processing_order_title">Processing order</string>
+    <string name="receiver_content_provider_monitoring">Content Provider Monitoring</string>
+    <string name="receiver_content_provider_monitoring_summary">Also detect incoming SMS via content
+        provider</string>
+    <string name="queue_status">📊 Queue Status</string>
+    <string name="incoming_messages">INCOMING</string>
+    <string name="incoming_messages_status">📥 Incoming Status</string>
+    <string name="jwt">JWT</string>
+    <string name="jwt_default_ttl_seconds">JWT default TTL (seconds)</string>
+    <string name="jwt_ttl_must_be_between_1_second_and_365_days">JWT TTL must be between 1 second
+        and 365 days</string>
+    <string name="jwt_regenerate_secret">Regenerate JWT secret</string>
+    <string name="jwt_regenerate_secret_summary">Invalidates all existing JWT signatures
+        immediately.</string>
+    <string name="jwt_secret_regenerated">JWT secret regenerated</string>
+    <string name="confirm_regenerate_jwt_secret">Are you sure you want to regenerate the JWT secret?
+        This will invalidate all existing JWT signatures immediately.</string>
+    <string name="confirm">Confirm</string>
+    <string name="cancel">Cancel</string>
+    <string name="outgoing_messages">OUTGOING</string>
+    <string name="incoming_type_sms" translatable="false">SMS</string>
+    <string name="incoming_type_data_sms" translatable="false">Data SMS</string>
+    <string name="incoming_type_mms" translatable="false">MMS</string>
+    <string name="language">Language</string>
+    <string name="language_system">System default</string>
+    <string name="password_must_not_be_empty">Password must not be empty</string>
+    <string name="working_hours">Working Hours</string>
+    <string name="working_hours_enable">Enable working hours</string>
+    <string name="working_hours_summary">Only send messages within the defined time window</string>
+    <string name="working_hours_start">Start time</string>
+    <string name="working_hours_end">End time</string>
+    <string name="inbox_dotdotdot">Inbox…</string>
+    <string name="inbox_settings_summary">Content provider monitoring, retention, etc.</string>
+    <string name="inbox">Inbox</string>
+    <string name="filter_sent_count">Sent (%1$d)</string>
+    <string name="filter_delivered_count">Delivered (%1$d)</string>
+    <string name="filter_cancelled_count">Cancelled (%1$d)</string>
+    <string name="filter_sms_count">SMS (%1$d)</string>
+    <string name="filter_data_sms_count">Data SMS (%1$d)</string>
+    <string name="filter_mms_count">MMS (%1$d)</string>
+    <string name="device_key">Device Key</string>
+    <string name="device_keys_management">Device keys management</string>
+    <string name="device_unregistered">Device unregistered</string>
+    <string name="unregister_device">Unregister device</string>
+    <string name="confirm_unregister_device">Are you sure you want to unregister this device?
+        You will need to sign up or sign in again to use the cloud server.</string>
+
+    <!-- Grok Bot -->
+    <string name="services_need_resume">Open the app to resume the gateway. Android did not allow it to start in the background.</string>
+    <string name="rcs_listener_label">SMS Gateway: RCS from Google Messages</string>
+    <string name="one_time_code_hidden">One-time code (not stored or forwarded)</string>
+    <string name="incoming_type_rcs" translatable="false">RCS</string>
+    <string name="filter_rcs_count">RCS (%1$d)</string>
+    <string name="back">Back</string>
+    <string name="save">Save</string>
+    <string name="saved">Saved</string>
+    <string name="copy_id">Copy ID</string>
+
+    <string name="grokbot_title" translatable="false">Grok Bot</string>
+    <string name="grokbot_not_set_up">Send incoming texts straight to your Grok Bot routines.</string>
+    <plurals name="grokbot_targets">
+        <item quantity="one">%1$d bot gets your messages.</item>
+        <item quantity="other">%1$d bots get your messages.</item>
+    </plurals>
+    <string name="grokbot_bots">Bots</string>
+    <string name="grokbot_filters">Filters</string>
+    <string name="grokbot_deliveries">Deliveries</string>
+    <string name="setup_title">Grok Bot setup</string>
+    <string name="setup_summary">Webhook, permissions and test ping</string>
+    <string name="targets_title">Bots</string>
+    <string name="targets_summary">Which bot gets which messages</string>
+    <string name="filters_title">Message filters</string>
+    <string name="filters_summary">Blocklist, allowlist, keywords, one-time codes</string>
+    <string name="deliveries_title">Delivery log</string>
+
+    <string name="connection_paste">Paste URL and key from clipboard</string>
+    <string name="connection_paste_nothing">The clipboard has no webhook URL or key</string>
+    <string name="connection_pasted">Pasted. Check it, then save.</string>
+    <string name="connection_name">Bot name</string>
+    <string name="connection_url">Webhook URL</string>
+    <string name="connection_secret">Webhook key (secret)</string>
+    <string name="connection_secret_kept">A key is stored. Leave this empty to keep it.</string>
+    <string name="connection_secret_hint">Stored encrypted with a key in the Android Keystore</string>
+    <string name="auth_mode">How to authenticate</string>
+    <string name="auth_mode_default">Same as the default</string>
+    <string name="auth_mode_hmac">Signature (X-Hub-Signature-256). The key never leaves the phone.</string>
+    <string name="auth_mode_bearer">Bearer token (Authorization header)</string>
+    <string name="auth_mode_legacy">SMSGate signature (X-Signature and X-Timestamp)</string>
+
+    <string name="setup_step_connect">1. Connect your bot</string>
+    <string name="setup_step_connect_hint">In Grok Bot, open the routine, add a webhook trigger, and copy its URL and key.</string>
+    <string name="setup_more_bots">More bots and routing rules</string>
+    <string name="setup_step_permissions">2. Allow access</string>
+    <string name="setup_fix">Allow</string>
+    <string name="setup_turn_on">Turn on</string>
+    <string name="setup_turn_off">Turn off</string>
+    <string name="setup_check_sms">SMS and MMS</string>
+    <string name="setup_check_sms_ok">Allowed</string>
+    <string name="setup_check_sms_missing">Needed to receive and send messages</string>
+    <string name="setup_check_notifications">Notifications</string>
+    <string name="setup_check_notifications_ok">Allowed</string>
+    <string name="setup_check_notifications_missing">Shows when the gateway is running or needs you</string>
+    <string name="setup_check_battery">Unrestricted battery</string>
+    <string name="setup_check_battery_ok">Unrestricted</string>
+    <string name="setup_check_battery_missing">Without it Android delays messages while the phone sleeps</string>
+    <string name="setup_check_rcs">RCS from Google Messages</string>
+    <string name="setup_check_rcs_ok">On. New RCS messages are forwarded.</string>
+    <string name="setup_check_rcs_off">Off. Only SMS and MMS are forwarded.</string>
+    <string name="setup_check_rcs_missing">Needs Notification Access. Only Google Messages is read.</string>
+    <string name="setup_check_contacts">Contacts (optional)</string>
+    <string name="setup_check_contacts_ok">Allowed. RCS senders get their phone number.</string>
+    <string name="setup_check_contacts_missing">RCS shows contact names only. This finds their number.</string>
+    <string name="setup_restricted_hint">Is a switch grayed out, or does Android say \"Restricted setting\"? Open App info, tap the menu at the top right, and choose \"Allow restricted settings\".</string>
+    <string name="setup_open_app_info">Open App info</string>
+    <string name="setup_samsung_battery">Samsung: add to Never sleeping apps</string>
+    <string name="setup_step_test">3. Send a test ping</string>
+    <string name="setup_step_test_hint">Sends a real request to your bot. An active routine will run once.</string>
+    <string name="send_test_ping">Send Test Ping</string>
+    <string name="save_and_send_test_ping">Save and send Test Ping</string>
+    <string name="ping_sending">Sending…</string>
+    <string name="ping_result_http">HTTP %1$d in %2$d ms</string>
+    <string name="ping_result_no_response">No response after %1$d ms</string>
+    <string name="ping_result_not_sent">Not sent</string>
+    <string name="ping_advice_success">The bot accepted the request.</string>
+    <string name="ping_advice_no_response">Check the URL and the internet connection.</string>
+    <string name="ping_advice_wrong_key">The key was refused. Copy it again from the routine, and check that the routine is active.</string>
+    <string name="ping_advice_try_bearer">The signature was refused. Choose Bearer token for this bot and try again. If that fails too, copy the key again.</string>
+    <string name="ping_advice_wrong_url">Nothing answers at this URL. Copy it again from the routine.</string>
+    <string name="ping_advice_rate_limit">Too many requests. Wait and try again.</string>
+    <string name="ping_advice_redirect">The URL redirects somewhere else. Use the final address, because keys are never sent on to another one.</string>
+    <string name="setup_step_start">4. Start</string>
+    <string name="setup_step_start_hint">Starts forwarding now and after every restart of the phone.</string>
+    <string name="setup_running">The gateway is running.</string>
+
+    <string name="target_add">Add Bot</string>
+    <string name="target_gets_none">No messages, because it has no prefix or other rule</string>
+    <string name="target_default">Default bot</string>
+    <string name="target_default_hint">Gets the messages that match no other bot. Only one bot can be the default.</string>
+    <string name="target_rules">Only messages that match</string>
+    <string name="target_rules_hint">One rule per line. The sender has to match, and the text has to match one prefix or keyword. Without a rule only the default bot gets messages. Sender * matches everyone.</string>
+    <string name="rule_prefixes">Text starts with</string>
+    <string name="rule_prefixes_hint">For example Atlas:</string>
+    <string name="rule_keywords">Text contains the word</string>
+    <string name="rule_keywords_hint">Whole words or phrases, one per line</string>
+    <string name="rule_senders">Sender</string>
+    <string name="rule_senders_hint">Phone number, short code or name, one per line. End with * to match the beginning.</string>
+    <string name="target_events">Events</string>
+    <string name="event_sms_received">SMS and RCS received</string>
+    <string name="event_mms_downloaded">MMS received, with attachments</string>
+    <string name="event_mms_received">MMS announced, before its download</string>
+    <string name="event_sms_sent">SMS sent</string>
+    <string name="event_sms_delivered">SMS delivered</string>
+    <string name="event_sms_failed">SMS failed, with the reason</string>
+    <string name="event_sms_cancelled">SMS cancelled</string>
+    <string name="event_data_received">Data SMS received</string>
+    <string name="event_system_ping">Heartbeat</string>
+    <string name="event_app_started">Gateway started</string>
+    <string name="target_max_body">Largest request in KB</string>
+    <string name="target_max_body_hint">Bigger MMS are sent without their largest attachments</string>
+    <string name="target_max_body_error">Enter a number from 16 to 51200</string>
+    <string name="target_delete">Delete bot</string>
+    <string name="target_delete_confirm">Delete %1$s? Its key is removed from this phone.</string>
+
+    <string name="bots_empty">No bots yet.\n\nLet a Grok Bot make a config file for you, or import a file, scan its QR code, or add a bot by hand. Each bot gets the messages that start with its prefix, and the default bot gets the rest.</string>
+    <string name="bots_no_default">No default bot. Messages without a prefix go nowhere.</string>
+    <string name="bot_edit_title">Bot</string>
+    <string name="bot_edit">Edit</string>
+    <string name="bot_secured">Secured ✓</string>
+    <string name="bot_needs_secret">Needs secret</string>
+    <string name="bot_set_secret">Set secret</string>
+    <string name="bot_set_secret_for">Set secret for %1$s</string>
+    <string name="bot_ping">Test Ping</string>
+    <string name="bot_ping_for">Send a test ping to %1$s</string>
+    <string name="bot_enabled_for">%1$s is on</string>
+    <string name="bot_default_for">%1$s is the default bot</string>
+    <string name="bot_default_off">Turned off. Messages without a prefix go nowhere.</string>
+    <string name="bot_keywords">Contains: %1$s</string>
+    <string name="bot_senders">From: %1$s</string>
+    <string name="bot_never_sent">Nothing sent yet</string>
+    <string name="bot_last_ping">Test ping</string>
+    <string name="bot_last_message">Last delivery</string>
+    <string name="bot_last_http">HTTP %1$d in %2$d ms</string>
+    <string name="bot_last_retry">will retry</string>
+    <string name="just_now">just now</string>
+
+    <string name="sync_title">Config Sync</string>
+    <string name="sync_settings">Config Sync settings</string>
+    <string name="sync_hint">Finds new bot configs in a folder</string>
+    <string name="sync_set_folder">Set Config Folder</string>
+    <string name="sync_now">Sync Now</string>
+    <string name="sync_news">Updated bot config found in %1$s — Tap to review &amp; import</string>
+    <string name="sync_dismiss">Hide until the file changes</string>
+    <!-- Folder or "Sync URL", then its state -->
+    <string name="sync_source">%1$s: %2$s</string>
+    <string name="sync_checking">checking…</string>
+    <string name="sync_no_file">no config yet</string>
+    <string name="sync_imported">up to date</string>
+    <string name="sync_new">new config</string>
+    <string name="sync_dismissed">not imported</string>
+    <string name="sync_url">Sync URL</string>
+    <string name="sync_url_waiting">fetched by Sync Now</string>
+    <string name="sync_nothing_new">Nothing new. To import the same file again, use Import File.</string>
+    <string name="sync_nothing_found">No config file found yet</string>
+    <string name="sync_folder_unreadable">can\'t be opened, choose it again</string>
+    <string name="sync_folder_refused">This folder gives no lasting access. Choose another one.</string>
+    <string name="sync_no_picker">This phone has no app to choose a folder with</string>
+    <string name="sync_explanation">The Bot Directory tells you when a new config is there. You always see a preview first, nothing is imported by itself.</string>
+    <string name="sync_folder">Config folder</string>
+    <string name="sync_folder_hint">Checked each time you open the Bot Directory. The standard place is Documents/GrokBot with the file bots.gbconfig.enc, or bots.gbconfig.json without encryption. The app can only read there.</string>
+    <string name="sync_folder_none">No folder set</string>
+    <string name="sync_change_folder">Change folder</string>
+    <string name="sync_forget_folder">Stop using this folder</string>
+    <string name="sync_url_title">Config Sync URL (optional)</string>
+    <string name="sync_url_hint">A direct https:// link to such a file. It is fetched only when you tap Sync Now. The link is stored encrypted, because it can contain a token.</string>
+    <string name="sync_url_field">https:// address</string>
+    <string name="sync_url_saved">Saved. Sync Now in the Bot Directory fetches it.</string>
+    <string name="sync_url_removed">Sync URL removed</string>
+    <string name="import_file">Import File</string>
+    <string name="scan_qr">Scan QR</string>
+    <string name="scan_title">Scan Config QR</string>
+    <string name="scan_hint">Point the camera at the QR code of a config</string>
+    <string name="scan_other_code">This QR code is not a Grok Bot config</string>
+    <string name="scan_no_camera">This phone has no camera that the app can use. Import a file instead.</string>
+    <string name="scan_denied">The camera is only used here, to read the QR code. No picture is saved or sent.</string>
+    <string name="scan_allow">Allow camera</string>
+    <string name="import_activity_label">Import Grok Bot config</string>
+    <string name="import_working">Reading the config…</string>
+    <string name="import_failed">Can\'t import this</string>
+    <string name="import_unreadable">The file can\'t be read. Download it to the phone and try again.</string>
+    <string name="import_locked">This config is encrypted</string>
+    <string name="import_locked_hint">Enter the passphrase it was made with. The keys in it go straight into the encrypted storage of this phone.</string>
+    <string name="import_passphrase">Passphrase</string>
+    <string name="import_wrong_passphrase">Wrong passphrase, or the file is damaged</string>
+    <string name="import_unlock">Unlock</string>
+    <string name="import_confirm">Import</string>
+    <string name="close">Close</string>
+    <plurals name="import_title">
+        <item quantity="one">Importing %1$d bot: %2$s (%3$s)</item>
+        <item quantity="other">Importing %1$d bots: %2$s (%3$s)</item>
+    </plurals>
+    <string name="import_title_filters">Importing message filters</string>
+    <string name="import_count_new">%1$d new</string>
+    <string name="import_count_updated">%1$d updated</string>
+    <string name="import_new">New</string>
+    <string name="import_updated">Update</string>
+    <string name="import_no_prefix">No prefix</string>
+    <string name="import_auth_hmac">Signature</string>
+    <string name="import_auth_bearer">Bearer token</string>
+    <string name="import_auth_legacy">SMSGate signature</string>
+    <string name="import_off">Turned off</string>
+    <string name="import_key_from_file">Key from this config</string>
+    <string name="import_key_kept">Keeps the stored key</string>
+    <string name="import_url_changed">New address, and the stored key will be used for it. Until now: %1$s</string>
+    <string name="import_default">Messages without a prefix go to %1$s.</string>
+    <string name="import_no_default">No default bot. Messages without a prefix go nowhere.</string>
+    <string name="import_all_senders">Messages from everyone are forwarded.</string>
+    <string name="import_allowed_senders">Only messages from these senders are forwarded: %1$s</string>
+    <string name="import_otp_dropped">One-time codes are dropped.</string>
+    <string name="import_otp_forwarded">One-time codes are forwarded.</string>
+    <plurals name="import_dedup">
+        <item quantity="one">Doubles within %1$d second count as one.</item>
+        <item quantity="other">Doubles within %1$d seconds count as one.</item>
+    </plurals>
+    <string name="import_readable_secrets">Everyone who has this file can read its keys. Delete it after the import, and use an encrypted file next time.</string>
+    <string name="import_done_filters">Filters imported</string>
+    <plurals name="import_done">
+        <item quantity="one">%1$d bot imported</item>
+        <item quantity="other">%1$d bots imported</item>
+    </plurals>
+    <plurals name="import_done_missing">
+        <item quantity="one">Imported. %1$d bot still needs its secret.</item>
+        <item quantity="other">Imported. %1$d bots still need their secret.</item>
+    </plurals>
+
+    <string name="filters_hint">Filtered messages stay on this phone and are listed under Messages. No bot, webhook or cloud inbox gets them. Changes are saved automatically.</string>
+    <string name="filter_otp">Drop one-time codes (2FA)</string>
+    <string name="filter_short_codes">Drop short codes (senders with up to 6 digits)</string>
+    <string name="filter_blocked_senders">Blocked senders</string>
+    <string name="filter_allowed_senders">Allowed senders only</string>
+    <string name="filter_allowed_senders_hint">Empty allows everyone. Same format as blocked senders.</string>
+    <string name="filter_blocked_keywords">Blocked keywords</string>
+    <string name="filter_required_prefixes">Required prefixes</string>
+    <string name="filter_required_keywords">Required keywords</string>
+    <string name="filter_required_hint">If any prefix or keyword is required, a message needs at least one of them</string>
+
+    <string name="filter_dedup">Seconds in which doubles count as one</string>
+    <string name="filter_dedup_hint">A text can arrive as an SMS and as a notification</string>
+    <string name="filter_dedup_error">Enter a number from %1$d to %2$d</string>
+
+    <string name="default_auth_mode">Default auth mode</string>
+    <string name="default_secret">Default secret</string>
+    <string name="default_secret_set">Set, stored encrypted</string>
+    <string name="default_secret_not_set">Not set</string>
+    <string name="default_secret_hint">For webhooks registered through the API without a secret of their own</string>
+    <string name="webhook_secret_own">This webhook has its own secret. Leave this empty to keep it.</string>
+    <string name="webhook_secret_default">Uses the default secret. Enter one to use it only here.</string>
+    <string name="webhook_use_default_secret">Use default secret</string>
+    <string name="webhook_queue_label_target">Target</string>
+    <string name="webhook_queue_label_event">Event</string>
+    <string name="webhook_queue_label_last_attempt">Last attempt</string>
+    <string name="webhook_queue_last_attempt_format">%1$s, %2$s, %3$d ms</string>
+    <string name="webhook_queue_no_http">no response</string>
+    <string name="webhook_queue_retry_now">Send again now</string>
+    <string name="webhook_queue_retry_all">Retry all failed</string>
+    <plurals name="webhook_queue_requeued">
+        <item quantity="one">%1$d delivery queued again</item>
+        <item quantity="other">%1$d deliveries queued again</item>
+    </plurals>
+
+    <!-- Setup prompt -->
+    <string name="setup_prompt_hint">New here? Let a Grok Bot do this step. It creates the routine and a config file with all your bots.</string>
+    <string name="setup_prompt_copy">Copy Setup Prompt for Grok Bot</string>
+    <string name="setup_prompt_label">Setup prompt for Grok Bot</string>
+    <string name="setup_prompt_copied">Copied! Paste into any Grok Bot chat to auto-generate your bots.gbconfig.enc</string>
+
+    <!-- Servers -->
+    <string name="advanced">Advanced</string>
+    <string name="local_server_summary">Offers the API on this phone, for other devices in the same network. Most people don\'t need it.</string>
+    <string name="restart_service_to_apply">Stop and start the service on the Home tab to apply the change.</string>
+    <string name="cloud_sign_up_cancelled">Not started. To forward messages without the cloud, turn off Cloud server on the Home tab first.</string>
+</resources>

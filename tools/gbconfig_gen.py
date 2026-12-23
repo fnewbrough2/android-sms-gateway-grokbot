@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+"""Make Grok Bot config files for SMS Gateway (Grok Bot).
+
+    gbconfig_gen.py plain   bots.json -o bots.gbconfig.json
+    gbconfig_gen.py encrypt bots.json --secrets keys.json -o bots.gbconfig.enc --qr bots.png
+    gbconfig_gen.py verify  bots.gbconfig.enc
+
+bots.json is a config as the app reads it:
+
+    {
+      "version": 1,
+      "bots": [
+        {"id": "atlas", "name": "Atlas", "prefix": "atlas:", "authMode": "bearer",
+         "webhookUrl": "https://...", "enabled": true, "isDefault": false}
+      ],
+      "filters": {"allowedSenders": [], "dropOtp": true, "dedupWindowSeconds": 30}
+    }
+
+keys.json maps bot ids to webhook keys: {"atlas": "whk_..."}
+
+`plain` never writes keys. `encrypt` needs the cryptography package, --qr the qrcode package:
+pip install -r tools/requirements.txt
+"""
+
+import argparse
+import base64
+import getpass
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+VERSION = 1
+FORMAT = "gbconfig-enc"
+KDF = "PBKDF2WithHmacSHA256"
+CIPHER = "AES/GCM/NoPadding"
+ITERATIONS = 600_000
+SALT_BYTES = 16
+IV_BYTES = 12
+TAG_BYTES = 16
+
+# The app has the same limits, see GbConfigReader.kt and GbConfigEnvelope.kt.
+MAX_BYTES = 256 * 1024
+MAX_BOTS = 50
+ITERATIONS_RANGE = (100_000, 2_000_000)
+DEDUP_WINDOW_RANGE = (10, 600)
+AUTH_MODES = ("hmac-sha256", "bearer")
+
+MIN_PASSPHRASE = 12
+PASSPHRASE_ENV = "GBCONFIG_PASSPHRASE"
+
+# A QR code holds 2,953 bytes, but phones have trouble with a full one.
+QR_MAX_BYTES = 2_953
+QR_EASY_BYTES = 1_500
+
+
+class ConfigError(Exception):
+    """A problem with the input. The message never contains a key."""
+
+
+# Checks
+
+
+def validate(config):
+    """Raise ConfigError for everything that the app would refuse."""
+    if not isinstance(config, dict):
+        raise ConfigError("The config must be a JSON object")
+    version = _int(config, "version", "")
+    if version != VERSION:
+        raise ConfigError(f"version must be {VERSION}")
+
+    bots = _typed(config, "bots", "", list, "a list") or []
+    if len(bots) > MAX_BOTS:
+        raise ConfigError(f"The config has more than {MAX_BOTS} bots")
+    for index, bot in enumerate(bots):
+        _validate_bot(bot, f"bots[{index}]")
+
+    filters = _typed(config, "filters", "", dict, "an object")
+    if filters is not None:
+        _validate_filters(filters)
+    if not bots and filters is None:
+        raise ConfigError("The config contains no bots and no filters")
+
+    _require_unique([bot["id"].strip() for bot in bots if bot.get("id")], "id")
+    _require_unique([normalize_prefix(bot["prefix"]) for bot in bots if bot.get("prefix")], "prefix")
+    if sum(bot.get("isDefault") is True for bot in bots) > 1:
+        raise ConfigError("Only one bot can have isDefault")
+
+
+def normalize_prefix(prefix):
+    return prefix.strip().rstrip(":").rstrip().lower()
+
+
+def _validate_bot(bot, path):
+    if not isinstance(bot, dict):
+        raise ConfigError(f"{path} must be an object")
+    path += "."
+
+    bot_id = _text(bot, "id", path)
+    if bot_id and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", bot_id):
+        raise ConfigError(f"{path}id can have up to 64 letters, digits, dots, dashes and underscores")
+    prefix = _text(bot, "prefix", path)
+    if prefix and not normalize_prefix(prefix):
+        raise ConfigError(f"{path}prefix needs a word before the colon")
+    if not bot_id and not prefix:
+        raise ConfigError(f"{path}id is missing")
+
+    _text(bot, "name", path)
+    url = _text(bot, "webhookUrl", path)
+    if not url:
+        raise ConfigError(f"{path}webhookUrl is missing")
+    if not _is_valid_url(url):
+        raise ConfigError(f"{path}webhookUrl must start with https://")
+    if _text(bot, "authMode", path) not in (None, *AUTH_MODES):
+        raise ConfigError(f"{path}authMode must be hmac-sha256 or bearer")
+    _typed(bot, "enabled", path, bool, "true or false")
+    _typed(bot, "isDefault", path, bool, "true or false")
+
+    secret = _text(bot, "secret", path)
+    if secret and not re.fullmatch(r"[!-~]+", secret):
+        raise ConfigError(f"{path}secret can only have printable ASCII characters without spaces")
+
+
+def _validate_filters(filters):
+    path = "filters."
+    senders = _typed(filters, "allowedSenders", path, list, "a list") or []
+    for index, sender in enumerate(senders):
+        _text({"": sender}, "", f"{path}allowedSenders[{index}]")
+        if sender is None:
+            raise ConfigError(f"{path}allowedSenders[{index}] must be a text")
+    _typed(filters, "dropOtp", path, bool, "true or false")
+    window = _int(filters, "dedupWindowSeconds", path)
+    low, high = DEDUP_WINDOW_RANGE
+    if window is not None and not low <= window <= high:
+        raise ConfigError(f"{path}dedupWindowSeconds must be from {low} to {high}")
+
+
+def _is_valid_url(url):
+    try:
+        parts = urlsplit(url)
+        parts.port  # Raises for a port that is no number.
+    except ValueError:
+        return False
+    if re.search(r"\s", url) or not parts.hostname:
+        return False
+    return parts.scheme == "https" or (parts.scheme == "http" and parts.hostname == "127.0.0.1")
+
+
+def _typed(data, name, path, kind, description):
+    value = data.get(name)
+    if value is not None and not isinstance(value, kind):
+        raise ConfigError(f"{path}{name} must be {description}")
+    return value
+
+
+def _text(data, name, path):
+    value = _typed(data, name, path, str, "a text")
+    if value is None:
+        return None
+    value = value.strip()
+    if any(ord(char) < 32 or 127 <= ord(char) < 160 for char in value):
+        raise ConfigError(f"{path}{name} must not contain line breaks")
+    return value
+
+
+def _int(data, name, path):
+    value = data.get(name)
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    # bool is a kind of int in Python.
+    if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+        raise ConfigError(f"{path}{name} must be a whole number")
+    return value
+
+
+def _require_unique(values, field):
+    for value in values:
+        if values.count(value) > 1:
+            raise ConfigError(f"Two bots have the {field} {value}")
+
+
+# Content
+
+
+def without_secrets(config):
+    bots = [{key: value for key, value in bot.items() if key != "secret"} for bot in config.get("bots") or []]
+    return {**config, "bots": bots}
+
+
+def with_secrets(config, secrets):
+    """Add the keys of a {id: key} object to the bots."""
+    if not isinstance(secrets, dict) or not all(isinstance(value, str) for value in secrets.values()):
+        raise ConfigError("The secrets file must be an object of bot ids and keys")
+    bots = config.get("bots") or []
+    unknown = set(secrets) - {bot.get("id") for bot in bots}
+    if unknown:
+        raise ConfigError(f"The secrets file has keys for unknown bots: {', '.join(sorted(unknown))}")
+    merged = [{**bot, "secret": secrets[bot["id"]]} if bot.get("id") in secrets else bot for bot in bots]
+    return {**config, "bots": merged}
+
+
+def dump(data, compact=False):
+    if compact:
+        # ASCII, because QR readers have to guess the encoding of anything else.
+        return json.dumps(data, separators=(",", ":"), ensure_ascii=True)
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def parse(text):
+    try:
+        return json.loads(text)
+    except ValueError as error:
+        # The message has the position, not the content.
+        raise ConfigError(f"Not valid JSON: {error}") from None
+
+
+# Encryption
+
+
+def _derive_key(passphrase, salt, iterations):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=iterations)
+    return kdf.derive(passphrase.encode("utf-8"))
+
+
+def encrypt(plaintext, passphrase, salt=None, iv=None):
+    """Encrypt bytes. Pass salt and iv only for test vectors, they must never repeat."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    salt = salt or os.urandom(SALT_BYTES)
+    iv = iv or os.urandom(IV_BYTES)
+    ciphertext = AESGCM(_derive_key(passphrase, salt, ITERATIONS)).encrypt(iv, plaintext, None)
+
+    def encode(data):
+        return base64.b64encode(data).decode("ascii")
+
+    return {
+        "format": FORMAT,
+        "version": VERSION,
+        "kdf": KDF,
+        "iterations": ITERATIONS,
+        "salt": encode(salt),
+        "cipher": CIPHER,
+        "iv": encode(iv),
+        "ciphertext": encode(ciphertext),
+    }
+
+
+def decrypt(envelope, passphrase):
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    expected = {"format": FORMAT, "version": VERSION, "kdf": KDF, "cipher": CIPHER}
+    for name, value in expected.items():
+        if envelope.get(name) != value:
+            raise ConfigError(f"{name} must be {value}")
+    iterations = _int(envelope, "iterations", "")
+    if iterations is None or not ITERATIONS_RANGE[0] <= iterations <= ITERATIONS_RANGE[1]:
+        raise ConfigError("iterations must be from {} to {}".format(*ITERATIONS_RANGE))
+
+    def decode(name, is_valid_size):
+        try:
+            data = base64.b64decode(envelope[name], validate=True)
+        except (KeyError, TypeError, ValueError):
+            data = b""
+        if not is_valid_size(len(data)):
+            raise ConfigError(f"The file is damaged: {name}")
+        return data
+
+    salt = decode("salt", lambda size: size == SALT_BYTES)
+    iv = decode("iv", lambda size: size == IV_BYTES)
+    ciphertext = decode("ciphertext", lambda size: size > TAG_BYTES)
+    try:
+        return AESGCM(_derive_key(passphrase, salt, iterations)).decrypt(iv, ciphertext, None)
+    except InvalidTag:
+        raise ConfigError("Wrong passphrase, or the file is damaged") from None
+
+
+# Files
+
+
+def write_file(path, text):
+    """Readable only for the owner, also when the file is already there."""
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    if hasattr(os, "fchmod"):
+        os.fchmod(descriptor, 0o600)
+    with open(descriptor, "w", encoding="utf-8", newline="\n") as file:
+        file.write(text)
+
+
+def write_qr(path, data):
+    text = dump(data, compact=True)
+    if len(text) > QR_MAX_BYTES:
+        raise ConfigError(
+            f"{len(text)} bytes don't fit into a QR code, which holds {QR_MAX_BYTES}. Import the file "
+            "instead, or make one QR code for a few bots at a time."
+        )
+    try:
+        import qrcode
+    except ImportError:
+        raise ConfigError("--qr needs the qrcode package: pip install -r tools/requirements.txt") from None
+
+    code = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_L, box_size=8, border=4)
+    code.add_data(text)
+    code.make(fit=True)
+    code.make_image().save(path)
+    if len(text) > QR_EASY_BYTES:
+        print(
+            f"Note: this QR code is dense ({len(text)} bytes). Show it large on the screen.",
+            file=sys.stderr,
+        )
+
+
+def read_passphrase(path, confirm):
+    if path:
+        passphrase = Path(path).read_text(encoding="utf-8").rstrip("\r\n")
+    elif PASSPHRASE_ENV in os.environ:
+        passphrase = os.environ[PASSPHRASE_ENV]
+    else:
+        passphrase = getpass.getpass("Passphrase: ")
+        if confirm and getpass.getpass("Repeat it: ") != passphrase:
+            raise ConfigError("The passphrases are different")
+    if confirm and len(passphrase) < MIN_PASSPHRASE:
+        raise ConfigError(f"The passphrase needs at least {MIN_PASSPHRASE} characters")
+    return passphrase
+
+
+def read_config(path):
+    text = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8-sig")
+    return parse(text)
+
+
+# Commands
+
+
+def run_plain(args):
+    config = read_config(args.config)
+    validate(config)
+    plain = without_secrets(config)
+    if plain != config:
+        print("Note: keys were left out. Use encrypt to include them.", file=sys.stderr)
+    write_file(args.output, dump(plain))
+    if args.qr:
+        write_qr(args.qr, plain)
+
+
+def run_encrypt(args):
+    config = read_config(args.config)
+    if args.secrets:
+        config = with_secrets(config, read_config(args.secrets))
+    validate(config)
+    missing = [bot.get("name") or bot.get("id") or bot["prefix"] for bot in config.get("bots") or [] if not bot.get("secret")]
+    if missing:
+        print(f"Note: no key for {', '.join(missing)}. The phone keeps the one it has.", file=sys.stderr)
+
+    passphrase = read_passphrase(args.passphrase_file, confirm=True)
+    plaintext = dump(config, compact=True).encode("utf-8")
+    envelope = encrypt(plaintext, passphrase)
+    text = dump(envelope)
+    if len(text) > MAX_BYTES:
+        raise ConfigError("The config is too large for the app")
+    write_file(args.output, text)
+    if args.qr:
+        write_qr(args.qr, envelope)
+
+
+def run_verify(args):
+    config = read_config(args.file)
+    if isinstance(config, dict) and "format" in config:
+        config = parse(decrypt(config, read_passphrase(args.passphrase_file, confirm=False)).decode("utf-8"))
+    validate(config)
+    for bot in config.get("bots") or []:
+        key = "has a key" if bot.get("secret") else "no key"
+        default = ", default" if bot.get("isDefault") else ""
+        print(f"{bot.get('name') or bot.get('id') or bot['prefix']}: {bot.get('prefix') or 'no prefix'}, {key}{default}")
+    print("OK")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    commands = parser.add_subparsers(required=True, metavar="command")
+
+    def command(name, run, help_text):
+        sub = commands.add_parser(name, help=help_text)
+        sub.set_defaults(run=run)
+        return sub
+
+    def passphrase_option(sub):
+        sub.add_argument(
+            "--passphrase-file",
+            help=f"file with the passphrase. Without it, {PASSPHRASE_ENV} or a prompt is used",
+        )
+
+    plain = command("plain", run_plain, "write a config without keys")
+    encrypted = command("encrypt", run_encrypt, "write a config with keys, encrypted with a passphrase")
+    for sub in (plain, encrypted):
+        sub.add_argument("config", help="config as JSON, or - for standard input")
+        sub.add_argument("-o", "--output", required=True, help="file to write")
+        sub.add_argument("--qr", help="also write a QR code as PNG")
+    encrypted.add_argument("--secrets", help="JSON file with bot ids and keys")
+    passphrase_option(encrypted)
+
+    verify = command("verify", run_verify, "check a file the way the app does")
+    verify.add_argument("file")
+    passphrase_option(verify)
+
+    args = parser.parse_args(argv)
+    try:
+        args.run(args)
+    except ConfigError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    except (OSError, UnicodeError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    except ImportError as error:
+        print(f"Error: {error}. Run: pip install -r tools/requirements.txt", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
