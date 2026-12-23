@@ -1,0 +1,123 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from sms_gateway_mcp.gbconfig import list_bots
+from sms_gateway_mcp.service import list_bots as list_bots_tool
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = ROOT / "schemas" / "fixtures" / "valid" / "v1-with-routes.json"
+SCHEMA = ROOT / "schemas" / "gbconfig.v1.schema.json"
+SECRET = "synth-webhook-key-0100"
+WEBHOOK = "https://example.com/hooks/secret-token-value"
+
+
+def write_config(directory: str, payload: object) -> Path:
+    path = Path(directory) / "bots.gbconfig.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+class ListBotsTest(unittest.TestCase):
+    def test_packaged_schema_matches_the_repo(self):
+        packaged = Path(list_bots.__code__.co_filename).resolve().parent / "gbconfig.v1.schema.json"
+        self.assertEqual(packaged.read_bytes(), SCHEMA.read_bytes())
+
+    def test_valid_fixture_returns_names_prefixes_and_the_default_flag(self):
+        result = list_bots(str(FIXTURE), env={})
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            result["bots"],
+            [
+                {"id": "atlas", "name": "Atlas", "prefix": "atlas:", "is_default": True, "enabled": True},
+                {"id": "juno", "name": "Juno", "prefix": "juno:", "is_default": False, "enabled": True},
+            ],
+        )
+        dumped = json.dumps(result)
+        self.assertNotIn("example.com", dumped)
+        self.assertNotIn("webhook", dumped.lower())
+        self.assertNotIn("secret", dumped.lower())
+
+    def test_strips_webhook_urls_and_secrets(self):
+        config = {
+            "version": 1,
+            "bots": [
+                {
+                    "id": "atlas",
+                    "name": "Atlas",
+                    "prefix": "atlas:",
+                    "webhookUrl": WEBHOOK,
+                    "secret": SECRET,
+                    "authMode": "bearer",
+                    "enabled": True,
+                    "isDefault": True,
+                    "apiKey": SECRET,
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = write_config(directory, config)
+            result = list_bots_tool(str(path), env={})
+        dumped = json.dumps(result)
+        self.assertTrue(result["ok"])
+        self.assertEqual(set(result["bots"][0]), {"id", "name", "prefix", "is_default", "enabled"})
+        self.assertNotIn(SECRET, dumped)
+        self.assertNotIn("example.com", dumped)
+        self.assertNotIn("secret-token-value", dumped)
+        self.assertNotIn("webhookUrl", dumped)
+
+    def test_schema_errors_do_not_include_values(self):
+        config = {
+            "version": 1,
+            "bots": [
+                {
+                    "id": "atlas",
+                    "prefix": "atlas:",
+                    "webhookUrl": "http://example.com/secret-token-value",
+                    "secret": SECRET,
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = write_config(directory, config)
+            result = list_bots_tool(str(path), env={})
+        self.assertFalse(result["ok"])
+        self.assertIn("gbconfig v1", result["error"])
+        self.assertNotIn(SECRET, result["error"])
+        self.assertNotIn("secret-token-value", result["error"])
+        self.assertNotIn("example.com", result["error"])
+
+    def test_broken_json_does_not_quote_the_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bots.gbconfig.json"
+            path.write_text('{"secret": "' + SECRET, encoding="utf-8")
+            result = list_bots_tool(str(path), env={})
+        self.assertEqual(result["error"], "The config file is not valid JSON.")
+        self.assertNotIn(SECRET, result["error"])
+
+    def test_encrypted_file_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bots.gbconfig.enc"
+            path.write_text(json.dumps({"format": "gbconfig-enc", "ciphertext": SECRET}), encoding="utf-8")
+            result = list_bots_tool(str(path), env={})
+        self.assertIn("encrypted", result["error"])
+        self.assertNotIn(SECRET, result["error"])
+
+    def test_env_path_is_used_when_the_argument_is_omitted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = write_config(
+                directory,
+                {"version": 1, "bots": [{"id": "atlas", "name": "Atlas", "webhookUrl": WEBHOOK}]},
+            )
+            result = list_bots(None, env={"SMS_GATEWAY_GBCONFIG_PATH": str(path)})
+        self.assertEqual(result["bots"][0]["name"], "Atlas")
+        self.assertNotIn("example.com", json.dumps(result))
+
+    def test_missing_path(self):
+        result = list_bots_tool(None, env={})
+        self.assertIn("SMS_GATEWAY_GBCONFIG_PATH", result["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
