@@ -1,13 +1,17 @@
 """MCP server. stdio is the default. Streamable HTTP is opt-in."""
 
 import argparse
+import hmac
 import logging
 import os
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+import uvicorn
 from mcp.server import MCPServer
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from sms_gateway_mcp import __version__
 from sms_gateway_mcp.errors import GatewayError
@@ -21,8 +25,12 @@ INSTRUCTIONS = (
     "and read delivery status. A 10-digit US number is sent as +1. "
     "The login is already configured. Do not ask for it, repeat it, or invent one. "
     "For send_sms and send_mms, ok means the gateway accepted the message. "
-    "Read state for Sent, Delivered, or Failed."
+    "Read state for Sent, Delivered, or Failed. "
+    "If a send returns an error with a message_id, repeat it with that same message_id "
+    "so the text is not sent twice."
 )
+
+_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 mcp = MCPServer(
     "android-sms-gateway",
@@ -41,6 +49,7 @@ def send_sms(
     text: str,
     wait_for_sent: bool = True,
     timeout_seconds: int = 30,
+    message_id: str | None = None,
 ) -> dict:
     """Send an SMS and, by default, wait until it is Sent, Delivered, or Failed.
 
@@ -48,8 +57,10 @@ def send_sms(
     text: the SMS body.
     wait_for_sent: when true, poll GET /messages/{id} until a terminal state.
     timeout_seconds: how long to poll, from 0 to 300. The default is 30.
+    message_id: leave it out for a new message. To repeat a send that failed, pass the
+    message_id from its result, and the gateway sends the text at most once.
     """
-    return deliver_sms(phone_numbers, text, wait_for_sent, timeout_seconds)
+    return deliver_sms(phone_numbers, text, wait_for_sent, timeout_seconds, message_id)
 
 
 @mcp.tool()
@@ -60,14 +71,19 @@ def send_mms(
     subject: str | None = None,
     wait_for_sent: bool = True,
     timeout_seconds: int = 45,
+    message_id: str | None = None,
 ) -> dict:
-    """Send an MMS with files from this computer.
+    """Send an MMS with files from this computer's attachment folder.
 
-    Attachments use the gateway mmsMessage shape: contentType, base64 data, and name.
-    The combined raw size must be at most 900 KB. Oversized images are resized
-    when Pillow is installed. timeout_seconds defaults to 45 and must be from 0 to 300.
+    attachment_paths: image, audio, video, or PDF files inside SMS_GATEWAY_ATTACHMENT_DIR,
+    relative to that folder or absolute. Other files are refused. Images are sent upright
+    and without EXIF or GPS data. The combined raw size must be at most 900 KB, and
+    oversized images are resized. timeout_seconds defaults to 45 and must be from 0 to 300.
+    message_id: only to repeat a failed send, as in send_sms.
     """
-    return deliver_mms(phone_numbers, text, attachment_paths, subject, wait_for_sent, timeout_seconds)
+    return deliver_mms(
+        phone_numbers, text, attachment_paths, subject, wait_for_sent, timeout_seconds, message_id
+    )
 
 
 @mcp.tool()
@@ -77,14 +93,13 @@ def get_message_status(message_id: str) -> dict:
 
 
 @mcp.tool()
-def list_bots(config_path: str | None = None) -> dict:
-    """List bots in a plain .gbconfig JSON file.
+def list_bots() -> dict:
+    """List the bots in the .gbconfig file that this server is configured with.
 
     The result has id, name, prefix, is_default, and enabled.
-    Webhook URLs and secrets are not returned. config_path overrides
-    SMS_GATEWAY_GBCONFIG_PATH. Encrypted .gbconfig.enc files are refused.
+    Webhook URLs and secrets are not returned. Encrypted .gbconfig.enc files are refused.
     """
-    return read_bot_list(config_path)
+    return read_bot_list()
 
 
 @dataclass(frozen=True)
@@ -92,6 +107,31 @@ class ServeOptions:
     transport: str
     host: str
     port: int
+    token: str | None = field(default=None, repr=False)
+
+
+class BearerTokenMiddleware:
+    """Refuses every HTTP request without the token, before the MCP server sees it."""
+
+    def __init__(self, app: ASGIApp, token: str) -> None:
+        self._app = app
+        self._token = token.encode()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "lifespan" or (scope["type"] == "http" and self._is_allowed(scope)):
+            await self._app(scope, receive, send)
+            return
+        response = JSONResponse(
+            {"error": "unauthorized"}, status_code=401, headers={"WWW-Authenticate": "Bearer"}
+        )
+        await response(scope, receive, send)
+
+    def _is_allowed(self, scope: Scope) -> bool:
+        values = [value for name, value in scope["headers"] if name == b"authorization"]
+        if len(values) != 1:
+            return False
+        scheme, _, token = values[0].partition(b" ")
+        return scheme.lower() == b"bearer" and hmac.compare_digest(token.strip(), self._token)
 
 
 def serve_options(argv: list[str] | None, env: Mapping[str, str]) -> ServeOptions:
@@ -104,7 +144,23 @@ def serve_options(argv: list[str] | None, env: Mapping[str, str]) -> ServeOption
     parser.add_argument("--host", help="Streamable HTTP bind address. Default 127.0.0.1.")
     parser.add_argument("--port", type=int, help="Streamable HTTP port. Default 8000.")
     args = parser.parse_args(argv)
-    return ServeOptions(_transport(args.transport, env), _host(args.host, env), _port(args.port, env))
+    options = ServeOptions(
+        _transport(args.transport, env),
+        _host(args.host, env),
+        _port(args.port, env),
+        env.get("SMS_GATEWAY_MCP_TOKEN", "").strip() or None,
+    )
+    if options.transport != "stdio" and options.token is None and options.host.lower() not in _LOOPBACK:
+        raise GatewayError(
+            "Set SMS_GATEWAY_MCP_TOKEN to listen on anything other than 127.0.0.1, localhost, or ::1. "
+            "Without it, anyone who can reach this port can send messages."
+        )
+    return options
+
+
+def http_app(options: ServeOptions) -> ASGIApp:
+    app = mcp.streamable_http_app(stateless_http=True, json_response=True, host=options.host)
+    return app if options.token is None else BearerTokenMiddleware(app, options.token)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -125,17 +181,12 @@ def main(argv: list[str] | None = None) -> None:
         mcp.run(transport="stdio")
         return
     logging.getLogger("sms_gateway_mcp.server").info(
-        "starting transport=streamable-http host=%s port=%s",
+        "starting transport=streamable-http host=%s port=%s auth=%s",
         options.host,
         options.port,
+        "off" if options.token is None else "token",
     )
-    mcp.run(
-        transport="streamable-http",
-        host=options.host,
-        port=options.port,
-        stateless_http=True,
-        json_response=True,
-    )
+    uvicorn.run(http_app(options), host=options.host, port=options.port, log_config=None)
 
 
 def _transport(flag: str | None, env: Mapping[str, str]) -> str:

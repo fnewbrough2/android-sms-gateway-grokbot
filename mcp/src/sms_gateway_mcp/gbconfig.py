@@ -21,10 +21,14 @@ _validator: Draft202012Validator | None = None
 _BOT_TEXT = ("id", "name", "prefix")
 
 
-def list_bots(config_path: str | None = None, env: Mapping[str, str] | None = None) -> dict:
-    """Return id, name, prefix, and the default flag for each bot."""
+def list_bots(env: Mapping[str, str] | None = None) -> dict:
+    """Return id, name, prefix, and the default flag for each bot.
+
+    The path comes from the environment only. A path chosen by a caller would tell it
+    which files exist on this computer.
+    """
     source = os.environ if env is None else env
-    path = _resolve(config_path, source)
+    path = _resolve(source)
     data = _load(path)
     _validate(data)
     bots = data.get("bots") or []
@@ -32,12 +36,10 @@ def list_bots(config_path: str | None = None, env: Mapping[str, str] | None = No
     return {"ok": True, "bots": views}
 
 
-def _resolve(config_path: str | None, env: Mapping[str, str]) -> Path:
-    chosen = config_path.strip() if isinstance(config_path, str) else ""
+def _resolve(env: Mapping[str, str]) -> Path:
+    chosen = str(env.get("SMS_GATEWAY_GBCONFIG_PATH", "")).strip()
     if not chosen:
-        chosen = str(env.get("SMS_GATEWAY_GBCONFIG_PATH", "")).strip()
-    if not chosen:
-        raise GatewayError("Pass a config path or set SMS_GATEWAY_GBCONFIG_PATH.")
+        raise GatewayError("Set SMS_GATEWAY_GBCONFIG_PATH to a plain .gbconfig file.")
     return Path(chosen)
 
 
