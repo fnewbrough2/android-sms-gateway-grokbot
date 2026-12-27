@@ -78,6 +78,23 @@ interface IncomingMessagesDao {
         senderDigits: String?,
     ): List<IncomingMessage>
 
+    /**
+     * What was forwarded or dropped, newest first and without any content. The second copy of a
+     * message is left out, because the first one is in the list.
+     */
+    @Query(
+        """
+        SELECT sender, createdAt, dropReason, forwardedTo FROM incoming_messages
+        WHERE forwardedTo IS NOT NULL OR (dropReason IS NOT NULL AND dropReason != 'Duplicate')
+        ORDER BY createdAt DESC, id DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun selectTraces(limit: Int): List<IncomingTrace>
+
+    @Query("SELECT MAX(createdAt) FROM incoming_messages WHERE forwardedTo IS NOT NULL")
+    suspend fun getLastForwardedAt(): Long?
+
     @Query("SELECT * FROM incoming_messages WHERE createdAt BETWEEN :from AND :to ORDER BY createdAt")
     fun selectPeriod(from: Long, to: Long): List<IncomingMessage>
 

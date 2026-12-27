@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import me.capcom.smsgateway.modules.webhooks.WebhookPayloadStorage
+import me.capcom.smsgateway.modules.webhooks.db.BotActivity
 import me.capcom.smsgateway.modules.webhooks.db.LastDelivery
 import me.capcom.smsgateway.modules.webhooks.db.WebhookQueueDao
 import me.capcom.smsgateway.modules.webhooks.db.WebhookQueueEntity
@@ -87,6 +88,7 @@ class WebhookQueueViewModelTest {
 
         override suspend fun postpone(destination: String, until: Long) = TODO()
         override suspend fun getDepth(since: Long): WebhookQueueDepth = TODO()
+        override suspend fun getBotActivity(since: Long): List<BotActivity> = TODO()
         override suspend fun getUnsentMessages(targetId: String, limit: Int): List<WebhookQueueEntity> = TODO()
         override suspend fun getNextUnsentMessageTime(): Long? = TODO()
         override suspend fun deletePending(ids: List<String>): Int = TODO()

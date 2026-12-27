@@ -7,6 +7,7 @@ import org.koin.dsl.module
 
 val gatewayModule = module {
     singleOf(::GatewayService)
+    singleOf(::CloudMonitor)
     singleOf(::InboxUploadRepository)
     singleOf(::InboxUploadService)
 }

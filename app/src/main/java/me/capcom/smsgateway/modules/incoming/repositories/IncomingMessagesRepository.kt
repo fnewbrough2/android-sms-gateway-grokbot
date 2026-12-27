@@ -8,6 +8,7 @@ import me.capcom.smsgateway.modules.incoming.db.IncomingMessage
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessageTotals
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessageType
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessagesDao
+import me.capcom.smsgateway.modules.incoming.db.IncomingTrace
 import me.capcom.smsgateway.modules.routing.PhoneNumbers
 
 class IncomingMessagesRepository(private val dao: IncomingMessagesDao) {
@@ -39,6 +40,10 @@ class IncomingMessagesRepository(private val dao: IncomingMessagesDao) {
 
     private fun lastDigits(sender: String): String? =
         PhoneNumbers.digits(sender).takeIf { SenderMatcher.isPhone(sender) && it.length >= 10 }?.takeLast(10)
+
+    suspend fun selectTraces(limit: Int): List<IncomingTrace> = dao.selectTraces(limit)
+
+    suspend fun getLastForwardedAt(): Long? = dao.getLastForwardedAt()
 
     fun selectPeriod(from: Long, to: Long): List<IncomingMessage> = dao.selectPeriod(from, to)
 
