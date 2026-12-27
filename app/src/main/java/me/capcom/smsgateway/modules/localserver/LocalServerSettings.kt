@@ -1,12 +1,25 @@
 package me.capcom.smsgateway.modules.localserver
 
 import com.aventrix.jnanoid.jnanoid.NanoIdUtils
+import me.capcom.smsgateway.modules.secrets.MovedSecret
+import me.capcom.smsgateway.modules.secrets.SecretStore
 import me.capcom.smsgateway.modules.settings.KeyValueStorage
 import me.capcom.smsgateway.modules.settings.get
 
 class LocalServerSettings(
     private val storage: KeyValueStorage,
+    secrets: SecretStore,
 ) {
+    private val storedPassword =
+        MovedSecret(secrets, SecretStore.LOCAL_PASSWORD, storage, PASSWORD)
+    private val storedJwtSecret =
+        MovedSecret(secrets, SecretStore.LOCAL_JWT_SECRET, storage, JWT_SECRET)
+
+    init {
+        storedPassword.move()
+        storedJwtSecret.move()
+    }
+
     var enabled: Boolean
         get() = storage.get<Boolean>(ENABLED) ?: false
         set(value) = storage.set(ENABLED, value)
@@ -21,34 +34,26 @@ class LocalServerSettings(
     val username: String
         get() = storage.get<String?>(USERNAME)
             ?: "sms"
-    val password: String
-        get() = storage.get<String?>(PASSWORD)
-            ?: NanoIdUtils.randomNanoId(
-                NanoIdUtils.DEFAULT_NUMBER_GENERATOR,
-                NanoIdUtils.DEFAULT_ALPHABET,
-                8
-            ).also { storage.set(PASSWORD, it) }
-
+    var password: String
+        get() = storedPassword.getOrCreate { randomId(8) }
+        set(value) {
+            storedPassword.value = value
+        }
 
     val jwtSecret: String
-        get() = storage.get<String?>(JWT_SECRET)
-            ?: NanoIdUtils.randomNanoId(
-                NanoIdUtils.DEFAULT_NUMBER_GENERATOR,
-                NanoIdUtils.DEFAULT_ALPHABET,
-                48
-            ).also { storage.set(JWT_SECRET, it) }
+        get() = storedJwtSecret.getOrCreate { randomId(48) }
 
     var jwtTtlSeconds: Long
         get() = storage.get<Long>(JWT_TTL_SECONDS) ?: (24L * 60L * 60L)
         set(value) = storage.set(JWT_TTL_SECONDS, value)
 
-    fun regenerateJwtSecret(): String {
-        return NanoIdUtils.randomNanoId(
-            NanoIdUtils.DEFAULT_NUMBER_GENERATOR,
-            NanoIdUtils.DEFAULT_ALPHABET,
-            48
-        ).also { storage.set(JWT_SECRET, it) }
-    }
+    fun regenerateJwtSecret(): String = randomId(48).also { storedJwtSecret.value = it }
+
+    private fun randomId(length: Int): String = NanoIdUtils.randomNanoId(
+        NanoIdUtils.DEFAULT_NUMBER_GENERATOR,
+        NanoIdUtils.DEFAULT_ALPHABET,
+        length
+    )
 
     companion object {
         private const val ENABLED = "ENABLED"
@@ -56,7 +61,7 @@ class LocalServerSettings(
         private const val DEVICE_ID = "DEVICE_ID"
         private const val PORT = "PORT"
         private const val USERNAME = "USERNAME"
-        private const val PASSWORD = "PASSWORD"
+        const val PASSWORD = "PASSWORD"
         private const val JWT_SECRET = "JWT_SECRET"
         private const val JWT_TTL_SECONDS = "JWT_TTL_SECONDS"
 

@@ -5,6 +5,7 @@ import logging
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import httpx
 from sms_gateway_mcp import USER_AGENT
@@ -82,6 +83,7 @@ class SendSmsTest(unittest.TestCase):
         self.assertEqual(seen["url"], "https://api.sms-gate.app/3rdparty/v1/messages")
         self.assertEqual(seen["ua"], USER_AGENT)
         self.assertNotIn("python-urllib", seen["ua"].lower())
+        self.assertRegex(seen["body"].pop("id"), r"^[0-9a-f]{32}$")
         self.assertEqual(seen["body"], {"phoneNumbers": ["+15555550100"], "textMessage": {"text": "Hello"}})
         token = base64.b64decode(seen["authorization"].split(" ", 1)[1]).decode()
         self.assertEqual(token, f"{USERNAME}:{PASSWORD}")
@@ -223,6 +225,116 @@ class SendSmsTest(unittest.TestCase):
         self.assertNotIn(PASSWORD, json.dumps(result))
 
 
+class ResilienceTest(unittest.TestCase):
+    """A gateway that remembers ids and can lose answers, like a real one."""
+
+    def setUp(self):
+        self.sent = []
+        self.posts = []
+        self.gets = 0
+
+    def _gateway(self, lose_answers=0, before_accepting=(), get=None):
+        failures = list(before_accepting)
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal lose_answers
+            if request.method == "GET":
+                self.gets += 1
+                message_id = request.url.path.rsplit("/", 1)[1]
+                return get(self.gets) if get else httpx.Response(200, json=body_of("Sent", message_id))
+            message_id = json.loads(request.content)["id"]
+            self.posts.append(message_id)
+            if failures:
+                return httpx.Response(failures.pop(0))
+            if message_id in self.sent:
+                return httpx.Response(409, json={"message": "exists"})
+            self.sent.append(message_id)
+            if lose_answers:
+                lose_answers -= 1
+                raise httpx.ReadTimeout("synthetic")
+            return httpx.Response(202, json=body_of("Pending", message_id))
+
+        return handler
+
+    def test_a_lost_answer_does_not_send_twice(self):
+        result = send_sms(["5555550100"], "Hello", client=gateway(self._gateway(lose_answers=1)))
+        self.assertEqual(result["state"], "Sent")
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.posts, [self.sent[0]] * 2)
+        self.assertEqual(result["message_id"], self.sent[0])
+
+    def test_a_busy_gateway_is_tried_again_with_the_same_id(self):
+        handler = self._gateway(before_accepting=[503, 502])
+        result = send_sms(["5555550100"], "Hello", client=gateway(handler))
+        self.assertTrue(result["ok"])
+        self.assertEqual(self.posts, [self.sent[0]] * 3)
+
+    def test_a_refusal_is_not_repeated(self):
+        handler = self._gateway(before_accepting=[400])
+        self.assertFalse(send_sms(["5555550100"], "Hello", client=gateway(handler))["ok"])
+        self.assertEqual(len(self.posts), 1)
+
+    def test_a_failed_send_can_be_repeated_by_its_message_id(self):
+        client = gateway(self._gateway(before_accepting=[503, 503, 503]))
+        failed = send_sms(["5555550100"], "Hello", client=client)
+        self.assertFalse(failed["ok"])
+        for _ in range(2):
+            result = send_sms(["5555550100"], "Hello", message_id=failed["message_id"], client=client)
+            self.assertTrue(result["ok"])
+        self.assertEqual(self.sent, [failed["message_id"]])
+
+    def test_every_send_has_its_own_id(self):
+        client = gateway(self._gateway())
+        send_sms(["5555550100"], "ok", client=client)
+        send_sms(["5555550100"], "ok", client=client)
+        self.assertEqual(len(set(self.sent)), 2)
+
+    def test_a_bad_message_id_is_refused(self):
+        client = gateway(self._gateway())
+        self.assertFalse(send_sms(["5555550100"], "ok", message_id="../x", client=client)["ok"])
+        self.assertEqual(self.posts, [])
+
+    def test_polling_survives_a_short_outage(self):
+        def get(count):
+            if count == 1:
+                raise httpx.ConnectError("synthetic")
+            return httpx.Response(502) if count == 2 else httpx.Response(200, json=body_of("Delivered"))
+
+        result = send_sms(["5555550100"], "Hello", client=gateway(self._gateway(get=get)))
+        self.assertEqual((result["state"], result["polls"]), ("Delivered", 3))
+        self.assertNotIn("poll_error", result)
+
+    def test_polling_stops_at_the_timeout(self):
+        clock = Clock()
+        client = gateway(self._gateway(get=lambda _count: httpx.Response(500)), clock)
+        result = send_sms(["5555550100"], "Hello", timeout_seconds=2, client=client)
+        self.assertTrue(result["ok"], "the gateway accepted the message")
+        self.assertTrue(result["timed_out"])
+        self.assertEqual(result["state"], "Pending")
+        self.assertIn("500", result["poll_error"])
+        self.assertEqual(clock.now, 2.0)
+
+    def test_polling_gives_up_when_the_login_is_refused(self):
+        client = gateway(self._gateway(get=lambda _count: httpx.Response(401)))
+        result = send_sms(["5555550100"], "Hello", client=client)
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.gets, 1)
+
+    def test_one_http_client_is_used_for_all_calls(self):
+        client = gateway(self._gateway())
+        with mock.patch.object(client, "_open", wraps=client._open) as opened:
+            send_sms(["5555550100"], "Hello", client=client)
+            get_message_status("msg0100", client=client)
+        opened.assert_called_once_with()
+
+    def test_the_shared_client_follows_the_settings(self):
+        with mock.patch.dict("os.environ", {"SMS_GATEWAY_AUTH": f"{USERNAME}:{PASSWORD}"}, clear=True):
+            first = GatewayClient.from_env()
+            self.assertIs(GatewayClient.from_env(), first)
+        with mock.patch.dict("os.environ", {"SMS_GATEWAY_AUTH": f"{USERNAME}:other"}, clear=True):
+            self.assertIsNot(GatewayClient.from_env(), first)
+
+
 class SendMmsTest(unittest.TestCase):
     def test_mms_payload_matches_the_openapi_contract(self):
         seen = {}
@@ -232,7 +344,7 @@ class SendMmsTest(unittest.TestCase):
             return httpx.Response(202, json=body_of("Pending"))
 
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "note.txt"
+            path = Path(directory) / "note.pdf"
             path.write_bytes(b"hello")
             result = send_mms(
                 ["5555550199"],
@@ -241,6 +353,7 @@ class SendMmsTest(unittest.TestCase):
                 "Hello",
                 wait_for_sent=False,
                 client=gateway(handler),
+                env={"SMS_GATEWAY_ATTACHMENT_DIR": directory},
             )
         message = seen["body"]["mmsMessage"]
         self.assertEqual(seen["body"]["phoneNumbers"], ["+15555550199"])
@@ -248,8 +361,8 @@ class SendMmsTest(unittest.TestCase):
         self.assertEqual(message["text"], "See this")
         attachment = message["attachments"][0]
         self.assertEqual(set(attachment), {"contentType", "data", "name"})
-        self.assertEqual(attachment["contentType"], "text/plain")
-        self.assertEqual(attachment["name"], "note.txt")
+        self.assertEqual(attachment["contentType"], "application/pdf")
+        self.assertEqual(attachment["name"], "note.pdf")
         self.assertEqual(base64.b64decode(attachment["data"]), b"hello")
         self.assertNotIn("data", result["attachments"][0])
         self.assertNotIn(attachment["data"], json.dumps(result))
@@ -283,6 +396,7 @@ class SendMmsTest(unittest.TestCase):
                 wait_for_sent=False,
                 client=gateway(handler),
                 attachment_limit=limit,
+                env={"SMS_GATEWAY_ATTACHMENT_DIR": directory},
             )
         attachment = seen["body"]["mmsMessage"]["attachments"][0]
         raw = base64.b64decode(attachment["data"])

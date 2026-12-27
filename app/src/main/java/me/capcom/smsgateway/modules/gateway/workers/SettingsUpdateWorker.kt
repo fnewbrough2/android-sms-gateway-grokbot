@@ -26,7 +26,7 @@ class SettingsUpdateWorker(appContext: Context, params: WorkerParameters) :
             val settings = gatewaySvc.getSettings()
 
             settings?.let {
-                settingsSvc.update(settings)
+                settingsSvc.updateFromCloud(settings)
             }
 
             Result.success()

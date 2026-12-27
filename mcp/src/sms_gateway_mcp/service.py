@@ -1,6 +1,7 @@
 """Tool operations used by the MCP server. Each one returns a JSON object."""
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 from sms_gateway_mcp.attachments import MAX_RAW_ATTACHMENT_BYTES, prepare_attachments
@@ -16,12 +17,13 @@ def send_sms(
     text: str,
     wait_for_sent: bool = True,
     timeout_seconds: int = 30,
+    message_id: str | None = None,
     *,
     client: GatewayClient | None = None,
 ) -> dict[str, Any]:
     try:
         gateway = client or GatewayClient.from_env()
-        return gateway.send_sms(phone_numbers, text, wait_for_sent, timeout_seconds)
+        return gateway.send_sms(phone_numbers, text, wait_for_sent, timeout_seconds, message_id)
     except GatewayError as exc:
         return {"ok": False, "error": str(exc)}
     except Exception:  # noqa: BLE001 -- the message may contain a credential
@@ -36,12 +38,14 @@ def send_mms(
     subject: str | None = None,
     wait_for_sent: bool = True,
     timeout_seconds: int = 45,
+    message_id: str | None = None,
     *,
     client: GatewayClient | None = None,
     attachment_limit: int = MAX_RAW_ATTACHMENT_BYTES,
+    env: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     try:
-        attachments = prepare_attachments(attachment_paths, max_bytes=attachment_limit)
+        attachments = prepare_attachments(attachment_paths, max_bytes=attachment_limit, env=env)
         gateway = client or GatewayClient.from_env()
         return gateway.send_mms(
             phone_numbers,
@@ -50,6 +54,7 @@ def send_mms(
             subject,
             wait_for_sent,
             timeout_seconds,
+            message_id,
         )
     except GatewayError as exc:
         return {"ok": False, "error": str(exc)}
@@ -69,9 +74,9 @@ def get_message_status(message_id: str, *, client: GatewayClient | None = None) 
         return {"ok": False, "error": "The request could not be completed."}
 
 
-def list_bots(config_path: str | None = None, *, env: dict[str, str] | None = None) -> dict[str, Any]:
+def list_bots(*, env: Mapping[str, str] | None = None) -> dict[str, Any]:
     try:
-        return read_bots(config_path, env)
+        return read_bots(env)
     except GatewayError as exc:
         return {"ok": False, "error": str(exc)}
     except Exception:  # noqa: BLE001 -- the message may contain a credential

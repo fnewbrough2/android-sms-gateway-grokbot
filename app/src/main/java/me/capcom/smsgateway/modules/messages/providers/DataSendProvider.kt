@@ -6,6 +6,7 @@ import android.util.Base64
 import me.capcom.smsgateway.data.dao.MessagesDao
 import me.capcom.smsgateway.domain.MessageContent
 import me.capcom.smsgateway.modules.encryption.EncryptionService
+import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.messages.MessageStateService
 import me.capcom.smsgateway.modules.messages.data.StoredSendRequest
@@ -18,7 +19,8 @@ open class DataSendProvider(
     simSelector: SimSelector,
     phoneNormalizer: PhoneNormalizer,
     private val encryptionService: EncryptionService,
-) : BaseSmsSendProvider(context, dao, machine, logsService, simSelector, phoneNormalizer) {
+    echoGuard: OutboundEchoGuard,
+) : BaseSmsSendProvider(context, dao, machine, logsService, simSelector, phoneNormalizer, echoGuard) {
 
     override fun supports(content: MessageContent): Boolean = content is MessageContent.Data
 
@@ -36,7 +38,7 @@ open class DataSendProvider(
             throw IllegalArgumentException("Invalid Base64 data for message ${message.id}", e)
         }
 
-        return SmsPayload(1) { phoneNumber, sentIntent, deliveredIntent ->
+        return SmsPayload(1, text = null) { phoneNumber, sentIntent, deliveredIntent ->
             smsManager.sendDataMessage(
                 phoneNumber,
                 null,

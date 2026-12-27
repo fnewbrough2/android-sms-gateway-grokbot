@@ -66,4 +66,8 @@ data class WebhookQueueEntity(
 
     @ColumnInfo(name = "last_attempt_at")
     val lastAttemptAt: Long? = null,
-)
+) {
+    /** Deliveries with the same key go to the same place. */
+    val destinationKey: String
+        get() = targetId ?: webhookId ?: url
+}

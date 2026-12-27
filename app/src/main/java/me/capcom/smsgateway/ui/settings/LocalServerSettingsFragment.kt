@@ -9,6 +9,8 @@ import me.capcom.smsgateway.R
 import me.capcom.smsgateway.modules.localserver.LocalServerService
 import me.capcom.smsgateway.modules.localserver.LocalServerSettings
 import kotlinx.coroutines.launch
+import me.capcom.smsgateway.ui.SecretPreferenceDialogFragment
+import me.capcom.smsgateway.ui.edits
 import org.koin.android.ext.android.inject
 
 class LocalServerSettingsFragment : BasePreferenceFragment() {
@@ -58,6 +60,10 @@ class LocalServerSettingsFragment : BasePreferenceFragment() {
 
             true
         }
+        findPreference<EditTextPreference>("localserver.PASSWORD")?.edits(
+            read = settings::password,
+            write = { settings.password = it.orEmpty() },
+        )
         findPreference<EditTextPreference>("localserver.PASSWORD")?.setOnPreferenceChangeListener { _, newValue ->
             val value = newValue as? String
             if ((value?.length ?: 0) < 8) {
@@ -121,6 +127,10 @@ class LocalServerSettingsFragment : BasePreferenceFragment() {
                 it.setSelectAllOnFocus(true)
                 it.selectAll()
             }
+        }
+
+        if (preference.key == "localserver.PASSWORD") {
+            return SecretPreferenceDialogFragment.show(this, preference)
         }
 
         super.onDisplayPreferenceDialog(preference)

@@ -12,6 +12,9 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonParseException
+import io.ktor.client.plugins.ClientRequestException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.capcom.smsgateway.R
@@ -43,6 +46,13 @@ class InboxUploadWorker(
         private const val MIN_BACKOFF_DELAY_MS = 5000L
         private const val WORK_NAME = "inbox_upload_processor"
 
+        /** These say nothing about the messages: log in again, wait, or slow down. */
+        private val TEMPORARY_CODES = setOf(401, 403, 408, 425, 429)
+
+        /** Whether the server will never take these messages. */
+        internal fun isPermanent(e: Exception): Boolean =
+            e is ClientRequestException && e.response.status.value !in TEMPORARY_CODES
+
         fun start(context: Context) {
             val request = OneTimeWorkRequestBuilder<InboxUploadWorker>()
                 .setBackoffCriteria(
@@ -71,9 +81,14 @@ class InboxUploadWorker(
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        // Registering starts this worker again.
+        if (!gatewayService.isRegistered) return@withContext Result.success()
+
         return@withContext try {
             processPending()
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logsSvc.insert(
                 LogEntry.Priority.ERROR,
@@ -93,24 +108,27 @@ class InboxUploadWorker(
         }
     }
 
+    /**
+     * Splits a rejected batch until the messages the server refuses are alone. Only those are
+     * dropped. Any other error ends the run and leaves everything that is not uploaded yet.
+     */
     private suspend fun uploadRecursive(entities: List<InboxUploadEntity>) {
         if (entities.isEmpty()) return
 
-        val ids = entities.map { it.id }
-        val messages = entities.map { entity -> buildMessage(entity) }
-
         try {
-            gatewayService.uploadInbox(messages)
-            repository.complete(ids)
+            gatewayService.uploadInbox(entities.map { entity -> buildMessage(entity) })
+            repository.complete(entities.map { it.id })
         } catch (e: Exception) {
+            if (!isPermanent(e) && e !is JsonParseException) throw e
+
             if (entities.size == 1) {
                 logsSvc.insert(
                     LogEntry.Priority.ERROR,
                     MODULE_NAME,
-                    "Inbox upload failed: ${e.message}",
-                    mapOf("message" to entities[0], "error" to e.toString()),
+                    "Inbox message was refused and dropped: ${e.message}",
+                    mapOf("messageId" to entities[0].messageId, "error" to e.toString()),
                 )
-                repository.complete(ids)
+                repository.complete(listOf(entities[0].id))
             } else {
                 val mid = entities.size / 2
                 uploadRecursive(entities.subList(0, mid))

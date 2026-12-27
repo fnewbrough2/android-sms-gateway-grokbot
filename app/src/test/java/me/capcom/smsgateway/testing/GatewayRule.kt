@@ -27,6 +27,8 @@ class GatewayRule : ExternalResource() {
     /** Only the delivery queue uses this clock. */
     var now = System.currentTimeMillis()
 
+    var jitter: (Long) -> Long = { 0 }
+
     lateinit var koin: Koin
         private set
 
@@ -40,7 +42,7 @@ class GatewayRule : ExternalResource() {
             modules(appModules)
             modules(module {
                 single<SecretCipher> { TestCipher() }
-                single { WebhookQueueRepository(get(), get()) { now } }
+                single { WebhookQueueRepository(get(), get(), jitter = { jitter(it) }) { now } }
             })
         }.koin
     }
@@ -60,6 +62,12 @@ class GatewayRule : ExternalResource() {
     ): WebhookTarget {
         val targets = get<WebhookTargetsService>()
         return targets.save(targets.newTarget().copy(name = path, url = url(path)).change(), secret)
+    }
+
+    /** Makes every message fail after it was saved, like a full or damaged database. */
+    fun breakRouting(broken: Boolean) {
+        val (from, to) = if (broken) "routing_rule" to "gone" else "gone" to "routing_rule"
+        get<AppDatabase>().openHelper.writableDatabase.execSQL("ALTER TABLE $from RENAME TO $to")
     }
 
     fun takeRequest(): RecordedRequest = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS)) {

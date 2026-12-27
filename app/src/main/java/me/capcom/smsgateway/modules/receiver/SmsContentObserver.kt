@@ -29,14 +29,23 @@ import java.util.Date
  * high-water mark, and feeds them through `ReceiverService.process`.
  * Mirrors `MmsContentObserver`.
  */
-class SmsContentObserver : KoinComponent {
+class SmsContentObserver(
+    private val process: (suspend (InboxMessage) -> Unit)? = null,
+) : KoinComponent {
     private val context: Context by inject()
     private val storage: StateStorage by inject()
     private val receiverSvc: ReceiverService by inject()
     private val logsService: LogsService by inject()
 
     private var handlerThread: HandlerThread? = null
+    private var handler: Handler? = null
     private var observer: ContentObserver? = null
+    private val cursor = RowCursor({ storage.smsLastProcessedID = it })
+
+    /** Leaves out what arrived while the gateway was stopped. */
+    fun skipStored() {
+        storage.smsLastProcessedID = queryMaxSmsId()
+    }
 
     fun start() {
         if (observer != null) {
@@ -61,6 +70,7 @@ class SmsContentObserver : KoinComponent {
         val thread = HandlerThread("SmsContentObserver").apply { start() }
         handlerThread = thread
         val handler = Handler(thread.looper)
+        this.handler = handler
 
         val obs = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) {
@@ -88,6 +98,8 @@ class SmsContentObserver : KoinComponent {
     fun stop() {
         observer?.let { context.contentResolver.unregisterContentObserver(it) }
         observer = null
+        handler?.removeCallbacksAndMessages(null)
+        handler = null
         handlerThread?.quitSafely()
         handlerThread = null
     }
@@ -117,7 +129,8 @@ class SmsContentObserver : KoinComponent {
         }
     }
 
-    private fun processNewMessages() {
+    internal fun processNewMessages() {
+        if (cursor.isWaiting) return
         if (!canReadSms()) {
             logsService.insert(
                 LogEntry.Priority.WARN,
@@ -134,12 +147,13 @@ class SmsContentObserver : KoinComponent {
             Telephony.Sms.ADDRESS,
             Telephony.Sms.DATE_SENT,
             Telephony.Sms.BODY,
+            Telephony.Sms.DATE,
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
             projection += Telephony.Sms.SUBSCRIPTION_ID
         }
 
-        val cursor = try {
+        val rows = try {
             context.contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 projection.toTypedArray(),
@@ -157,37 +171,48 @@ class SmsContentObserver : KoinComponent {
             return
         } ?: return
 
-        cursor.use { c ->
+        rows.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
                 val address = c.getString(1) ?: ""
-                val date = Date(c.getLong(2))
+                val date = Date(messageTime(sentAt = c.getLong(2), receivedAt = c.getLong(4)))
                 val body = c.getString(3) ?: ""
-                val subId = if (projection.size > 4) {
-                    c.getInt(4).takeIf { it >= 0 }
+                val subId = if (projection.size > 5) {
+                    c.getInt(5).takeIf { it >= 0 }
                 } else {
                     null
                 }
 
                 try {
-                    runBlocking {
-                        receiverSvc.process(
-                            context,
-                            InboxMessage.Text(body, address, date, subId),
-                            MessageChannel.SmsProvider,
-                        )
-                    }
+                    runBlocking { handle(InboxMessage.Text(body, address, date, subId)) }
+                    cursor.done(id)
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
                 } catch (e: Exception) {
+                    val retryIn = cursor.failed(id)
                     logsService.insert(
                         LogEntry.Priority.ERROR,
                         MODULE_NAME,
                         "Failed processing inbox SMS (id=$id)",
-                        mapOf("smsId" to id, "error" to (e.message ?: e.toString())),
+                        mapOf(
+                            "smsId" to id,
+                            "error" to (e.message ?: e.toString()),
+                            "retryInMs" to retryIn,
+                        ),
                     )
+                    if (retryIn != null) {
+                        handler?.postDelayed(::processNewMessages, retryIn)
+                        return
+                    }
                 }
-                storage.smsLastProcessedID = id
             }
         }
+    }
+
+    private suspend fun handle(message: InboxMessage) {
+        process?.invoke(message)
+            ?: receiverSvc.process(context, message, MessageChannel.SmsProvider)
     }
 
     private fun canReadSms(): Boolean = ContextCompat.checkSelfPermission(
@@ -197,5 +222,12 @@ class SmsContentObserver : KoinComponent {
 
     companion object {
         private const val TAG = "SmsContentObserver"
+
+        /**
+         * Some carriers send no timestamp. Without a fallback, two equal texts from one sender
+         * would both be from 1970 and count as the same message.
+         */
+        internal fun messageTime(sentAt: Long, receivedAt: Long): Long =
+            if (sentAt > 0) sentAt else receivedAt
     }
 }

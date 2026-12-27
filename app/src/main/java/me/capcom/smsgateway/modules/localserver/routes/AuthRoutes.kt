@@ -14,6 +14,7 @@ import me.capcom.smsgateway.data.entities.TokenUse
 import me.capcom.smsgateway.modules.localserver.auth.AuthScopes
 import me.capcom.smsgateway.modules.localserver.auth.JwtService
 import me.capcom.smsgateway.modules.localserver.auth.RefreshTokenException
+import me.capcom.smsgateway.modules.localserver.auth.requireCanGrant
 import me.capcom.smsgateway.modules.localserver.auth.requireScope
 import me.capcom.smsgateway.modules.localserver.domain.TokenRequest
 import me.capcom.smsgateway.modules.localserver.domain.TokenResponse
@@ -36,6 +37,7 @@ class AuthRoutes(
         post {
             if (!requireScope(AuthScopes.TokensManage)) return@post
             val request = call.receive<TokenRequest>()
+            if (!requireCanGrant(request.scopes)) return@post
             val tokens = jwtService.generateTokenPair(request.scopes, request.ttl)
             call.respond(
                 HttpStatusCode.Created,

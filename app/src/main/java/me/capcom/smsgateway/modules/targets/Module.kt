@@ -20,7 +20,7 @@ val targetsModule = module {
     single { ConversationReplyRegistry() }
     single {
         val messages = get<MessagesService>()
-        DirectReplyService(get()) { phone, text ->
+        DirectReplyService(get(), get()) { phone, text ->
             messages.enqueueMessage(
                 SendRequest(
                     EntitySource.Local,

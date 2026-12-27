@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import me.capcom.smsgateway.modules.webhooks.WebhookPayloadStorage
 import me.capcom.smsgateway.modules.webhooks.delivery.DeliveryResult
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookDestination
+import kotlin.random.Random
 
 /**
  * Repository for webhook queue operations.
@@ -16,6 +17,8 @@ import me.capcom.smsgateway.modules.webhooks.delivery.WebhookDestination
 class WebhookQueueRepository(
     private val dao: WebhookQueueDao,
     private val payloadStorage: WebhookPayloadStorage,
+    /** Added to a delay, so that phones that failed together don't all come back together. */
+    private val jitter: (Long) -> Long = { Random.nextLong(it / JITTER_DIVISOR + 1) },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -113,11 +116,10 @@ class WebhookQueueRepository(
      */
     suspend fun getNextAttemptTime(): Long? = dao.getNextAttemptTime()
 
-    /**
-     * Get the next pending webhook events for processing.
-     */
-    suspend fun getPendingWebhooks(limit: Int = 10): List<WebhookQueueEntity> =
-        dao.getPendingWebhooks(currentTime = clock(), limit = limit)
+    suspend fun getDueDestinations(): List<String> = dao.getDueDestinations(clock())
+
+    suspend fun getNextDue(destination: String): WebhookQueueEntity? =
+        dao.getNextDue(destination, clock())
 
     /**
      * Claim a webhook. False means that it is no longer waiting to be sent.
@@ -147,19 +149,37 @@ class WebhookQueueRepository(
             return null
         }
 
-        val delay = maxOf(
-            backoffDelayMs(webhook.retryCount + 1),
-            (result.retryAfterMs ?: 0).coerceAtMost(MAX_BACKOFF_MS)
-        )
-        val nextAttempt = now + delay
+        val nextAttempt = now + delayMs(webhook.retryCount + 1, result.retryAfterMs)
         dao.markAsFailed(
             webhookId, nextAttempt, result.error, result.httpCode, result.latencyMs, now
         )
         return nextAttempt
     }
 
-    suspend fun postpone(ids: List<String>, nextAttempt: Long) {
-        if (ids.isNotEmpty()) dao.postpone(ids, nextAttempt)
+    /**
+     * Leaves a destination alone after [failures] failed deliveries in a row.
+     *
+     * @return until when
+     */
+    suspend fun pause(destination: String, failures: Int, retryAfterMs: Long?): Long {
+        val until = clock() + delayMs(failures, retryAfterMs)
+        dao.postpone(destination, until)
+        return until
+    }
+
+    /** @return false when that time is over */
+    suspend fun keepPaused(destination: String, until: Long): Boolean {
+        if (until <= clock()) return false
+        dao.postpone(destination, until)
+        return true
+    }
+
+    private fun delayMs(attempt: Int, retryAfterMs: Long?): Long {
+        val delay = maxOf(
+            backoffDelayMs(attempt),
+            (retryAfterMs ?: 0).coerceAtMost(MAX_BACKOFF_MS)
+        )
+        return delay + jitter(delay)
     }
 
     suspend fun requeue(id: String): Boolean = dao.requeue(id, clock()) > 0
@@ -183,6 +203,7 @@ class WebhookQueueRepository(
     companion object {
         private const val BASE_BACKOFF_MS = 5_000L
         private const val MAX_BACKOFF_MS = 6 * 60 * 60 * 1000L
+        private const val JITTER_DIVISOR = 5
 
         /** 5 s, 10 s, 20 s, ... up to 6 h. */
         fun backoffDelayMs(attempt: Int): Long =

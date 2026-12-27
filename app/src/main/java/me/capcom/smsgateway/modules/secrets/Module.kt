@@ -9,7 +9,7 @@ val secretsModule = module {
         SecretStore(
             get<Context>().getSharedPreferences(SecretStore.PREFERENCES_FILE, Context.MODE_PRIVATE),
             get(),
-            get(),
+            inject(),
         )
     }
 }

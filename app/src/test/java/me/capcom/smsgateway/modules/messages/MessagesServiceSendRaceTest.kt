@@ -114,7 +114,7 @@ internal class MessagesServiceSendRaceTest {
      * the instance is allocated without it and the fields the send loop reads
      * are injected - same Unsafe pattern as MessagesServiceTest.
      */
-    private fun serviceWith(dao: SendRaceDao, logDao: FakeLogDao): MessagesService {
+    private fun serviceWith(dao: FakeMessagesDao, logDao: FakeLogDao): MessagesService {
         val unsafeClass = Class.forName("sun.misc.Unsafe")
         val unsafe = unsafeClass
             .getDeclaredField("theUnsafe")
@@ -205,6 +205,27 @@ internal class MessagesServiceSendRaceTest {
             "worker B must log the skip",
             logDao.entries.any { it.message == "Skipping message msg-1 in state Failed" },
         )
+    }
+
+    @Test
+    fun messageAddedAfterTheLastLookAtTheQueueIsStillSent() = runBlocking {
+        val dao = object : FakeMessagesDao() {
+            var looks = 0
+
+            override fun getPendingLifo(now: Date): MessageWithRecipients? = messages.values
+                .firstOrNull { it.state == ProcessingState.Pending }
+                ?.let { get(it.id) }
+
+            override fun nextScheduledTime(): Long? {
+                // The queue was empty a moment ago. KEEP would drop a worker for this message.
+                if (looks++ == 0) seed(id = "late", simNumber = 1)
+                return 0L.takeIf { messages.values.any { it.state == ProcessingState.Pending } }
+            }
+        }
+
+        withTimeout(10_000) { serviceWith(dao, FakeLogDao()).sendPendingMessages() }
+
+        assertEquals("one send attempt", ProcessingState.Failed, dao.storedState("late"))
     }
 
     @Test

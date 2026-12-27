@@ -11,7 +11,6 @@ import me.capcom.smsgateway.data.entities.MessagesTotals
 import me.capcom.smsgateway.data.entities.RecipientState
 import me.capcom.smsgateway.domain.EntitySource
 import me.capcom.smsgateway.domain.ProcessingState
-import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
 import me.capcom.smsgateway.modules.messages.data.MessageSort
 import me.capcom.smsgateway.modules.messages.providers.SendMessageProviderFactory
 import me.capcom.smsgateway.modules.messages.providers.fakeContext
@@ -162,7 +161,6 @@ class MessagesServiceTest {
             machine = machine,
             logsService = fakeLogsService(),
             sendProviderFactory = SendMessageProviderFactory(emptyList()),
-            echoGuard = OutboundEchoGuard(),
         )
     }
 

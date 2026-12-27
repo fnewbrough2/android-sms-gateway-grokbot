@@ -25,7 +25,7 @@ class ListBotsTest(unittest.TestCase):
         self.assertEqual(packaged.read_bytes(), SCHEMA.read_bytes())
 
     def test_valid_fixture_returns_names_prefixes_and_the_default_flag(self):
-        result = list_bots(str(FIXTURE), env={})
+        result = list_bots(env={"SMS_GATEWAY_GBCONFIG_PATH": str(FIXTURE)})
         self.assertTrue(result["ok"])
         self.assertEqual(
             result["bots"],
@@ -58,7 +58,7 @@ class ListBotsTest(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             path = write_config(directory, config)
-            result = list_bots_tool(str(path), env={})
+            result = list_bots_tool(env={"SMS_GATEWAY_GBCONFIG_PATH": str(path)})
         dumped = json.dumps(result)
         self.assertTrue(result["ok"])
         self.assertEqual(set(result["bots"][0]), {"id", "name", "prefix", "is_default", "enabled"})
@@ -81,7 +81,7 @@ class ListBotsTest(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             path = write_config(directory, config)
-            result = list_bots_tool(str(path), env={})
+            result = list_bots_tool(env={"SMS_GATEWAY_GBCONFIG_PATH": str(path)})
         self.assertFalse(result["ok"])
         self.assertIn("gbconfig v1", result["error"])
         self.assertNotIn(SECRET, result["error"])
@@ -92,7 +92,7 @@ class ListBotsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bots.gbconfig.json"
             path.write_text('{"secret": "' + SECRET, encoding="utf-8")
-            result = list_bots_tool(str(path), env={})
+            result = list_bots_tool(env={"SMS_GATEWAY_GBCONFIG_PATH": str(path)})
         self.assertEqual(result["error"], "The config file is not valid JSON.")
         self.assertNotIn(SECRET, result["error"])
 
@@ -100,22 +100,22 @@ class ListBotsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bots.gbconfig.enc"
             path.write_text(json.dumps({"format": "gbconfig-enc", "ciphertext": SECRET}), encoding="utf-8")
-            result = list_bots_tool(str(path), env={})
+            result = list_bots_tool(env={"SMS_GATEWAY_GBCONFIG_PATH": str(path)})
         self.assertIn("encrypted", result["error"])
         self.assertNotIn(SECRET, result["error"])
 
-    def test_env_path_is_used_when_the_argument_is_omitted(self):
+    def test_a_bot_without_a_prefix_is_listed(self):
         with tempfile.TemporaryDirectory() as directory:
             path = write_config(
                 directory,
                 {"version": 1, "bots": [{"id": "atlas", "name": "Atlas", "webhookUrl": WEBHOOK}]},
             )
-            result = list_bots(None, env={"SMS_GATEWAY_GBCONFIG_PATH": str(path)})
+            result = list_bots(env={"SMS_GATEWAY_GBCONFIG_PATH": str(path)})
         self.assertEqual(result["bots"][0]["name"], "Atlas")
         self.assertNotIn("example.com", json.dumps(result))
 
     def test_missing_path(self):
-        result = list_bots_tool(None, env={})
+        result = list_bots_tool(env={})
         self.assertIn("SMS_GATEWAY_GBCONFIG_PATH", result["error"])
 
 

@@ -83,7 +83,8 @@ open class App : Application() {
         }
 
         // First, because other modules write their own settings as soon as they are created.
-        get<GatewaySettings>().settleDefault(isNewInstall = get<SharedPreferences>().all.isEmpty())
+        val isNewInstall = get<SharedPreferences>().all.isEmpty()
+        get<GatewaySettings>().settleDefault(isNewInstall)
 
         Thread.setDefaultUncaughtExceptionHandler(
             GlobalExceptionHandler(

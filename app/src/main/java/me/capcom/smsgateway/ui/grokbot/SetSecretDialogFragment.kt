@@ -10,6 +10,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.databinding.DialogSetSecretBinding
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
+import me.capcom.smsgateway.ui.hideFromCapture
 import org.koin.android.ext.android.inject
 
 /** Asks for the one thing that a config file without secrets leaves open. */
@@ -28,6 +29,7 @@ class SetSecretDialogFragment : DialogFragment() {
             .setNegativeButton(R.string.cancel, null)
             .create()
 
+        dialog.window?.hideFromCapture()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         dialog.setOnShowListener {
             binding.editSecret.requestFocus()

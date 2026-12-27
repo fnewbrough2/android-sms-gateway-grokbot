@@ -2,11 +2,16 @@
 
 The cloud base URL already contains /3rdparty/v1. The local server uses the
 same paths at the origin, for example http://127.0.0.1:8080.
+
+Every send carries an id chosen here. The gateway refuses a second message with the
+same id, so a request whose answer was lost can be repeated without a second SMS.
 """
 
 import logging
 import re
+import threading
 import time
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -24,8 +29,20 @@ logger = logging.getLogger("sms_gateway_mcp.gateway")
 TERMINAL_STATES = frozenset({"Sent", "Delivered", "Failed", "Cancelled"})
 _MAX_TEXT = 65535
 _POLL_SECONDS = 0.5
+_POLL_REQUEST_SECONDS = 10.0
+_SEND_ATTEMPTS = 3
+_SEND_RETRY_SECONDS = 0.5
+_TRANSIENT_CODES = frozenset({408, 425, 429, 500, 502, 503, 504})
 _MESSAGE_ID = re.compile(r"^[A-Za-z0-9_-]{1,36}$")
 _KNOWN_STATES = TERMINAL_STATES | {"Pending", "Processed", "Cancelling"}
+
+
+class TransientGatewayError(GatewayError):
+    """The same request can work a moment later."""
+
+
+class DuplicateMessageError(GatewayError):
+    """The gateway already has a message with this id."""
 
 
 def build_sms_payload(phone_numbers: list[str], text: str) -> dict[str, Any]:
@@ -57,7 +74,7 @@ def build_mms_payload(
 
 
 class GatewayClient:
-    """One login and one base URL. Each call opens a short-lived HTTP client."""
+    """One login and one base URL, with one HTTP client whose connections are reused."""
 
     def __init__(
         self,
@@ -72,10 +89,24 @@ class GatewayClient:
         self._clock = clock or time.monotonic
         self._sleeper = sleeper or time.sleep
         self._poll_interval = poll_interval
+        self._http: httpx.Client | None = None
+        self._http_lock = threading.Lock()
 
     @classmethod
     def from_env(cls) -> "GatewayClient":
-        return cls(load_settings())
+        """Return the shared client. Tools run on worker threads, and httpx.Client is thread-safe."""
+        global _shared
+        settings = load_settings()
+        with _shared_lock:
+            if _shared is None or _shared._settings != settings:
+                _shared = cls(settings)
+            return _shared
+
+    def close(self) -> None:
+        with self._http_lock:
+            if self._http is not None:
+                self._http.close()
+                self._http = None
 
     def send_sms(
         self,
@@ -83,9 +114,10 @@ class GatewayClient:
         text: str,
         wait_for_sent: bool = True,
         timeout_seconds: int = 30,
+        message_id: str | None = None,
     ) -> dict[str, Any]:
         self._check_wait(wait_for_sent, timeout_seconds)
-        payload = build_sms_payload(phone_numbers, text)
+        payload = {"id": _send_id(message_id), **build_sms_payload(phone_numbers, text)}
         return self._send(payload, wait_for_sent, timeout_seconds, attachments=None)
 
     def send_mms(
@@ -96,9 +128,13 @@ class GatewayClient:
         subject: str | None,
         wait_for_sent: bool = True,
         timeout_seconds: int = 45,
+        message_id: str | None = None,
     ) -> dict[str, Any]:
         self._check_wait(wait_for_sent, timeout_seconds)
-        payload = build_mms_payload(phone_numbers, text, attachments, subject)
+        payload = {
+            "id": _send_id(message_id),
+            **build_mms_payload(phone_numbers, text, attachments, subject),
+        }
         return self._send(payload, wait_for_sent, timeout_seconds, attachments=attachments)
 
     def get_message(self, message_id: str) -> dict[str, Any]:
@@ -114,8 +150,11 @@ class GatewayClient:
         attachments: list[PreparedAttachment] | None,
     ) -> dict[str, Any]:
         started = self._clock()
-        accepted = self._request("POST", "messages", payload)
-        message_id = _require_message_id(accepted)
+        try:
+            accepted = self._post(payload)
+            message_id = _require_message_id(accepted)
+        except GatewayError as exc:
+            return {"ok": False, "error": str(exc), "message_id": payload["id"]}
         if not wait_for_sent or _is_terminal(accepted.get("state")):
             return _status(
                 accepted,
@@ -131,6 +170,20 @@ class GatewayClient:
         except GatewayError as exc:
             return {"ok": False, "error": str(exc), "message_id": message_id}
 
+    def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
+        attempt = 1
+        while True:
+            try:
+                return self._request("POST", "messages", payload)
+            except DuplicateMessageError:
+                # An earlier attempt got through and only its answer was lost.
+                return self._request("GET", f"messages/{payload['id']}")
+            except TransientGatewayError:
+                if attempt >= _SEND_ATTEMPTS:
+                    raise
+            self._sleeper(_SEND_RETRY_SECONDS * attempt)
+            attempt += 1
+
     def _poll(
         self,
         message_id: str,
@@ -141,6 +194,7 @@ class GatewayClient:
     ) -> dict[str, Any]:
         current = accepted
         polls = 0
+        poll_error: str | None = None
         while True:
             if _is_terminal(current.get("state")):
                 return _status(
@@ -154,7 +208,7 @@ class GatewayClient:
                 )
             remaining = timeout_seconds - (self._clock() - started)
             if remaining <= 0:
-                return _status(
+                result = _status(
                     current,
                     secrets=self._settings.secret_values(),
                     started=started,
@@ -163,24 +217,45 @@ class GatewayClient:
                     timed_out=True,
                     attachments=attachments,
                 )
+                if poll_error is not None:
+                    result["poll_error"] = poll_error
+                return result
             mark = self._clock()
             self._sleeper(min(self._poll_interval, remaining))
             if self._clock() <= mark:
                 raise GatewayError("The status check could not wait for the gateway.")
-            current = self._request("GET", f"messages/{message_id}")
             polls += 1
+            budget = timeout_seconds - (self._clock() - started)
+            try:
+                current = self._request(
+                    "GET", f"messages/{message_id}", timeout=min(_POLL_REQUEST_SECONDS, max(1.0, budget))
+                )
+                poll_error = None
+            except TransientGatewayError as exc:
+                poll_error = str(exc)
 
-    def _request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    def _request(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        options: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
         try:
-            with self._open() as http:
-                response = http.request(method, path, json=payload, headers=headers)
+            response = self._client().request(method, path, json=payload, **options)
         except httpx.TimeoutException:
-            raise GatewayError("The gateway did not respond in time.") from None
+            raise TransientGatewayError("The gateway did not respond in time.") from None
         except httpx.HTTPError:
-            raise GatewayError("The gateway could not be reached.") from None
+            raise TransientGatewayError("The gateway could not be reached.") from None
         logger.info("%s %s -> HTTP %s", method, path, response.status_code)
         return self._read(response)
+
+    def _client(self) -> httpx.Client:
+        with self._http_lock:
+            if self._http is None:
+                self._http = self._open()
+            return self._http
 
     def _open(self) -> httpx.Client:
         base = self._settings.base_url.rstrip("/") + "/"
@@ -201,14 +276,15 @@ class GatewayClient:
         if response.status_code == 404:
             raise GatewayError("The gateway has no message with that id.")
         if response.status_code == 409:
-            raise GatewayError("A message with this id already exists.")
+            raise DuplicateMessageError("A message with this id already exists.")
         if response.status_code == 503:
-            raise GatewayError("The gateway queue is full or the phone is offline.")
+            raise TransientGatewayError("The gateway queue is full or the phone is offline.")
         if response.status_code >= 400:
+            kind = TransientGatewayError if response.status_code in _TRANSIENT_CODES else GatewayError
             detail = _error_detail(response, self._settings.secret_values())
             if detail:
-                raise GatewayError(f"The gateway rejected the message: {detail}")
-            raise GatewayError(f"The gateway returned HTTP {response.status_code}.")
+                raise kind(f"The gateway rejected the message: {detail}")
+            raise kind(f"The gateway returned HTTP {response.status_code}.")
         body = _json_object(response)
         return body
 
@@ -220,6 +296,14 @@ class GatewayClient:
             raise GatewayError("timeout_seconds must be a whole number.")
         if not 0 <= timeout_seconds <= 300:
             raise GatewayError("timeout_seconds must be from 0 to 300.")
+
+
+_shared: GatewayClient | None = None
+_shared_lock = threading.Lock()
+
+
+def _send_id(message_id: str | None) -> str:
+    return uuid.uuid4().hex if message_id is None else _check_message_id(message_id)
 
 
 def _check_text(text: str, *, allow_blank: bool) -> None:

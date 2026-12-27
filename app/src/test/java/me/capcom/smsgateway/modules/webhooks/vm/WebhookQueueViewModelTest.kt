@@ -56,10 +56,8 @@ class WebhookQueueViewModelTest {
         override suspend fun getById(id: String): WebhookQueueEntity = TODO()
         override suspend fun findById(id: String): WebhookQueueEntity? = TODO()
         override suspend fun getNextAttemptTime(): Long? = TODO()
-        override suspend fun getPendingWebhooks(
-            currentTime: Long,
-            limit: Int
-        ): List<WebhookQueueEntity> = TODO()
+        override suspend fun getDueDestinations(now: Long): List<String> = TODO()
+        override suspend fun getNextDue(destination: String, now: Long): WebhookQueueEntity? = TODO()
 
         override suspend fun markAsProcessing(id: String): Int = TODO()
         override suspend fun markAsFailed(
@@ -86,7 +84,7 @@ class WebhookQueueViewModelTest {
             attemptedAt: Long
         ) = TODO()
 
-        override suspend fun postpone(ids: List<String>, nextAttempt: Long) = TODO()
+        override suspend fun postpone(destination: String, until: Long) = TODO()
         override suspend fun requeue(id: String, now: Long): Int = TODO()
         override suspend fun requeueAllFailed(now: Long): Int = TODO()
         override suspend fun getOldEntryIds(cutoffTime: Long): List<String> = TODO()

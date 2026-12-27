@@ -2,6 +2,34 @@
 
 The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) at commit `7c56ca2` (after v1.80.3). Upstream's own history is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
 
+## 1.2.1
+
+### Security
+
+- MCP server: attachments are read only from `SMS_GATEWAY_ATTACHMENT_DIR`, and only images, audio, video and PDF. Photos are turned upright and lose their EXIF and GPS data. HTTP on an address other than this machine needs `SMS_GATEWAY_MCP_TOKEN`. `list_bots` no longer takes a path.
+- The encryption passphrase, the Local Server password and token key, the cloud login and the private token are now encrypted with a key in the Android Keystore. An update moves them. If the Keystore of a phone doesn't work, they stay where they were and the log says so.
+- Settings from the cloud can't change the passphrase, the server address, the private token, the webhook signing key or the webhook auth mode. Webhooks from the cloud need a valid HTTPS address.
+- A webhook that gets a new address, or switches to a Bearer token, without a new secret loses its old one.
+- A Local Server token can only create tokens with scopes it has itself. A token the app doesn't know counts as revoked.
+- Screens with passwords and keys can't be captured in screenshots or recordings.
+
+### Fixed
+
+- SMS, MMS and RCS messages are no longer lost when processing fails or the app is killed halfway. A failed SMS or MMS is tried up to 5 times, then skipped so that later ones get through.
+- Inbox messages stay queued for the cloud after a timeout, a server error, 401 or 429.
+- Outgoing messages queued just as the sender finishes are sent, and `scheduleAt` keeps its milliseconds.
+- Messages that arrive while the gateway is stopped are not forwarded after the next start.
+- A reply with an unknown `conversationKey` is no longer typed into another conversation with the same title. A title that fits several conversations returns HTTP 409.
+- The guard against echoes also knows replies typed into a notification, and counts from the moment a message is sent.
+- One failing webhook no longer stops later receipts and pings.
+- RCS comes back by itself after Android disconnects the notification listener. The app asks for it at every start and every 30 minutes.
+
+### Changed
+
+- When a bot answers 429 or 5xx, or not at all, its other events wait too, as long as `Retry-After` says. Other bots are not held up.
+- The app no longer keeps the phone awake all the time. Alarms take care of pings and of the connection to the cloud. Without the "unrestricted" battery setting, Android may delay pings while the phone sleeps.
+- When the cloud server refuses the login, the app tries again after 5 minutes, then less and less often, up to 6 hours apart. A new login is used at once.
+
 ## 1.2.0
 
 ### Added

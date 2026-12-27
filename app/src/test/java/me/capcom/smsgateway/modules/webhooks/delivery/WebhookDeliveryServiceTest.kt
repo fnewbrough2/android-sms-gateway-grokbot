@@ -1,10 +1,12 @@
 package me.capcom.smsgateway.modules.webhooks.delivery
 
+import androidx.work.WorkManager
 import kotlinx.coroutines.runBlocking
 import me.capcom.smsgateway.data.AppDatabase
 import me.capcom.smsgateway.domain.EntitySource
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
+import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.WebHooksService
 import me.capcom.smsgateway.modules.webhooks.WebhooksSettings
 import me.capcom.smsgateway.modules.webhooks.db.WebhookQueueDao
@@ -13,10 +15,14 @@ import me.capcom.smsgateway.modules.webhooks.db.WebhookQueueRepository
 import me.capcom.smsgateway.modules.webhooks.db.WebhookStatus
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookDTO
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
+import me.capcom.smsgateway.modules.webhooks.workers.WebhookQueueProcessorWorker
 import me.capcom.smsgateway.testing.GatewayRule
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
+import mockwebserver3.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -24,6 +30,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -37,7 +45,7 @@ class WebhookDeliveryServiceTest {
     private val json = """{"message":"café 👋 it's"}"""
 
     private suspend fun enqueue(destination: WebhookDestination, body: String = json) {
-        deliveries.enqueue(gateway.context, destination, "sms:received", body)
+        deliveries.queue(gateway.context, destination, "sms:received", body)
     }
 
     private suspend fun log(): List<WebhookQueueEntity> =
@@ -183,6 +191,134 @@ class WebhookDeliveryServiceTest {
         val attempted = log().filter { it.targetId == dead.id && it.lastAttemptAt != null }
         assertEquals("the rest waits after the first failure", 1, attempted.size)
         assertEquals("connection errors have no status", null, attempted.single().httpCode)
+    }
+
+    private suspend fun attemptsAt(target: WebhookTarget) =
+        log().count { it.targetId == target.id && it.lastAttemptAt != null }
+
+    @Test
+    fun `a bot that fails or asks to wait gets one request, not its whole backlog`() = runBlocking {
+        listOf(429, 500, 503).forEach { code ->
+            val target = gateway.addTarget("/$code")
+            repeat(30) { enqueue(target.destination) }
+            gateway.server.enqueue(
+                MockResponse.Builder().code(code).addHeader("Retry-After", "600").build()
+            )
+
+            assertEquals(gateway.now + 600_000, deliveries.processDue())
+            assertEquals(1, attemptsAt(target))
+
+            enqueue(target.destination)
+            deliveries.processDue()
+            assertEquals("a new event waits as well", 1, attemptsAt(target))
+        }
+        assertEquals(3, gateway.server.requestCount)
+    }
+
+    @Test
+    fun `sending again by hand doesn't wait for the pause`() = runBlocking {
+        val target = gateway.addTarget()
+        enqueue(target.destination)
+        gateway.server.enqueue(MockResponse.Builder().code(429).addHeader("Retry-After", "600").build())
+        deliveries.processDue()
+        respond(200)
+
+        assertTrue(deliveries.retry(gateway.context, log().single().id))
+        deliveries.processDue()
+
+        assertEquals(WebhookStatus.COMPLETED, log().single().status)
+    }
+
+    @Test
+    fun `a bot that stays down is asked less and less`() = runBlocking {
+        val target = gateway.addTarget()
+        repeat(3) { enqueue(target.destination) }
+        respond(500, 500, 500)
+
+        val delays = List(3) {
+            val next = deliveries.processDue()!!
+            (next - gateway.now).also { gateway.now = next }
+        }
+
+        assertEquals(listOf(5_000L, 10_000L, 20_000L), delays)
+        assertEquals("a different event each time", 3, attemptsAt(target))
+    }
+
+    @Test
+    fun `an event the bot can't handle doesn't block the others`() = runBlocking {
+        val target = gateway.addTarget()
+        gateway.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                MockResponse(code = if (request.body!!.utf8().contains("poison")) 500 else 200)
+        }
+        enqueue(target.destination, """{"message":"poison"}""")
+        repeat(3) { enqueue(target.destination) }
+
+        deliveries.processDue()
+        gateway.now += 5_000
+        deliveries.processDue()
+
+        assertEquals(3, log().count { it.status == WebhookStatus.COMPLETED })
+    }
+
+    @Test
+    fun `a slow bot doesn't hold up an event that arrives in the meantime`() = runBlocking {
+        val slow = gateway.addTarget("/slow")
+        val fast = gateway.addTarget("/fast")
+        val fastArrived = CountDownLatch(1)
+        gateway.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.url.encodedPath == "/fast") {
+                    fastArrived.countDown()
+                } else {
+                    runBlocking { enqueue(fast.destination) }
+                    if (!fastArrived.await(10, TimeUnit.SECONDS)) return MockResponse(code = 400)
+                }
+                return MockResponse(code = 200)
+            }
+        }
+        enqueue(slow.destination)
+
+        deliveries.processDue()
+
+        assertTrue(log().all { it.status == WebhookStatus.COMPLETED })
+    }
+
+    private fun currentWork() = WorkManager.getInstance(gateway.context)
+        .getWorkInfosForUniqueWork(WebhookQueueProcessorWorker.WORK_NAME).get().single()
+
+    @Test
+    fun `a burst doesn't cancel the work that is sending it`() = runBlocking {
+        val target = gateway.addTarget()
+        deliveries.start(gateway.context)
+        val work = currentWork().id
+        gateway.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.exchangeIndex < 3) runBlocking {
+                    enqueue(target.destination)
+                    deliveries.start(gateway.context)
+                }
+                return MockResponse(code = 200)
+            }
+        }
+        enqueue(target.destination)
+
+        deliveries.processDue()
+
+        assertEquals(work, currentWork().id)
+        assertEquals(4, log().count { it.status == WebhookStatus.COMPLETED })
+
+        deliveries.start(gateway.context)
+        assertNotEquals("work that may be ending isn't relied on", work, currentWork().id)
+    }
+
+    @Test
+    fun `jitter only makes a delay longer`() = runBlocking {
+        gateway.jitter = { it / 10 }
+        enqueue(gateway.addTarget().destination)
+        gateway.server.enqueue(MockResponse.Builder().code(503).addHeader("Retry-After", "60").build())
+
+        assertEquals(gateway.now + 66_000, deliveries.processDue())
     }
 
     @Test

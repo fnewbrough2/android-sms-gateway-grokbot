@@ -6,6 +6,7 @@ import me.capcom.smsgateway.domain.MessageContent
 import me.capcom.smsgateway.domain.ProcessingState
 import me.capcom.smsgateway.helpers.SubscriptionsHelper
 import me.capcom.smsgateway.modules.encryption.EncryptionService
+import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
 import me.capcom.smsgateway.modules.mms.MmsSender
 import me.capcom.smsgateway.modules.messages.MessageStateService
 import me.capcom.smsgateway.modules.messages.data.StoredSendRequest
@@ -18,6 +19,7 @@ open class MmsSendProvider(
     private val phoneNormalizer: PhoneNormalizer,
     private val mmsSender: MmsSender,
     private val encryptionService: EncryptionService,
+    private val echoGuard: OutboundEchoGuard,
 ) : SendMessageProvider {
 
     override fun supports(content: MessageContent): Boolean = content is MessageContent.Mms
@@ -64,6 +66,10 @@ open class MmsSendProvider(
         dao.updatePartsCount(id, 1 + decryptedContent.attachments.size)
 
         sendViaMmsSender(id, recipients, decryptedContent, subscriptionId, fromMsisdn)
+        echoGuard.record(
+            recipients,
+            listOfNotNull(decryptedContent.subject, decryptedContent.text).joinToString("\n"),
+        )
 
         // Move all recipients out of Pending immediately so the worker loop
         // does not re-pull this message while we wait for ACTION_MMS_SENT.

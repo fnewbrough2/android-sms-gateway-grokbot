@@ -13,6 +13,7 @@ import me.capcom.smsgateway.data.dao.MessagesDao
 import me.capcom.smsgateway.domain.ProcessingState
 import me.capcom.smsgateway.helpers.SmsManagerHelper
 import me.capcom.smsgateway.helpers.SubscriptionsHelper
+import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
 import me.capcom.smsgateway.modules.messages.MODULE_NAME
@@ -27,6 +28,7 @@ abstract class BaseSmsSendProvider(
     protected val logsService: LogsService,
     private val simSelector: SimSelector,
     protected val phoneNormalizer: PhoneNormalizer,
+    private val echoGuard: OutboundEchoGuard,
 ) : SendMessageProvider {
 
     override suspend fun send(request: StoredSendRequest) {
@@ -82,6 +84,7 @@ abstract class BaseSmsSendProvider(
                 )
 
                 payload.sendFn(normalizedPhoneNumber, sentIntent, deliveredIntent)
+                echoGuard.record(listOf(normalizedPhoneNumber), payload.text)
 
                 machine.transitionRecipient(id, sourcePhoneNumber, ProcessingState.Processed)
             } catch (th: Throwable) {
@@ -149,6 +152,8 @@ abstract class BaseSmsSendProvider(
 
     protected data class SmsPayload(
         val partsCount: Int,
+        /** Decrypted. Null when the message has no text. */
+        val text: String?,
         val sendFn: (String, PendingIntent, PendingIntent?) -> Unit,
     )
 }

@@ -10,10 +10,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
+import me.capcom.smsgateway.modules.filter.FilterRules
+import me.capcom.smsgateway.modules.filter.FilterSettings
 import me.capcom.smsgateway.modules.orchestrator.OrchestratorService
 import me.capcom.smsgateway.modules.receiver.ReceiverService
 import me.capcom.smsgateway.modules.receiver.data.InboxMessage
 import me.capcom.smsgateway.modules.receiver.dedup.MessageChannel
+import me.capcom.smsgateway.modules.routing.ConversationReplyRegistry
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookDeliveryService
 import me.capcom.smsgateway.testing.GatewayRule
 import mockwebserver3.MockResponse
@@ -48,11 +51,47 @@ class RcsMessagesServiceTest {
         startedAt = Date(settings.ignoreBefore)
     }
 
+    private val replies = ConversationReplyRegistry()
+
     private fun service() = RcsMessagesService(
         gateway.context, settings, gateway.get(), gateway.get(), gateway.get(), gateway.get(),
         gateway.get(),
-        gateway.get(), CoroutineScope(StandardTestDispatcher(scheduler) + work)
+        gateway.get(), CoroutineScope(StandardTestDispatcher(scheduler) + work),
+        replies = replies,
     )
+
+    private fun RcsMessagesService.post(vararg messages: Pair<String, Long>) =
+        onNotification(notification(*messages), 0, "conv-atlas", "n-1") { true }
+
+    @Test
+    fun `a conversation that is let through can be answered`() {
+        service().post("one" to 10)
+        assertEquals(1, replies.size())
+    }
+
+    @Test
+    fun `a blocked conversation can't be answered`() {
+        val service = service()
+        service.post("one" to 10)
+
+        gateway.get<FilterSettings>().rules = FilterRules(blockedSenders = listOf("+15551234567"))
+        service.post("one" to 10, "two" to 20)
+
+        assertEquals("the older handle is gone as well", 0, replies.size())
+    }
+
+    @Test
+    fun `a hidden one-time code can't be answered`() {
+        service().post("Sensitive notification content hidden" to 10)
+        assertEquals(0, replies.size())
+    }
+
+    @Test
+    fun `nothing can be answered while the feature is off`() {
+        settings.enabled = false
+        service().post("one" to 10)
+        assertEquals(0, replies.size())
+    }
 
     private fun notification(vararg messages: Pair<String, Long>): Notification =
         NotificationCompat.Builder(gateway.context, "messages")
@@ -117,6 +156,33 @@ class RcsMessagesServiceTest {
         }
 
         assertEquals(listOf("hi"), sent())
+    }
+
+    @Test
+    fun `a message that failed counts again when its notification comes back`() {
+        val service = service()
+        gateway.breakRouting(true)
+        service.onNotification(notification("one" to 10), 0)
+        awaitWork()
+        assertEquals(emptyList<String>(), settings.processed)
+
+        gateway.breakRouting(false)
+        service.onNotification(notification("one" to 10), 0)
+
+        assertEquals(listOf("one"), sent())
+        assertEquals(1, settings.processed.size)
+    }
+
+    @Test
+    fun `a cancelled message stays unknown`() {
+        val service = service()
+        service.onNotification(notification("one" to 10), 0)
+        scheduler.runCurrent()
+
+        work.children.forEach { it.cancel() }
+        awaitWork()
+
+        assertEquals(emptyList<String>(), settings.processed)
     }
 
     @Test

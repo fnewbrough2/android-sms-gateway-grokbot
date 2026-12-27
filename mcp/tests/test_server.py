@@ -4,8 +4,9 @@ import unittest
 from contextlib import redirect_stderr
 from unittest import mock
 
+import httpx
 from sms_gateway_mcp.errors import GatewayError
-from sms_gateway_mcp.server import main, mcp, serve_options
+from sms_gateway_mcp.server import ServeOptions, http_app, main, mcp, serve_options
 
 
 class RegisteredToolsTest(unittest.TestCase):
@@ -29,27 +30,26 @@ class RegisteredToolsTest(unittest.TestCase):
         status = tools["get_message_status"].input_schema
         self.assertEqual(status["required"], ["message_id"])
         bots = tools["list_bots"].input_schema
-        self.assertIn("config_path", bots["properties"])
-        self.assertEqual(bots.get("required", []), [])
+        self.assertEqual(bots.get("properties", {}), {}, "a caller must not choose a path")
 
     def test_wrappers_forward_arguments(self):
         from sms_gateway_mcp import server
 
         with mock.patch("sms_gateway_mcp.server.deliver_sms", return_value={"ok": True}) as send:
             self.assertEqual(server.send_sms(["5555550100"], "hi", False, 5), {"ok": True})
-        send.assert_called_once_with(["5555550100"], "hi", False, 5)
+        send.assert_called_once_with(["5555550100"], "hi", False, 5, None)
 
         with mock.patch("sms_gateway_mcp.server.deliver_mms", return_value={"ok": True}) as send:
-            server.send_mms(["5555550100"], "hi", ["note.txt"], "Sub", False, 9)
-        send.assert_called_once_with(["5555550100"], "hi", ["note.txt"], "Sub", False, 9)
+            server.send_mms(["5555550100"], "hi", ["note.pdf"], "Sub", False, 9, "msg0100")
+        send.assert_called_once_with(["5555550100"], "hi", ["note.pdf"], "Sub", False, 9, "msg0100")
 
         with mock.patch("sms_gateway_mcp.server.fetch_status", return_value={"ok": True}) as fetch:
             server.get_message_status("msg0100")
         fetch.assert_called_once_with("msg0100")
 
         with mock.patch("sms_gateway_mcp.server.read_bot_list", return_value={"ok": True}) as read:
-            server.list_bots("bots.gbconfig.json")
-        read.assert_called_once_with("bots.gbconfig.json")
+            server.list_bots()
+        read.assert_called_once_with()
 
 
 class TransportTest(unittest.TestCase):
@@ -85,6 +85,66 @@ class TransportTest(unittest.TestCase):
             main([])
         self.assertEqual(caught.exception.code, 1)
         self.assertNotIn("test-pass-value", stderr.getvalue())
+
+
+HTTP = {"SMS_GATEWAY_MCP_TRANSPORT": "http"}
+
+
+class HttpAuthTest(unittest.TestCase):
+    TOKEN = "test-mcp-token"
+
+    def test_other_hosts_need_a_token(self):
+        for host in ("0.0.0.0", "::", "192.0.2.10", "phone.example.com"):
+            with self.subTest(host), self.assertRaisesRegex(GatewayError, "SMS_GATEWAY_MCP_TOKEN"):
+                serve_options(["--host", host], HTTP)
+            options = serve_options(["--host", host], {**HTTP, "SMS_GATEWAY_MCP_TOKEN": self.TOKEN})
+            self.assertEqual(options.token, self.TOKEN)
+            self.assertNotIn(self.TOKEN, repr(options))
+        with self.assertRaises(GatewayError):
+            serve_options(["--host", "0.0.0.0"], {**HTTP, "SMS_GATEWAY_MCP_TOKEN": "  "})
+
+    def test_loopback_and_stdio_work_without_a_token(self):
+        for host in ("127.0.0.1", "localhost", "::1"):
+            self.assertIsNone(serve_options(["--host", host], HTTP).token)
+        self.assertEqual(serve_options(["--host", "0.0.0.0"], {}).transport, "stdio")
+
+    def test_main_never_binds_an_open_port(self):
+        stderr = io.StringIO()
+        with (
+            mock.patch.dict("os.environ", HTTP, clear=True),
+            mock.patch("sms_gateway_mcp.server.uvicorn.run") as run,
+            redirect_stderr(stderr),
+            self.assertRaises(SystemExit),
+        ):
+            main(["--host", "0.0.0.0"])
+        run.assert_not_called()
+        self.assertIn("SMS_GATEWAY_MCP_TOKEN", stderr.getvalue())
+
+    def _post(self, token, *authorization):
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        headers = [("accept", "application/json, text/event-stream")]
+        headers += [("authorization", value) for value in authorization]
+
+        async def call():
+            options = ServeOptions("streamable-http", "0.0.0.0", 8000, token)
+            app = http_app(options)
+            inner = app if token is None else app._app
+            async with inner.router.lifespan_context(inner):
+                transport = httpx.ASGITransport(app=app)
+                async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as http:
+                    return await http.post("/mcp", json=body, headers=headers)
+
+        return asyncio.run(call())
+
+    def test_requests_need_the_right_token(self):
+        accepted = self._post(self.TOKEN, f"Bearer {self.TOKEN}")
+        self.assertEqual(accepted.status_code, 200)
+        self.assertIn("send_sms", accepted.text)
+        for refused in ([], ["Bearer wrong"], ["Bearer "], [f"Basic {self.TOKEN}"], [self.TOKEN]):
+            with self.subTest(refused):
+                response = self._post(self.TOKEN, *refused)
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(response.headers["www-authenticate"], "Bearer")
 
 
 if __name__ == "__main__":

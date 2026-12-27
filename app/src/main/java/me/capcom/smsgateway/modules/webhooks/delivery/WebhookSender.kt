@@ -32,6 +32,11 @@ data class DeliveryResult(
 ) {
     val isSuccess: Boolean
         get() = error == null
+
+    /** No answer, too many requests or a server error: the next event would fare the same. */
+    val isDestinationDown: Boolean
+        get() = !isSuccess && retryable &&
+                (httpCode == null || httpCode == 429 || httpCode >= 500)
 }
 
 /** The only place that sends webhooks: the queue, the fallback worker and the test ping use it. */

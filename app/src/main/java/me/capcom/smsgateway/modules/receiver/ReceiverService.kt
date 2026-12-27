@@ -4,11 +4,13 @@ import android.content.Context
 import android.os.Build
 import android.provider.Telephony
 import android.util.Base64
+import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.capcom.smsgateway.R
+import me.capcom.smsgateway.data.AppDatabase
 import me.capcom.smsgateway.domain.WebhookDelivery
 import me.capcom.smsgateway.helpers.SubscriptionsHelper
 import me.capcom.smsgateway.modules.filter.DropReason
@@ -45,10 +47,13 @@ class ReceiverService : KoinComponent {
     private val gatewayService: GatewayService by inject()
 
     private val filterSettings: FilterSettings by inject()
+    private val database: AppDatabase by inject()
 
     /** Every channel runs on its own thread, and checking and saving have to be one step. */
     private val lock = Mutex()
-    private val deduplicator by lazy { createDeduplicator() }
+    private var currentDeduplicator: MessageDeduplicator? = null
+    private val deduplicator
+        get() = currentDeduplicator ?: createDeduplicator().also { currentDeduplicator = it }
 
     private val eventsReceiver by lazy { EventsReceiver() }
     private val mmsContentObserver by lazy { MmsContentObserver() }
@@ -62,6 +67,12 @@ class ReceiverService : KoinComponent {
         if (receiverSettings.contentProviderEnabled) {
             smsContentObserver.start()
         }
+    }
+
+    /** Messages that arrived while the gateway was stopped are not forwarded later. */
+    fun skipStored() {
+        mmsContentObserver.skipStored()
+        smsContentObserver.skipStored()
     }
 
     fun stop(context: Context) {
@@ -93,10 +104,16 @@ class ReceiverService : KoinComponent {
 
         when (webhookDelivery) {
             WebhookDelivery.Batch -> {
-                val payloads = lock.withLock {
-                    messages.mapNotNull { accept(context, it, channel = null) }
-                }
-                emitBatchWebhooks(context, payloads)
+                // Short transactions, so that an export doesn't hold up the messages of today.
+                messages.groupBy { it.javaClass }.values
+                    .flatMap { it.chunked(BATCH_SIZE) }
+                    .forEach { chunk ->
+                        saveAndQueue(context) {
+                            val payloads = chunk.mapNotNull { accept(context, it, channel = null) }
+                            emitBatchWebhooks(context, payloads)
+                            payloads.isNotEmpty()
+                        }
+                    }
             }
 
             WebhookDelivery.Individual -> {
@@ -126,7 +143,7 @@ class ReceiverService : KoinComponent {
         message: InboxMessage,
         channel: MessageChannel?,
         triggerWebhooks: Boolean = true,
-    ) = lock.withLock {
+    ) = saveAndQueue(context) {
         logsService.insert(
             LogEntry.Priority.DEBUG,
             MODULE_NAME,
@@ -139,9 +156,10 @@ class ReceiverService : KoinComponent {
         )
 
         val payload = accept(context, message, channel)
+        val forward = payload != null && triggerWebhooks
 
-        if (payload != null && triggerWebhooks) {
-            webHooksService.emit(context, payload.first, payload.second, message.facts())
+        if (payload != null && forward) {
+            webHooksService.queue(context, payload.first, payload.second, message.facts())
         }
 
         if (payload != null) {
@@ -151,6 +169,28 @@ class ReceiverService : KoinComponent {
                 "ReceiverService::process - message processed",
             )
         }
+        forward
+    }
+
+    /**
+     * A saved message counts as handled from then on. Saving it and queueing its webhooks is one
+     * transaction, so a process that dies in between leaves neither.
+     *
+     * @param block returns whether it queued anything
+     */
+    private suspend fun saveAndQueue(
+        context: Context,
+        block: suspend () -> Boolean,
+    ): Unit = lock.withLock {
+        val queued = try {
+            database.withTransaction { block() }
+        } catch (e: Throwable) {
+            // It remembers messages that are not saved after all. The next one is built from the
+            // saved messages.
+            currentDeduplicator = null
+            throw e
+        }
+        if (queued) webHooksService.sendQueued(context)
     }
 
     /** Filters, deduplicates and saves a message. Returns null when it must not be forwarded. */
@@ -410,7 +450,7 @@ class ReceiverService : KoinComponent {
                     }
                 }
 
-                webHooksService.emit(context, eventType.batchEvent(), batchPayload)
+                webHooksService.queue(context, eventType.batchEvent(), batchPayload)
             }
         }
     }
@@ -453,16 +493,19 @@ class ReceiverService : KoinComponent {
             Telephony.Sms.ADDRESS,
             Telephony.Sms.DATE_SENT,
             Telephony.Sms.BODY,
+            Telephony.Sms.DATE,
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
             projection += Telephony.Sms.SUBSCRIPTION_ID
         }
 
-        val selection = "${Telephony.Sms.DATE_SENT} >= ? AND ${Telephony.Sms.DATE_SENT} <= ?"
-        val selectionArgs = arrayOf(
-            period.first.time.toString(),
-            period.second.time.toString()
-        )
+        val from = period.first.time.toString()
+        val to = period.second.time.toString()
+        val selection = "${Telephony.Sms.DATE_SENT} >= ? AND ${Telephony.Sms.DATE_SENT} <= ?" +
+                " AND ${Telephony.Sms.DATE_SENT} > 0" +
+                " OR ${Telephony.Sms.DATE_SENT} = 0" +
+                " AND ${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.DATE} <= ?"
+        val selectionArgs = arrayOf(from, to, from, to)
         val sortOrder = Telephony.Sms.DATE_SENT
 
         val contentResolver = context.contentResolver
@@ -481,10 +524,15 @@ class ReceiverService : KoinComponent {
                 messages.add(
                     InboxMessage.Text(
                         address = cursor.getString(1),
-                        date = Date(cursor.getLong(2)),
+                        date = Date(
+                            SmsContentObserver.messageTime(
+                                sentAt = cursor.getLong(2),
+                                receivedAt = cursor.getLong(4),
+                            )
+                        ),
                         text = cursor.getString(3),
                         subscriptionId = when {
-                            projection.size > 4 -> cursor.getInt(4).takeIf { it >= 0 }
+                            projection.size > 5 -> cursor.getInt(5).takeIf { it >= 0 }
                             else -> null
                         }
                     )

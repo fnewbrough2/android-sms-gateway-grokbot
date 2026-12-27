@@ -18,6 +18,8 @@ import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
 import me.capcom.smsgateway.modules.messages.MessagesService
 import me.capcom.smsgateway.modules.ping.PingService
+import me.capcom.smsgateway.modules.rcs.ListenerRecoveryWorker
+import me.capcom.smsgateway.modules.rcs.MessagesNotificationListener
 import me.capcom.smsgateway.modules.rcs.RcsSettings
 import me.capcom.smsgateway.modules.receiver.ReceiverService
 import me.capcom.smsgateway.modules.webhooks.WebHooksService
@@ -61,7 +63,10 @@ class OrchestratorService(
             return
         }
 
-        if (!autostart) rcsSettings.ignoreBefore = System.currentTimeMillis()
+        // A process that was killed catches up on what it missed. A gateway the user had stopped
+        // must not forward what arrived in the meantime.
+        val wasStopped = !settings.active
+        if (wasStopped) rcsSettings.ignoreBefore = System.currentTimeMillis()
         settings.active = true
         setRunning(true)
 
@@ -75,7 +80,11 @@ class OrchestratorService(
         localServerSvc.start(context)
         pingSvc.start(context)
 
+        MessagesNotificationListener.ensureBound(context)
+        ListenerRecoveryWorker.start(context)
+
         try {
+            if (wasStopped) receiverService.skipStored()
             receiverService.start(context)
         } catch (e: Throwable) {
             logsSvc.insert(
@@ -101,6 +110,7 @@ class OrchestratorService(
         settings.active = false
         setRunning(false)
 
+        ListenerRecoveryWorker.stop(context)
         receiverService.stop(context)
         pingSvc.stop(context)
         localServerSvc.stop(context)

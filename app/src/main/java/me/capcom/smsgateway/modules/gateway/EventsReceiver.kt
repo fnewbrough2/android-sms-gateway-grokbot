@@ -13,6 +13,7 @@ import me.capcom.smsgateway.modules.gateway.events.MessageCancelledEvent
 import me.capcom.smsgateway.modules.gateway.events.MessageEnqueuedEvent
 import me.capcom.smsgateway.modules.gateway.events.SettingsUpdatedEvent
 import me.capcom.smsgateway.modules.gateway.events.WebhooksUpdatedEvent
+import me.capcom.smsgateway.modules.gateway.inbox.InboxUploadWorker
 import me.capcom.smsgateway.modules.gateway.services.SSEForegroundService
 import me.capcom.smsgateway.modules.gateway.workers.PullMessagesWorker
 import me.capcom.smsgateway.modules.gateway.workers.RegistrationWorker
@@ -136,6 +137,8 @@ class EventsReceiver : EventsReceiver() {
                         Log.d("EventsReceiver", "Event: $it")
 
                         if (!settings.enabled) return@collect
+
+                        if (it is DeviceRegisteredEvent.Success) InboxUploadWorker.start(get())
 
                         if (settings.notificationChannel == GatewaySettings.NotificationChannel.SSE_ONLY) {
                             // The user pinned the SSE transport: a Firebase token refresh

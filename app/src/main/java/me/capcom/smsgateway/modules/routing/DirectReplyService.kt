@@ -1,11 +1,15 @@
 package me.capcom.smsgateway.modules.routing
 
+import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
+import me.capcom.smsgateway.modules.routing.ConversationReplyRegistry.Match
+
 /**
  * Replies into the conversation that is still on screen, or sends an SMS when the caller gives a
  * phone number and the notification reply is gone.
  */
 class DirectReplyService(
     private val replies: ConversationReplyRegistry,
+    private val echoGuard: OutboundEchoGuard,
     private val sendSms: (phone: String, text: String) -> Unit,
 ) {
     data class Result(
@@ -33,8 +37,20 @@ class DirectReplyService(
             return invalid("Provide a conversationKey, a conversationTitle, or a phoneNumber")
         }
 
-        val handle = replies.find(key, title)
+        val match = replies.find(key, title)
+        if (match is Match.Ambiguous) {
+            return Result(
+                httpStatus = 409,
+                status = STATUS_AMBIGUOUS,
+                via = null,
+                message = "Several open conversations have this title. Use the conversationKey.",
+                conversationKey = null,
+            )
+        }
+
+        val handle = (match as? Match.Found)?.handle
         if (handle != null && handle.send(body)) {
+            echoGuard.recordReply(handle.conversationKey, handle.conversationTitle, body)
             return Result(
                 httpStatus = 200,
                 status = STATUS_SENT,
@@ -43,6 +59,9 @@ class DirectReplyService(
                 conversationKey = handle.conversationKey,
             )
         }
+
+        // It was used up or dismissed, and would fail again.
+        handle?.let(replies::remove)
 
         if (phone != null && PhoneNumbers.isDialable(phone)) {
             return try {
@@ -94,6 +113,7 @@ class DirectReplyService(
     companion object {
         const val STATUS_SENT = "sent"
         const val STATUS_EXPIRED = "expired"
+        const val STATUS_AMBIGUOUS = "ambiguous"
         const val STATUS_INVALID = "invalid"
         const val STATUS_FAILED = "failed"
         const val VIA_REMOTE_INPUT = "remote_input"

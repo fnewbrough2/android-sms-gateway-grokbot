@@ -2,10 +2,12 @@ package me.capcom.smsgateway.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.TimeZone
+import java.util.concurrent.Executors
 
 class ConvertersTest {
     private val converters = Converters()
@@ -54,6 +56,32 @@ class ConvertersTest {
             timeZone = TimeZone.getTimeZone("GMT")
         }.parse(value)
         assertEquals(expected?.time, parsed?.time)
+    }
+
+    @Test
+    fun dateFromString_otherForms_areRead() {
+        val noon = converters.dateFromString("2026-08-28T12:00:00.000Z")!!.time
+
+        assertEquals(noon, converters.dateFromString("2026-08-28T14:00:00+0200")?.time)
+        assertEquals(noon, converters.dateFromString("2026-08-28T14:00:00+02:00")?.time)
+        assertEquals(noon + 250, converters.dateFromString("2026-08-28T12:00:00.250")?.time)
+        assertEquals(noon - 12 * 3_600_000, converters.dateFromString("2026-08-28")?.time)
+    }
+
+    @Test
+    fun dates_areSafeToConvertOnManyThreads() {
+        val pool = Executors.newFixedThreadPool(8)
+        try {
+            val results = List(4_000) { i ->
+                pool.submit<Boolean> {
+                    val date = Date(1_700_000_000_000L + i * 86_400_123L)
+                    converters.dateFromString(converters.dateToString(date)) == date
+                }
+            }
+            assertTrue(results.all { it.get() })
+        } finally {
+            pool.shutdown()
+        }
     }
 
     @Test

@@ -8,7 +8,7 @@ import android.telephony.SmsManager
 import android.telephony.SmsMessage
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -16,9 +16,7 @@ import me.capcom.smsgateway.data.dao.MessagesDao
 import me.capcom.smsgateway.data.entities.Message
 import me.capcom.smsgateway.data.entities.MessageWithRecipients
 import me.capcom.smsgateway.domain.EntitySource
-import me.capcom.smsgateway.domain.MessageContent
 import me.capcom.smsgateway.domain.ProcessingState
-import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
 import me.capcom.smsgateway.modules.health.domain.CheckResult
 import me.capcom.smsgateway.modules.health.domain.Status
 import me.capcom.smsgateway.modules.logs.LogsService
@@ -43,7 +41,6 @@ class MessagesService(
     private val machine: MessageStateService,
     private val logsService: LogsService,
     private val sendProviderFactory: SendMessageProviderFactory,
-    private val echoGuard: OutboundEchoGuard,
 ) {
     /**
      * Serializes the worker (KEEP/REPLACE) decisions made from the DB snapshot
@@ -51,6 +48,12 @@ class MessagesService(
      * cannot install a delayed work between the snapshot read and the start call.
      */
     private val sendWorkerLock = Any()
+
+    /**
+     * Workers that will still look at the queue. Guarded by [sendWorkerLock]. WorkManager calls a
+     * worker running for a moment after its last look, and would ignore a new one until then.
+     */
+    private var activeWorkers = 0
 
     /**
      * Serializes the actual send of one message across workers. A replacement
@@ -114,7 +117,6 @@ class MessagesService(
             } catch (_: android.database.sqlite.SQLiteConstraintException) {
                 throw ConflictException()
             }
-            echoGuard.record(request.message.phoneNumbers, outboundText(request.message.content))
 
             val workHoursStart = if (priority < Message.PRIORITY_EXPEDITED) {
                 settings.nextWorkHoursStart()
@@ -133,7 +135,9 @@ class MessagesService(
             if (startTime == SendMessagesWorker.IMMEDIATE) {
                 SendMessagesWorker.start(
                     context,
-                    nextScheduled != null || priority >= Message.PRIORITY_EXPEDITED,
+                    nextScheduled != null
+                            || priority >= Message.PRIORITY_EXPEDITED
+                            || activeWorkers == 0,
                     SendMessagesWorker.IMMEDIATE
                 )
             } else {
@@ -142,15 +146,6 @@ class MessagesService(
 
             return message
         }
-    }
-
-    private fun outboundText(content: MessageContent): String? = when (content) {
-        is MessageContent.Text -> content.text
-        is MessageContent.Mms -> listOfNotNull(content.subject, content.text)
-            .joinToString("\n")
-            .ifBlank { null }
-
-        is MessageContent.Data -> null
     }
     //#endregion
 
@@ -349,58 +344,74 @@ class MessagesService(
     }
 
     internal suspend fun sendPendingMessages() {
+        synchronized(sendWorkerLock) { activeWorkers++ }
+        var active = true
         try {
-            var previousPriority = Message.PRIORITY_MIN
+            while (active) {
+                sendDueMessages()
 
-            while (true) {
-                val message = messages.getPending(settings.processingOrder) ?: return
-                delay(1L)
-
-                val priority = message.params.priority ?: Message.PRIORITY_DEFAULT
-
-                // apply rate limit if:
-                // - message is not expedited
-                // - message is expedited and previous message had higher or equal priority
-                if (priority < Message.PRIORITY_EXPEDITED
-                    || previousPriority >= priority
-                ) {
-                    applyLimit()
-                }
-
-                // skip work hours for expedited messages
-                if (priority < Message.PRIORITY_EXPEDITED && applyWorkHoursLimit()) {
-                    continue
-                }
-
-                val sent = sendMutex.withLock {
-                    withContext(NonCancellable) { sendMessage(message) }
-                }
-                if (!sent) {
-                    // if message was not sent - don't need any delay before next message
-                    continue
-                }
-
-                // don't apply delay for expedited messages
-                if (priority >= Message.PRIORITY_EXPEDITED && previousPriority < priority) {
-                    previousPriority = priority
-                    continue
-                }
-
-                previousPriority = priority
-
-                settings.sendIntervalRange?.let {
-                    delay(it.random() * 1000L)
-                }
-            }
-        } finally {
-            if (coroutineContext.isActive) {
+                val job = coroutineContext
                 synchronized(sendWorkerLock) {
-                    // After processing all pending messages, check if there are any scheduled messages for the future
-                    val nextScheduledTime = dao.nextScheduledTime() ?: 0
-                    if (nextScheduledTime > System.currentTimeMillis()) {
-                        SendMessagesWorker.start(context, true, nextScheduledTime)
+                    // A stopped worker must not schedule the next one.
+                    job.ensureActive()
+
+                    val next = dao.nextScheduledTime()
+                    if (next == null || next > System.currentTimeMillis()) {
+                        activeWorkers--
+                        active = false
+                        if (next != null) SendMessagesWorker.start(context, true, next)
                     }
                 }
+                // Something became due after the last look at the queue.
+                if (active) delay(1L)
+            }
+        } finally {
+            if (active) synchronized(sendWorkerLock) { activeWorkers-- }
+        }
+    }
+
+    /** Returns when nothing is due. */
+    private suspend fun sendDueMessages() {
+        var previousPriority = Message.PRIORITY_MIN
+
+        while (true) {
+            val message = messages.getPending(settings.processingOrder) ?: return
+            delay(1L)
+
+            val priority = message.params.priority ?: Message.PRIORITY_DEFAULT
+
+            // apply rate limit if:
+            // - message is not expedited
+            // - message is expedited and previous message had higher or equal priority
+            if (priority < Message.PRIORITY_EXPEDITED
+                || previousPriority >= priority
+            ) {
+                applyLimit()
+            }
+
+            // skip work hours for expedited messages
+            if (priority < Message.PRIORITY_EXPEDITED && applyWorkHoursLimit()) {
+                continue
+            }
+
+            val sent = sendMutex.withLock {
+                withContext(NonCancellable) { sendMessage(message) }
+            }
+            if (!sent) {
+                // if message was not sent - don't need any delay before next message
+                continue
+            }
+
+            // don't apply delay for expedited messages
+            if (priority >= Message.PRIORITY_EXPEDITED && previousPriority < priority) {
+                previousPriority = priority
+                continue
+            }
+
+            previousPriority = priority
+
+            settings.sendIntervalRange?.let {
+                delay(it.random() * 1000L)
             }
         }
     }

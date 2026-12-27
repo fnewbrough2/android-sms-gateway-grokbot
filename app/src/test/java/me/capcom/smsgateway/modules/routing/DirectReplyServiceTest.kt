@@ -1,14 +1,18 @@
 package me.capcom.smsgateway.modules.routing
 
+import me.capcom.smsgateway.modules.filter.MessageFacts
+import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DirectReplyServiceTest {
     private var now = 10_000L
     private val registry = ConversationReplyRegistry(clock = { now })
+    private val echoGuard = OutboundEchoGuard()
     private val sms = mutableListOf<Pair<String, String>>()
-    private val service = DirectReplyService(registry) { phone, text -> sms += phone to text }
+    private val service = DirectReplyService(registry, echoGuard) { phone, text -> sms += phone to text }
 
     private fun handle(
         key: String,
@@ -58,6 +62,40 @@ class DirectReplyServiceTest {
         val result = service.reply("hello", "conv-ada", null, "555-555-0100")
         assertEquals(DirectReplyService.VIA_SMS, result.via)
         assertEquals("555-555-0100", sms.single().first)
+    }
+
+    @Test
+    fun `a reply action that failed is not tried again`() {
+        var calls = 0
+        registry.put(handle("conv-ada", "Ada") { calls++; false })
+
+        assertEquals(410, service.reply("hello", "conv-ada", null, null).httpStatus)
+        assertEquals(410, service.reply("hello", "conv-ada", null, null).httpStatus)
+
+        assertEquals(1, calls)
+        assertEquals(0, registry.size())
+    }
+
+    @Test
+    fun `a title that two conversations share is refused`() {
+        registry.put(handle("conv-1", "Family", group = true))
+        registry.put(handle("conv-2", "Family", group = true))
+
+        val result = service.reply("hello", null, "Family", "+15555550100")
+
+        assertEquals(409, result.httpStatus)
+        assertEquals(DirectReplyService.STATUS_AMBIGUOUS, result.status)
+        assertEquals(emptyList<Pair<String, String>>(), sms)
+    }
+
+    @Test
+    fun `a sent reply is remembered as an echo`() {
+        registry.put(handle("conv-ada", "Ada"))
+        service.reply("On my way", "conv-ada", null, null)
+
+        assertTrue(
+            echoGuard.isEcho(MessageFacts("+15555550100", conversationKey = "conv-ada", text = "On my way"))
+        )
     }
 
     @Test

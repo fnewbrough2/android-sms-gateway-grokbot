@@ -1,6 +1,7 @@
 package me.capcom.smsgateway.modules.messages.providers
 
 import me.capcom.smsgateway.domain.MessageContent
+import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
 import me.capcom.smsgateway.modules.messages.FakeMessagesDao
 import me.capcom.smsgateway.modules.mms.MmsSender
 import org.junit.Assert.assertFalse
@@ -17,6 +18,7 @@ class SendMessageProviderFactoryTest {
         fakeSimSelector(),
         fakePhoneNormalizer(),
         fakeEncryptionService(),
+        OutboundEchoGuard(),
     )
 
     private fun dataProvider() = DataSendProvider(
@@ -27,6 +29,7 @@ class SendMessageProviderFactoryTest {
         fakeSimSelector(),
         fakePhoneNormalizer(),
         fakeEncryptionService(),
+        OutboundEchoGuard(),
     )
 
     private fun mmsProvider() = MmsSendProvider(
@@ -37,6 +40,7 @@ class SendMessageProviderFactoryTest {
         fakePhoneNormalizer(),
         MmsSender(fakeContext()),
         fakeEncryptionService(),
+        OutboundEchoGuard(),
     )
 
     private val factory =

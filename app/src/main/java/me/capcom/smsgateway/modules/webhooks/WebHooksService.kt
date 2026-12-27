@@ -55,7 +55,7 @@ class WebHooksService(
     fun start(context: Context) {
         eventsReceiver.start()
         ReviewWebhooksWorker.start(context)
-        WebhookQueueProcessorWorker.start(context, webhooksSettings.internetRequired)
+        deliveries.start(context)
     }
 
     fun stop(context: Context) {
@@ -77,21 +77,56 @@ class WebHooksService(
             notifyUser()
         }
 
-        val synced = webHooks.map {
+        val synced = webHooks.mapNotNull {
             val id = requireNotNull(it.id) { "ID is required for sync" }
             WebHook(
                 id = id,
-                url = it.url,
+                url = validUrl(id, it.url) ?: return@mapNotNull null,
                 event = it.event,
                 source = source,
                 // The server doesn't know the auth mode, it is set on the phone.
                 authMode = it.authMode ?: existing[id]?.authMode,
             )
         }
+        synced.forEach(::dropSecretUnlessSafe)
         webHooksDao.replaceAll(source, synced)
 
         val removed = existing.keys - synced.map { it.id }.toSet()
         removed.forEach { secrets.remove(SecretStore.webhook(it)) }
+    }
+
+    private fun validUrl(id: String, url: String): String? = try {
+        WebhookUrls.requireValid(url)
+    } catch (e: IllegalArgumentException) {
+        logsService.insert(
+            LogEntry.Priority.WARN,
+            NAME,
+            "A webhook from the server was ignored",
+            mapOf("id" to id, "url" to WebhookUrls.redact(url), "error" to e.message)
+        )
+        null
+    }
+
+    /**
+     * A webhook that was changed without a new secret must not take the old one to another address,
+     * or send a signing secret as it is. It fails until it gets a secret of its own.
+     */
+    private fun dropSecretUnlessSafe(webhook: WebHook) {
+        if (!secrets.has(SecretStore.webhook(webhook.id))) return
+        fun isBearer(it: WebHook) =
+            (it.authMode ?: webhooksSettings.authMode) == WebhookAuthMode.BEARER
+
+        val old = webHooksDao.get(webhook.id)
+        val isSafe = old != null && old.url == webhook.url && (isBearer(old) || !isBearer(webhook))
+        if (isSafe) return
+
+        secrets.remove(SecretStore.webhook(webhook.id))
+        logsService.insert(
+            LogEntry.Priority.WARN,
+            NAME,
+            "A webhook was changed without a new secret, its old one was removed",
+            mapOf("id" to webhook.id, "url" to WebhookUrls.redact(webhook.url))
+        )
     }
 
     fun replace(source: EntitySource, webHook: WebHookDTO): WebHookDTO {
@@ -111,7 +146,11 @@ class WebHooksService(
         val secret = webHook.secret?.let(WebhookSecret::normalize)
 
         val exists = webHooksDao.exists(source, webHookEntity.id)
-        secret?.let { secrets.set(SecretStore.webhook(webHookEntity.id), it) }
+        if (secret == null) {
+            dropSecretUnlessSafe(webHookEntity)
+        } else {
+            secrets.set(SecretStore.webhook(webHookEntity.id), secret)
+        }
         webHooksDao.upsert(webHookEntity)
 
         // Show notification if this is an sms:received webhook
@@ -142,17 +181,32 @@ class WebHooksService(
         secrets.remove(SecretStore.webhook(id))
     }
 
-    /**
-     * Queues an event for every registered webhook and bot target that wants it.
-     *
-     * @param facts what bot targets route on
-     */
+    /** Queues an event and starts sending it. */
     suspend fun emit(
         context: Context,
         event: WebHookEvent,
         payload: Any,
         facts: MessageFacts = MessageFacts(sender = null),
     ) {
+        if (queue(context, event, payload, facts)) sendQueued(context)
+    }
+
+    /** Starts the worker. Not to be called in a transaction, which it could not see into. */
+    fun sendQueued(context: Context) = deliveries.start(context)
+
+    /**
+     * Queues an event for every registered webhook and bot target that wants it.
+     *
+     * @param facts what bot targets route on
+     * @return whether there is something for [sendQueued] to send
+     */
+    suspend fun queue(
+        context: Context,
+        event: WebHookEvent,
+        payload: Any,
+        facts: MessageFacts = MessageFacts(sender = null),
+    ): Boolean {
+        var queued = false
         val filters = filterRules.getAll()
         val dispatch = InboundWebhookGate.evaluate(
             event = event,
@@ -170,7 +224,7 @@ class WebHooksService(
                 "Inbound message not sent to webhooks",
                 mapOf("reason" to dispatch.reason),
             )
-            return
+            return false
         }
 
         webHooksDao.selectByEvent(event).forEach { webhook ->
@@ -183,6 +237,7 @@ class WebHooksService(
                     gatewaySettings.deviceId.takeIf { gatewaySettings.enabled }
             } ?: return@forEach
 
+            queued = true
             enqueue(
                 context,
                 WebhookDestination(
@@ -198,12 +253,14 @@ class WebHooksService(
         }
 
         dispatch.targets.forEach { target ->
+            queued = true
             enqueue(context, target.destination, event) {
                 BodyLimiter.fit(payload, target.maxBodyBytes) {
                     toJson(target.id, targetsService.deviceId, event, it)
                 }
             }
         }
+        return queued
     }
 
     /** One destination that can't be queued must not cost the others the event. */
@@ -214,7 +271,7 @@ class WebHooksService(
         buildJson: () -> String,
     ) {
         try {
-            deliveries.enqueue(context, destination, event.value, buildJson())
+            deliveries.queue(context, destination, event.value, buildJson())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

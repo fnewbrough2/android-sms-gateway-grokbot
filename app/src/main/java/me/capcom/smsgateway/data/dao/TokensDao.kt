@@ -25,7 +25,8 @@ interface TokensDao {
     @Query("UPDATE tokens SET revokedAt = strftime('%s', 'now') * 1000 WHERE id = :id AND revokedAt IS NULL")
     suspend fun revokeIfActive(id: String): Int
 
-    @Query("SELECT EXISTS (SELECT 1 FROM tokens WHERE id = :id AND revokedAt IS NOT NULL)")
+    /** A token that isn't known here counts as revoked. */
+    @Query("SELECT NOT EXISTS (SELECT 1 FROM tokens WHERE id = :id AND revokedAt IS NULL)")
     suspend fun isRevoked(id: String): Boolean
 
     @Query("DELETE FROM tokens WHERE expiresAt < strftime('%s', 'now') * 1000")

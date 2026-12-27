@@ -2,12 +2,16 @@ package me.capcom.smsgateway.modules.rcs
 
 import android.app.Notification
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import me.capcom.smsgateway.modules.filter.FilterRules
 import me.capcom.smsgateway.modules.filter.FilterSettings
+import me.capcom.smsgateway.modules.filter.MessageFacts
+import me.capcom.smsgateway.modules.filter.MessageFilter
 import me.capcom.smsgateway.modules.routing.ConversationReplyRegistry
 import me.capcom.smsgateway.modules.incoming.IncomingMessagesService
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessageType
@@ -52,11 +56,9 @@ class RcsMessagesService(
         notificationKey: String? = null,
         reply: ((String) -> Boolean)? = null,
     ) {
-        val parsed = NotificationParser.parse(notification, postTime)
-        rememberReply(parsed, conversationKey, notificationKey, reply)
         if (!isActive) return
 
-        val messages = when (parsed) {
+        val messages = when (val parsed = NotificationParser.parse(notification, postTime)) {
             is ParseResult.Messages -> parsed.messages
             ParseResult.NotAMessage -> return
             ParseResult.Redacted -> {
@@ -65,9 +67,11 @@ class RcsMessagesService(
                     MODULE_NAME,
                     "Message not forwarded: Android hid it because it looks like a one-time code"
                 )
+                notificationKey?.let(replies::removeByNotificationKey)
                 return
             }
         }
+        rememberReply(messages, conversationKey, notificationKey, reply)
 
         messages
             .filter { it.timestamp >= settings.ignoreBefore }
@@ -85,19 +89,26 @@ class RcsMessagesService(
         replies.removeByNotificationKey(notificationKey)
     }
 
+    /** A bot can only reply into a conversation that the filter lets it see. */
     private fun rememberReply(
-        parsed: ParseResult,
+        messages: List<NotificationMessage>,
         conversationKey: String?,
         notificationKey: String?,
         reply: ((String) -> Boolean)?,
     ) {
-        if (reply == null || conversationKey.isNullOrBlank() || notificationKey.isNullOrBlank()) return
-        val sample = (parsed as? ParseResult.Messages)?.messages?.firstOrNull()
+        if (notificationKey.isNullOrBlank()) return
+        val sample = messages.firstOrNull { isLetThrough(it, conversationKey) }
+        if (sample == null) {
+            replies.removeByNotificationKey(notificationKey)
+            return
+        }
+        if (reply == null || conversationKey.isNullOrBlank()) return
+
         replies.put(
             ConversationReplyRegistry.Handle(
                 conversationKey = conversationKey,
-                conversationTitle = sample?.conversationTitle ?: sample?.groupName,
-                isGroupConversation = sample?.isGroup == true,
+                conversationTitle = sample.conversationTitle ?: sample.groupName,
+                isGroupConversation = sample.isGroup,
                 notificationKey = notificationKey,
                 cachedAt = clock(),
                 send = reply,
@@ -105,30 +116,32 @@ class RcsMessagesService(
         )
     }
 
-    private suspend fun handle(key: String, message: NotificationMessage) {
-        try {
-            // SMS and MMS contain more than the notification does, so give them time to be first.
-            delay(holdMs(message))
+    private fun isLetThrough(message: NotificationMessage, conversationKey: String?): Boolean {
+        val rules = filters.rules
+        if (rules == FilterRules()) return true
 
-            val sender = senders.resolve(message)
-            if (wasReceivedEarlier(sender, message)) return
-
-            receiver.process(
-                context,
-                InboxMessage.Notification(
-                    text = message.text,
-                    senderName = message.senderName.takeIf { it != sender },
-                    isGroup = message.isGroup,
-                    groupName = message.groupName,
-                    hasMedia = message.hasMedia,
-                    address = sender,
-                    date = Date(message.timestamp),
-                    conversationTitle = message.conversationTitle,
-                    conversationKey = message.conversationKey,
-                    replyCapable = message.replyCapable,
-                ),
-                MessageChannel.Notification,
+        val sender = senders.resolve(message)
+        return MessageFilter.check(
+            rules,
+            MessageFacts(
+                sender = sender,
+                senderName = message.senderName.takeIf { it != sender },
+                conversationTitle = message.conversationTitle,
+                isGroupConversation = message.isGroup,
+                conversationKey = conversationKey ?: message.conversationKey,
+                text = message.text,
             )
+        ) == null
+    }
+
+    /** A message that failed or was cancelled stays unknown, so its next notification counts again. */
+    private suspend fun handle(key: String, message: NotificationMessage) {
+        var done = false
+        try {
+            forward(message)
+            done = true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logs.insert(
                 LogEntry.Priority.ERROR,
@@ -137,8 +150,33 @@ class RcsMessagesService(
                 mapOf("error" to e.toString())
             )
         } finally {
-            markProcessed(key)
+            release(key, done)
         }
+    }
+
+    private suspend fun forward(message: NotificationMessage) {
+        // SMS and MMS contain more than the notification does, so give them time to be first.
+        delay(holdMs(message))
+
+        val sender = senders.resolve(message)
+        if (wasReceivedEarlier(sender, message)) return
+
+        receiver.process(
+            context,
+            InboxMessage.Notification(
+                text = message.text,
+                senderName = message.senderName.takeIf { it != sender },
+                isGroup = message.isGroup,
+                groupName = message.groupName,
+                hasMedia = message.hasMedia,
+                address = sender,
+                date = Date(message.timestamp),
+                conversationTitle = message.conversationTitle,
+                conversationKey = message.conversationKey,
+                replyCapable = message.replyCapable,
+            ),
+            MessageChannel.Notification,
+        )
     }
 
     /**
@@ -173,8 +211,8 @@ class RcsMessagesService(
         key !in settings.processed && inProgress.add(key)
 
     @Synchronized
-    private fun markProcessed(key: String) {
-        settings.processed = (settings.processed + key).takeLast(MAX_PROCESSED)
+    private fun release(key: String, done: Boolean) {
+        if (done) settings.processed = (settings.processed + key).takeLast(MAX_PROCESSED)
         inProgress -= key
     }
 

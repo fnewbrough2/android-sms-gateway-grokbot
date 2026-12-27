@@ -394,8 +394,8 @@ curl -u "<user>:<pass>" -H 'Content-Type: application/json' \
 | Field | Required | Notes |
 | --- | --- | --- |
 | `text` | yes | Up to 4000 characters. |
-| `conversationKey` | no | From the webhook. This wins over the title. |
-| `conversationTitle` | no | Used when you have no key. `Family` and ` family ` match. |
+| `conversationKey` | no | From the webhook. When you send it, the title is not used to find the conversation. |
+| `conversationTitle` | no | Used when you have no key. `Family` and ` family ` match. It has to match one open conversation only. |
 | `phoneNumber` | no | Used only when the notification reply is missing or has expired. |
 
 Answers:
@@ -405,6 +405,7 @@ Answers:
 | 200 | `sent` | `remote_input` | The text was typed into the open notification. |
 | 200 | `sent` | `sms` | There was no live reply handle, and `phoneNumber` was a real 1:1 number, so the text was queued as an SMS. |
 | 400 | `invalid` | | The text is missing, or you gave no key, title or number. |
+| 409 | `ambiguous` | | You gave only a title, and several open conversations have it. Send the `conversationKey`. |
 | 410 | `expired` | | The handle is gone (dismissed, replaced, or older than 30 minutes) and there is no 1:1 number to fall back to. A group title alone cannot be sent as SMS. |
 | 500 | `failed` | | The SMS fallback could not be queued. |
 

@@ -1,13 +1,30 @@
 package me.capcom.smsgateway.modules.gateway
 
+import me.capcom.smsgateway.modules.secrets.MovedSecret
+import me.capcom.smsgateway.modules.secrets.SecretStore
 import me.capcom.smsgateway.modules.settings.Exporter
 import me.capcom.smsgateway.modules.settings.Importer
 import me.capcom.smsgateway.modules.settings.KeyValueStorage
+import me.capcom.smsgateway.modules.settings.ValueSerializer
 import me.capcom.smsgateway.modules.settings.get
 
 class GatewaySettings(
     private val storage: KeyValueStorage,
+    secrets: SecretStore,
 ) : Exporter, Importer {
+    private val serializer = ValueSerializer()
+
+    /** Has the device token and the account password. */
+    private val storedRegistration =
+        MovedSecret(secrets, SecretStore.CLOUD_REGISTRATION, storage, REGISTRATION_INFO)
+    private val storedPrivateToken =
+        MovedSecret(secrets, SecretStore.CLOUD_PRIVATE_TOKEN, storage, PRIVATE_TOKEN)
+
+    init {
+        storedRegistration.move()
+        storedPrivateToken.move()
+    }
+
     enum class NotificationChannel {
         AUTO,
         SSE_ONLY,
@@ -30,8 +47,12 @@ class GatewaySettings(
         get() = registrationInfo?.id
 
     var registrationInfo: GatewayApi.DeviceRegisterResponse?
-        get() = storage.get(REGISTRATION_INFO)
-        set(value) = storage.set(REGISTRATION_INFO, value)
+        get() = storedRegistration.value?.let {
+            serializer.deserialize(it, GatewayApi.DeviceRegisterResponse::class.java)
+        }
+        set(value) {
+            storedRegistration.value = value?.let(serializer::serialize)
+        }
 
     var fcmToken: String?
         get() = storage.get(FCM_TOKEN)
@@ -54,8 +75,7 @@ class GatewaySettings(
 
     val serverUrl: String
         get() = storage.get<String?>(CLOUD_URL) ?: PUBLIC_URL
-    val privateToken: String?
-        get() = storage.get<String>(PRIVATE_TOKEN)
+    var privateToken: String? by storedPrivateToken::value
 
     val notificationChannel: NotificationChannel
         get() = storage.get<NotificationChannel>(NOTIFICATION_CHANNEL) ?: NotificationChannel.AUTO
@@ -70,8 +90,8 @@ class GatewaySettings(
         private const val FCM_TOKEN = "fcm_token"
         private const val PUSH_TOKEN_TYPE = "push_token_type"
 
-        private const val CLOUD_URL = "cloud_url"
-        private const val PRIVATE_TOKEN = "private_token"
+        const val CLOUD_URL = "cloud_url"
+        const val PRIVATE_TOKEN = "private_token"
         private const val NOTIFICATION_CHANNEL = "notification_channel"
 
         const val PUBLIC_URL = "https://api.sms-gate.app/mobile/v1"
@@ -101,10 +121,10 @@ class GatewaySettings(
                 }
 
                 PRIVATE_TOKEN -> {
-                    val newValue = it.value?.toString()
+                    val newValue = it.value?.toString()?.ifEmpty { null }
                     val changed = privateToken != newValue
 
-                    storage.set(it.key, newValue)
+                    privateToken = newValue
 
                     changed
                 }

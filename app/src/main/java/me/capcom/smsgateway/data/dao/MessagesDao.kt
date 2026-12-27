@@ -61,7 +61,8 @@ interface MessagesDao {
     @Query("SELECT *, `rowid` FROM message WHERE state = 'Pending' AND (scheduleAt IS NULL OR scheduleAt <= :now) ORDER BY priority DESC, createdAt DESC LIMIT 1")
     fun getPendingLifo(now: Date): MessageWithRecipients?
 
-    @Query("SELECT strftime('%s', MIN(COALESCE(`scheduleAt`, '1970-01-01T00:00:00.000Z'))) * 1000 FROM Message WHERE state = 'Pending'")
+    /** To the millisecond: a worker that starts a moment too early finds nothing to send. */
+    @Query("SELECT CAST(ROUND((julianday(MIN(COALESCE(`scheduleAt`, '1970-01-01T00:00:00.000Z'))) - 2440587.5) * 86400000) AS INTEGER) FROM Message WHERE state = 'Pending'")
     fun nextScheduledTime(): Long?
 
     @Query("SELECT COUNT(*) FROM message WHERE state = 'Pending' AND priority >= :minPriority AND (scheduleAt IS NULL OR scheduleAt <= :now)")

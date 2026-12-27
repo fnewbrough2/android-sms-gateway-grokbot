@@ -17,15 +17,20 @@ import me.capcom.smsgateway.BuildConfig
 import me.capcom.smsgateway.MainActivity
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.helpers.LocaleHelper
+import me.capcom.smsgateway.modules.encryption.EncryptionSettings
 import me.capcom.smsgateway.modules.orchestrator.OrchestratorService
 import me.capcom.smsgateway.ui.grokbot.GrokBotActivity
 import org.koin.android.ext.android.inject
 
 class SettingsFragment : PreferenceFragmentCompat() {
     private val orchestrator: OrchestratorService by inject()
+    private val encryption: EncryptionSettings by inject()
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.root_preferences, rootKey)
+
+        findPreference<EditTextPreference>("encryption.passphrase")
+            ?.edits(encryption::passphrase, encryption::passphrase::set)
 
         findPreference<Preference>("transient.app_version")?.summary =
             "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
@@ -65,6 +70,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
                 it.setSelectAllOnFocus(true)
                 it.selectAll()
             }
+            return SecretPreferenceDialogFragment.show(this, preference)
         }
 
         if (preference.key == "ping.interval_seconds"

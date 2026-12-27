@@ -51,7 +51,7 @@ class MessagesNotificationListener : NotificationListenerService() {
                 sbn.postTime,
                 key,
                 sbn.key,
-                NotificationReplies.sender(this, notification),
+                NotificationReplies.sender(applicationContext, notification),
             )
         } catch (e: Exception) {
             // An exception here would make Android disconnect the listener.
@@ -74,7 +74,11 @@ class MessagesNotificationListener : NotificationListenerService() {
 
         /** Android sometimes doesn't bind the listener again after an app update or a crash. */
         fun ensureBound(context: Context) {
-            if (hasAccess(context)) requestRebind(component(context))
+            try {
+                if (hasAccess(context)) requestRebind(component(context))
+            } catch (e: RuntimeException) {
+                Log.e("NotificationListener", "Can't bind the listener again", e)
+            }
         }
     }
 }
