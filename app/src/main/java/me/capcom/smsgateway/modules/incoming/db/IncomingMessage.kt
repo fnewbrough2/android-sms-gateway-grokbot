@@ -30,4 +30,7 @@ data class IncomingMessage(
     val subscriptionId: Int?,
     val contentPreview: String,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Null for a plain SMS, which has no conversation of its own. */
+    val conversationKey: String? = null,
+    val conversationTitle: String? = null,
 )

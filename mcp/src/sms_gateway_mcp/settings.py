@@ -21,6 +21,11 @@ class GatewaySettings:
         path = self.gbconfig_path
         return f"GatewaySettings(base_url={self.base_url!r}, gbconfig_path={path!r})"
 
+    @property
+    def is_cloud(self) -> bool:
+        """The Local Server has its paths at the origin, a Cloud Server under /3rdparty/v1."""
+        return "/3rdparty" in urlsplit(self.base_url).path
+
     def secret_values(self) -> list[str]:
         import base64
 

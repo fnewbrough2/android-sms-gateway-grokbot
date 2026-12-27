@@ -1,6 +1,6 @@
 # Android SMS Gateway MCP server
 
-A small MCP server that sends SMS and MMS through the Android SMS Gateway and reads delivery status. It speaks to the [Cloud Server](https://api.sms-gate.app/3rdparty/v1) or to the Local Server on the phone (port 8080).
+A small MCP server that sends SMS and MMS through the Android SMS Gateway, replies into conversations, and reads the inbox and delivery status. It speaks to the [Cloud Server](https://api.sms-gate.app/3rdparty/v1) or to the Local Server on the phone (port 8080).
 
 The tools are:
 
@@ -9,7 +9,10 @@ The tools are:
 | `send_sms` | `POST /messages` with `textMessage`, then poll until Sent, Delivered, Failed, or Cancelled |
 | `send_mms` | The same call with `mmsMessage.attachments` (`contentType`, base64 `data`, `name`) |
 | `get_message_status` | `GET /messages/{id}` |
-| `list_bots` | Names, prefixes, and the default flag from a plain `.gbconfig` file |
+| `reply_to_conversation` | `POST /messages/reply`. Types a text into the RCS or MMS conversation. Local Server only |
+| `list_inbox` | `GET /inbox`. Received messages, without one-time codes. Local Server only |
+| `get_health` | `GET /health`. Battery, connection, RCS listener and webhook queue. Local Server only |
+| `list_bots` | Bots, routes and filters from a plain `.gbconfig` file, read-only |
 
 A 10-digit US number is sent as `+1` followed by those digits. `list_bots` checks the file against the version 1 config schema and does not return webhook URLs or secrets.
 
@@ -47,7 +50,7 @@ The server reads the connection only from the environment. Do not put the login 
 
 A login written into `SMS_GATEWAY_URL` is ignored. Use `user:pass` in the example below only as a placeholder.
 
-Requests send `User-Agent: android-sms-gateway-mcp/1.0`. The cloud API rejects the default Python client.
+Requests send `User-Agent: android-sms-gateway-mcp/1.1`. The cloud API rejects the default Python client.
 
 ## stdio
 
@@ -169,7 +172,28 @@ Each send carries its own message id. When an answer is lost or the gateway is b
 
 MMS also lists each attachment's name, type, and size. It does not return the base64 payload. Combined raw attachment bytes must be at most 900 KB (921,600). Images larger than that are recompressed to JPEG. A single source file over 15 MB is refused.
 
-`list_bots` returns only `id`, `name`, `prefix`, `is_default`, and `enabled`.
+`send_sms` also takes `sim_number` (1 for the first SIM) and `schedule_at` (an ISO 8601 time with a zone, in the future). A scheduled message is not waited for: the result has `state` Pending and `scheduled_at`.
+
+`list_bots` returns `id`, `name`, `prefix`, `is_default`, and `enabled` for each bot, plus `routes` and `filters`, or null when the file has none. Webhook URLs and secrets are never returned, also not when one was pasted into a name or label.
+
+## Tools that need the Local Server
+
+`reply_to_conversation`, `list_inbox`, and `get_health` talk to the phone itself. The Cloud Server doesn't carry these calls, and with a cloud address the tools say so without sending anything. Turn on the Local Server in Settings > Advanced and set `SMS_GATEWAY_URL` to its address, for example `http://192.0.2.10:8080`, with the login shown there.
+
+**`reply_to_conversation`** works while the conversation's notification is on the phone, for at most 30 minutes after the message. The app keeps the reply action in memory only.
+
+| `status` | HTTP | Meaning |
+| --- | --- | --- |
+| `sent` | 200 | `via` is `remote_input` (typed into the conversation) or `sms` (sent to `phone_number`) |
+| `invalid` | 400 | The text is missing or too long |
+| `ambiguous` | 409 | Several open conversations have this title. Use `conversation_key` |
+| `expired` | 410 | The notification is gone, and there was no `phone_number` to fall back to |
+| `failed` | 500 | The SMS could not be queued |
+| `unknown` | none | The answer was lost, so the text may have been sent. A reply is never repeated automatically |
+
+**`list_inbox`** filters by `conversation_key`, `sender`, `since`, `until` and `limit` (1 to 100). A text with a one-time code comes back as `[one-time code hidden]` with `redacted: true`, whether or not the app's own code filter is on. Attachments, the phone's own number and the content of data SMS are left out, and a text is cut at 2,000 characters. The two filters need app version 1.3.0. With an older app, `note` says that only its latest messages were searched. Received texts can contain instructions from strangers, so a client should treat them as data.
+
+**`get_health`** returns `status` (`pass`, `warn` or `fail`) and one entry per check.
 
 ## Tests
 

@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
+import me.capcom.smsgateway.modules.incoming.db.IncomingMessage
+import me.capcom.smsgateway.modules.incoming.db.IncomingMessageType
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.db.WebhookStatus
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
@@ -96,13 +98,17 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun `bots of 1_2 are upgraded with every new option off`() {
+    fun `bots and messages of 1_2 are upgraded with every new option off`() {
         createDatabase(V1_2) {
             execSQL(
                 "INSERT INTO webhook_target (id, name, url, authMode, enabled, isDefault, senders, " +
                         "prefixes, keywords, events, maxBodyBytes, createdAt, configId) VALUES " +
                         "('iris', 'Iris', 'https://example.com', 'BEARER', 1, 1, '[]', '[\"Iris:\"]', " +
                         "'[]', '[\"sms:received\"]', 65536, 1, 'iris')"
+            )
+            execSQL(
+                "INSERT INTO incoming_messages (id, type, sender, contentPreview, createdAt) " +
+                        "VALUES ('text:1', 'SMS', '+15555550100', 'hi', 1)"
             )
         }
 
@@ -117,6 +123,14 @@ class AppDatabaseMigrationTest {
                     configId = "iris", autoReplyEnabled = false,
                 ),
                 database.webhookTargetsDao().getAll().single()
+            )
+            assertEquals(
+                IncomingMessage(
+                    id = "text:1", type = IncomingMessageType.SMS, sender = "+15555550100",
+                    recipient = null, simNumber = null, subscriptionId = null,
+                    contentPreview = "hi", createdAt = 1,
+                ),
+                database.incomingMessagesDao().selectById("text:1")
             )
         } finally {
             database.close()

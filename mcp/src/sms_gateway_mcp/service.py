@@ -18,12 +18,16 @@ def send_sms(
     wait_for_sent: bool = True,
     timeout_seconds: int = 30,
     message_id: str | None = None,
+    sim_number: int | None = None,
+    schedule_at: str | None = None,
     *,
     client: GatewayClient | None = None,
 ) -> dict[str, Any]:
     try:
         gateway = client or GatewayClient.from_env()
-        return gateway.send_sms(phone_numbers, text, wait_for_sent, timeout_seconds, message_id)
+        return gateway.send_sms(
+            phone_numbers, text, wait_for_sent, timeout_seconds, message_id, sim_number, schedule_at
+        )
     except GatewayError as exc:
         return {"ok": False, "error": str(exc)}
     except Exception:  # noqa: BLE001 -- the message may contain a credential
@@ -71,6 +75,54 @@ def get_message_status(message_id: str, *, client: GatewayClient | None = None) 
         return {"ok": False, "error": str(exc)}
     except Exception:  # noqa: BLE001 -- the message may contain a credential
         logger.warning("get_message_status failed")
+        return {"ok": False, "error": "The request could not be completed."}
+
+
+def reply_to_conversation(
+    text: str,
+    conversation_key: str | None = None,
+    phone_number: str | None = None,
+    conversation_title: str | None = None,
+    *,
+    client: GatewayClient | None = None,
+) -> dict[str, Any]:
+    try:
+        gateway = client or GatewayClient.from_env()
+        return gateway.reply_to_conversation(text, conversation_key, phone_number, conversation_title)
+    except GatewayError as exc:
+        return {"ok": False, "error": str(exc)}
+    except Exception:  # noqa: BLE001 -- the message may contain a credential
+        logger.warning("reply_to_conversation failed")
+        return {"ok": False, "error": "The request could not be completed."}
+
+
+def list_inbox(
+    conversation_key: str | None = None,
+    sender: str | None = None,
+    limit: int = 20,
+    since: str | None = None,
+    until: str | None = None,
+    *,
+    client: GatewayClient | None = None,
+) -> dict[str, Any]:
+    try:
+        gateway = client or GatewayClient.from_env()
+        return gateway.list_inbox(conversation_key, sender, limit, since, until)
+    except GatewayError as exc:
+        return {"ok": False, "error": str(exc)}
+    except Exception:  # noqa: BLE001 -- the message may contain a credential
+        logger.warning("list_inbox failed")
+        return {"ok": False, "error": "The request could not be completed."}
+
+
+def get_health(*, client: GatewayClient | None = None) -> dict[str, Any]:
+    try:
+        gateway = client or GatewayClient.from_env()
+        return gateway.get_health()
+    except GatewayError as exc:
+        return {"ok": False, "error": str(exc)}
+    except Exception:  # noqa: BLE001 -- the message may contain a credential
+        logger.warning("get_health failed")
         return {"ok": False, "error": "The request could not be completed."}
 
 

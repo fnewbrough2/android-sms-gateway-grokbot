@@ -122,8 +122,11 @@ class InboxRoutes(
                 return@get
             }
 
+            val conversationKey = call.request.queryParameters["conversationKey"]?.trim()?.ifEmpty { null }
+            val sender = call.request.queryParameters["sender"]?.trim()?.ifEmpty { null }
+
             val total = try {
-                incomingMessagesService.count(type, from, to)
+                incomingMessagesService.count(type, from, to, conversationKey, sender)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -135,7 +138,8 @@ class InboxRoutes(
             }
 
             val messages = try {
-                incomingMessagesService.select(type, from, to, limit, offset)
+                incomingMessagesService
+                    .select(type, from, to, limit, offset, conversationKey, sender)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -223,6 +227,8 @@ class InboxRoutes(
         val contentPreview: String,
         val createdAt: Date,
         val attachments: List<AttachmentRef> = emptyList(),
+        val conversationKey: String? = null,
+        val conversationTitle: String? = null,
     )
 
     data class AttachmentRef(
@@ -257,6 +263,8 @@ class InboxRoutes(
         contentPreview = contentPreview,
         createdAt = Date(createdAt),
         attachments = if (includeAttachments) listAttachmentRefs(id) else emptyList(),
+        conversationKey = conversationKey,
+        conversationTitle = conversationTitle,
     )
 }
 

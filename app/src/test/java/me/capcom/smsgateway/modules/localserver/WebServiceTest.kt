@@ -4,6 +4,8 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
 import me.capcom.smsgateway.data.AppDatabase
+import me.capcom.smsgateway.modules.incoming.IncomingMessagesService
+import me.capcom.smsgateway.modules.receiver.data.InboxMessage
 import me.capcom.smsgateway.modules.secrets.SecretStore
 import me.capcom.smsgateway.modules.settings.PreferencesStorage
 import me.capcom.smsgateway.modules.webhooks.WebHooksService
@@ -25,6 +27,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.android.controller.ServiceController
 import java.net.ServerSocket
+import java.util.Date
 
 @RunWith(RobolectricTestRunner::class)
 class WebServiceTest {
@@ -81,6 +84,45 @@ class WebServiceTest {
         assertNull(webhook["secret"])
         assertEquals("whk_from_api", gateway.get<SecretStore>().get(SecretStore.webhook("hook")))
         assertEquals(true, gateway.get<WebHooksService>().hasOwnSecret("hook"))
+    }
+
+    private fun inbox(query: String): List<JsonObject> =
+        client.newCall(request("/inbox?$query").build()).execute().use {
+            assertEquals(200, it.code)
+            val items = JsonParser.parseString(it.body.string()).asJsonArray.map { item -> item.asJsonObject }
+            assertEquals(items.size.toString(), it.header("X-Total-Count"))
+            items
+        }
+
+    @Test
+    fun `the inbox is filtered by conversation and sender`() {
+        val inbox = gateway.get<IncomingMessagesService>()
+        fun rcs(text: String, sender: String, key: String) = inbox.save(
+            InboxMessage.Notification(
+                text, null, false, null, false, sender, Date(1_000),
+                conversationTitle = "Family", conversationKey = key,
+            )
+        )
+        rcs("one", "+15555550100", "conv-1")
+        rcs("two", "Ada", "conv-1")
+        rcs("three", "+15555550100", "conv-2")
+        inbox.save(InboxMessage.Text("four", "(555) 555-0100", Date(2_000), null))
+        inbox.save(InboxMessage.Text("five", "55501", Date(3_000), null))
+
+        fun texts(query: String) = inbox(query).map { it["contentPreview"].asString }.toSet()
+        assertEquals(5, inbox("").size)
+        assertEquals(setOf("one", "two"), texts("conversationKey=conv-1"))
+        assertEquals(setOf("one"), texts("conversationKey=conv-1&sender=555-555-0100"))
+        assertEquals(setOf("one", "three", "four"), texts("sender=%2B15555550100"))
+        assertEquals(setOf("two"), texts("sender=ada"))
+        assertEquals(setOf("five"), texts("sender=55501"))
+        assertEquals("a short code is no ending of a number", emptySet<String>(), texts("sender=50100"))
+        assertEquals(emptySet<String>(), texts("sender=%25"))
+
+        val message = inbox("conversationKey=conv-2").single()
+        assertEquals("conv-2", message["conversationKey"].asString)
+        assertEquals("Family", message["conversationTitle"].asString)
+        assertNull(inbox("sender=55501").single()["conversationKey"])
     }
 
     private fun postToken(scopes: List<String>, token: String? = null): Pair<Int, JsonObject> {

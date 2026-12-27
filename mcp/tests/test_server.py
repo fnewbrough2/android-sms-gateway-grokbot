@@ -12,13 +12,35 @@ from sms_gateway_mcp.server import ServeOptions, http_app, main, mcp, serve_opti
 class RegisteredToolsTest(unittest.TestCase):
     def test_tool_names_and_schemas(self):
         tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
-        self.assertEqual(set(tools), {"send_sms", "send_mms", "get_message_status", "list_bots"})
+        self.assertEqual(
+            set(tools),
+            {
+                "send_sms",
+                "send_mms",
+                "get_message_status",
+                "reply_to_conversation",
+                "list_inbox",
+                "get_health",
+                "list_bots",
+            },
+        )
+        for name in ("reply_to_conversation", "list_inbox", "get_health"):
+            self.assertIn("Needs the Local Server", tools[name].description)
+        for detail in ("30 minutes", "410", "normal SMS"):
+            self.assertIn(detail, tools["reply_to_conversation"].description)
+        self.assertEqual(tools["reply_to_conversation"].input_schema["required"], ["text"])
+        inbox = tools["list_inbox"].input_schema
+        self.assertNotIn("required", inbox)
+        self.assertEqual(set(inbox["properties"]), {"conversation_key", "sender", "limit", "since", "until"})
+        self.assertEqual(tools["get_health"].input_schema.get("properties", {}), {})
 
         sms = tools["send_sms"].input_schema
         self.assertEqual(sms["properties"]["phone_numbers"]["type"], "array")
         self.assertEqual(sms["properties"]["text"]["type"], "string")
         self.assertEqual(sms["properties"]["wait_for_sent"]["default"], True)
         self.assertEqual(sms["properties"]["timeout_seconds"]["default"], 30)
+        self.assertIn("sim_number", sms["properties"])
+        self.assertIn("schedule_at", sms["properties"])
         self.assertEqual(sms["required"], ["phone_numbers", "text"])
 
         mms = tools["send_mms"].input_schema
@@ -37,7 +59,19 @@ class RegisteredToolsTest(unittest.TestCase):
 
         with mock.patch("sms_gateway_mcp.server.deliver_sms", return_value={"ok": True}) as send:
             self.assertEqual(server.send_sms(["5555550100"], "hi", False, 5), {"ok": True})
-        send.assert_called_once_with(["5555550100"], "hi", False, 5, None)
+        send.assert_called_once_with(["5555550100"], "hi", False, 5, None, None, None)
+
+        with mock.patch("sms_gateway_mcp.server.deliver_reply", return_value={"ok": True}) as reply:
+            server.reply_to_conversation("hi", "conv-1", "+15555550100", "Family")
+        reply.assert_called_once_with("hi", "conv-1", "+15555550100", "Family")
+
+        with mock.patch("sms_gateway_mcp.server.read_inbox", return_value={"ok": True}) as read:
+            server.list_inbox("conv-1", "Ada", 5, "a", "b")
+        read.assert_called_once_with("conv-1", "Ada", 5, "a", "b")
+
+        with mock.patch("sms_gateway_mcp.server.fetch_health", return_value={"ok": True}) as fetch:
+            server.get_health()
+        fetch.assert_called_once_with()
 
         with mock.patch("sms_gateway_mcp.server.deliver_mms", return_value={"ok": True}) as send:
             server.send_mms(["5555550100"], "hi", ["note.pdf"], "Sub", False, 9, "msg0100")

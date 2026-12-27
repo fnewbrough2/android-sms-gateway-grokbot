@@ -301,7 +301,7 @@ A failed delivery is repeated after 5 s, 10 s, 20 s and so on, up to 6 hours apa
 
 **Local server** offers the same API on port 8080 of the phone. It is off by default. While the phone sleeps, it may answer late. Turn it on in **Settings > Advanced**. The addresses and the login are under "Local Server…" there. Android 17 needs a permission for that and asks for it when the gateway starts. It is worded as access to "nearby devices". The API is described in the app's own `/docs` page. New fields for webhooks are `authMode` and `secret`, which is never returned.
 
-**MCP.** [mcp/README.md](mcp/README.md) is a Python server for Cursor, Claude Desktop, Claude Code, and other MCP clients. It sends SMS and MMS through the Cloud Server or the Local Server and reads delivery status. The login stays in environment variables.
+**MCP.** [mcp/README.md](mcp/README.md) is a Python server for Cursor, Claude Desktop, Claude Code, and other MCP clients. It sends SMS and MMS through the Cloud Server or the Local Server and reads delivery status. With the Local Server it also replies into conversations and reads the inbox and the health report. The login stays in environment variables.
 
 **Replies in the bot's answer.** A bot with **Let this bot reply** turned on can answer a webhook with `{"reply": "text"}`. The phone types the text into the conversation that the message came from, also in Cloud mode and in RCS and MMS groups. It is off by default. See [MMS](docs/MMS.md#in-the-bots-answer).
 

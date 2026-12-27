@@ -46,6 +46,8 @@ class IncomingMessagesService(
             subscriptionId = message.subscriptionId,
             contentPreview = preview ?: message.toPreview(),
             createdAt = message.date.time,
+            conversationKey = (message as? InboxMessage.Notification)?.conversationKey,
+            conversationTitle = (message as? InboxMessage.Notification)?.conversationTitle,
         ).also {
             try {
                 repository.insert(it)
@@ -126,8 +128,14 @@ class IncomingMessagesService(
         }
     }
 
-    suspend fun count(type: IncomingMessageType?, from: Long, to: Long): Int {
-        return repository.count(type, from, to)
+    suspend fun count(
+        type: IncomingMessageType?,
+        from: Long,
+        to: Long,
+        conversationKey: String? = null,
+        sender: String? = null,
+    ): Int {
+        return repository.count(type, from, to, conversationKey, sender)
     }
 
     suspend fun select(
@@ -135,9 +143,11 @@ class IncomingMessagesService(
         from: Long,
         to: Long,
         limit: Int,
-        offset: Int
+        offset: Int,
+        conversationKey: String? = null,
+        sender: String? = null,
     ): List<IncomingMessage> {
-        return repository.select(type, from, to, limit, offset)
+        return repository.select(type, from, to, limit, offset, conversationKey, sender)
     }
 
     fun getById(id: String): IncomingMessage? {

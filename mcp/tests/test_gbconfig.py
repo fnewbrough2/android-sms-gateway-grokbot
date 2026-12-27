@@ -34,10 +34,74 @@ class ListBotsTest(unittest.TestCase):
                 {"id": "juno", "name": "Juno", "prefix": "juno:", "is_default": False, "enabled": True},
             ],
         )
+        self.assertEqual(
+            result["routes"],
+            [
+                {
+                    "type": "contact",
+                    "bot": "atlas",
+                    "phone": "+1-555-555-0100",
+                    "label": "Example Contact",
+                    "title": None,
+                    "conversation_key": None,
+                    "enabled": False,
+                },
+                {
+                    "type": "group",
+                    "bot": "juno",
+                    "phone": None,
+                    "label": None,
+                    "title": "Example Group",
+                    "conversation_key": "example-group-1",
+                    "enabled": True,
+                },
+            ],
+        )
+        self.assertEqual(
+            result["filters"],
+            {
+                "allowed_senders": [],
+                "drop_otp": True,
+                "dedup_window_seconds": 30,
+                "unmatched_policy": None,
+                "ignore_self_echo": None,
+                "rules": None,
+            },
+        )
         dumped = json.dumps(result)
         self.assertNotIn("example.com", dumped)
         self.assertNotIn("webhook", dumped.lower())
         self.assertNotIn("secret", dumped.lower())
+
+    def test_filter_rules_are_listed(self):
+        rules = FIXTURE.with_name("v1-with-filter-rules.json")
+        filters = list_bots(env={"SMS_GATEWAY_GBCONFIG_PATH": str(rules)})["filters"]
+        self.assertEqual(filters["unmatched_policy"], "drop_unmatched")
+        self.assertEqual(len(filters["rules"]), 4)
+        self.assertEqual(set(filters["rules"][0]), {"action", "match", "value", "label", "enabled"})
+
+    def test_a_file_without_routes_and_filters_says_so(self):
+        plain = FIXTURE.with_name("v1-bots-only.json")
+        result = list_bots(env={"SMS_GATEWAY_GBCONFIG_PATH": str(plain)})
+        self.assertIsNone(result["routes"])
+        self.assertIsNone(result["filters"])
+
+    def test_keys_and_addresses_are_removed_from_every_field(self):
+        config = {
+            "version": 1,
+            "bots": [{"id": "atlas", "name": f"Atlas {SECRET}", "webhookUrl": WEBHOOK, "secret": SECRET}],
+            "routes": [
+                {"type": "contact", "phone": "+15555550100", "bot": "atlas", "label": WEBHOOK, "note": SECRET}
+            ],
+            "filters": {"rules": [{"action": "block", "match": "keyword", "value": SECRET, "x": SECRET}], "y": SECRET},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = write_config(directory, config)
+            result = list_bots_tool(env={"SMS_GATEWAY_GBCONFIG_PATH": str(path)})
+        self.assertTrue(result["ok"])
+        dumped = json.dumps(result)
+        self.assertNotIn(SECRET, dumped)
+        self.assertNotIn("example.com", dumped)
 
     def test_strips_webhook_urls_and_secrets(self):
         config = {
