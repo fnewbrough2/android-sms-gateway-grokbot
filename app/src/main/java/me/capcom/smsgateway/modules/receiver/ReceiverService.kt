@@ -26,6 +26,9 @@ import me.capcom.smsgateway.modules.receiver.data.InboxMessage
 import me.capcom.smsgateway.modules.receiver.dedup.MessageChannel
 import me.capcom.smsgateway.modules.receiver.dedup.MessageDeduplicator
 import me.capcom.smsgateway.modules.receiver.dedup.MessageFingerprint
+import me.capcom.smsgateway.modules.routing.ConversationReplyRegistry
+import me.capcom.smsgateway.modules.routing.LinkedConversation
+import me.capcom.smsgateway.modules.routing.MmsThreadLinks
 import me.capcom.smsgateway.modules.webhooks.WebHooksService
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
 import me.capcom.smsgateway.modules.webhooks.payload.MmsBatchDownloadedPayload
@@ -48,6 +51,9 @@ class ReceiverService : KoinComponent {
 
     private val filterSettings: FilterSettings by inject()
     private val database: AppDatabase by inject()
+    private val threads: MmsThreadLinks by inject()
+    private val replies: ConversationReplyRegistry by inject()
+    private val mmsInbox: MmsInbox by inject()
 
     /** Every channel runs on its own thread, and checking and saving have to be one step. */
     private val lock = Mutex()
@@ -109,9 +115,9 @@ class ReceiverService : KoinComponent {
                     .flatMap { it.chunked(BATCH_SIZE) }
                     .forEach { chunk ->
                         saveAndQueue(context) {
-                            val payloads = chunk.mapNotNull { accept(context, it, channel = null) }
-                            emitBatchWebhooks(context, payloads)
-                            payloads.isNotEmpty()
+                            val accepted = chunk.mapNotNull { accept(context, it, channel = null) }
+                            emitBatchWebhooks(context, accepted)
+                            accepted.isNotEmpty()
                         }
                     }
             }
@@ -155,14 +161,18 @@ class ReceiverService : KoinComponent {
             )
         )
 
-        val payload = accept(context, message, channel)
-        val forward = payload != null && triggerWebhooks
+        val accepted = accept(context, message, channel)
+        val forward = accepted != null && triggerWebhooks
 
-        if (payload != null && forward) {
-            webHooksService.queue(context, payload.first, payload.second, message.facts())
+        if (accepted != null && forward) {
+            val facts = message.facts()
+            val trace = webHooksService.queue(context, accepted.event, accepted.payload, facts) {
+                incomingMessagesService.recentBefore(accepted.id, message.date.time, facts)
+            }
+            incomingMessagesService.setTrace(listOf(accepted.id), trace)
         }
 
-        if (payload != null) {
+        if (accepted != null) {
             logsService.insert(
                 LogEntry.Priority.DEBUG,
                 MODULE_NAME,
@@ -193,12 +203,15 @@ class ReceiverService : KoinComponent {
         if (queued) webHooksService.sendQueued(context)
     }
 
+    /** @property id of the message in the list of incoming messages */
+    private class Accepted(val id: String, val event: WebHookEvent, val payload: Any)
+
     /** Filters, deduplicates and saves a message. Returns null when it must not be forwarded. */
     private fun accept(
         context: Context,
         message: InboxMessage,
         channel: MessageChannel?,
-    ): Pair<WebHookEvent, Any>? {
+    ): Accepted? {
         val dropReason = MessageFilter.check(filterSettings.rules, message.facts())
 
         val simSlotIndex = message.subscriptionId?.let {
@@ -232,6 +245,7 @@ class ReceiverService : KoinComponent {
         val verdict = channel?.takeIf { message !is InboxMessage.MmsHeaders }
             ?.let { deduplicator.check(it, message.fingerprint()) }
         val isDuplicate = verdict?.isDuplicate == true
+        verdict?.group?.let { linkGroups(message, it) }
 
         // The cloud inbox takes no notifications, so the SMS or MMS copy of one is still missing.
         if (verdict == null || (verdict.seenOn - MessageChannel.Notification).isEmpty()) upload()
@@ -245,8 +259,10 @@ class ReceiverService : KoinComponent {
 
         val incoming = incomingMessagesService.save(
             message,
+            linkedTitle = (message as? InboxMessage.MMS)?.group?.let { threads.find(it.key)?.title },
             preview = context.getString(R.string.one_time_code_hidden)
                 .takeIf { dropReason == DropReason.OneTimeCode },
+            dropReason = dropReason ?: DropReason.Duplicate.takeIf { isDuplicate },
         )
 
         if (dropReason != null) {
@@ -254,11 +270,11 @@ class ReceiverService : KoinComponent {
             return null
         }
         if (isDuplicate) {
-            logDropped(message, "it was already received another way")
+            logDropped(message, DropReason.Duplicate.description)
             return null
         }
 
-        return when (message) {
+        val (event, payload) = when (message) {
             is InboxMessage.Text -> WebHookEvent.SmsReceived to SmsEventPayload.SmsReceived(
                 messageId = message.hashCode().toUInt().toString(16),
                 message = message.text,
@@ -324,8 +340,25 @@ class ReceiverService : KoinComponent {
                     )
                 },
                 receivedAt = message.date,
+                conversationTitle = incoming.conversationTitle,
+                isGroupConversation = message.group?.let { true },
+                conversationKey = incoming.conversationKey,
+                replyCapable = message.group?.let { canReply(it) },
             )
         }
+        return Accepted(incoming.id, event, payload)
+    }
+
+    /** Both copies of a message are in the same group, so its two names belong together. */
+    private fun linkGroups(message: InboxMessage, other: LinkedConversation) {
+        val own = message.group() ?: return
+        val (mms, notification) = if (MmsGroup.isKey(own.key)) own to other else other to own
+        if (MmsGroup.isKey(mms.key) && !MmsGroup.isKey(notification.key)) threads.link(mms.key, notification)
+    }
+
+    private fun canReply(group: MmsGroup): Boolean {
+        val key = threads.find(group.key)?.key ?: return false
+        return replies.find(key, null) is ConversationReplyRegistry.Match.Found
     }
 
     private fun uploadToInbox(
@@ -382,9 +415,22 @@ class ReceiverService : KoinComponent {
     private fun InboxMessage.facts() = MessageFacts(
         sender = address,
         senderName = (this as? InboxMessage.Notification)?.senderName,
-        conversationTitle = (this as? InboxMessage.Notification)?.conversationTitle,
-        isGroupConversation = (this as? InboxMessage.Notification)?.isGroup == true,
-        conversationKey = (this as? InboxMessage.Notification)?.conversationKey,
+        conversationTitle = when (this) {
+            is InboxMessage.Notification -> conversationTitle
+            is InboxMessage.MMS -> group?.title
+            else -> null
+        },
+        isGroupConversation = when (this) {
+            is InboxMessage.Notification -> isGroup
+            is InboxMessage.MMS -> group != null
+            else -> false
+        },
+        conversationKey = when (this) {
+            is InboxMessage.Notification -> conversationKey
+            is InboxMessage.MMS -> group?.key
+            else -> null
+        },
+        linked = (this as? InboxMessage.MMS)?.group?.let { threads.find(it.key) },
         text = when (this) {
             is InboxMessage.Text -> text
             is InboxMessage.Notification -> text
@@ -393,6 +439,14 @@ class ReceiverService : KoinComponent {
             is InboxMessage.Data -> null
         },
     )
+
+    private fun InboxMessage.group(): LinkedConversation? = when (this) {
+        is InboxMessage.MMS -> group?.let { LinkedConversation(it.key, it.title) }
+        is InboxMessage.Notification -> conversationKey?.takeIf { isGroup }
+            ?.let { LinkedConversation(it, conversationTitle ?: groupName) }
+
+        else -> null
+    }
 
     private fun InboxMessage.fingerprint() = MessageFingerprint(
         sender = address,
@@ -409,18 +463,18 @@ class ReceiverService : KoinComponent {
             is InboxMessage.Notification -> hasMedia
             else -> false
         },
+        group = group(),
     )
 
     private suspend fun emitBatchWebhooks(
         context: Context,
-        payloads: List<Pair<WebHookEvent, Any>>,
+        accepted: List<Accepted>,
     ) {
-        val grouped = payloads.groupBy { it.first }
+        val grouped = accepted.groupBy { it.event }
 
         grouped.forEach { (eventType, items) ->
-            val batchPayloads = items.map { it.second }
-
-            batchPayloads.chunked(BATCH_SIZE).forEach { chunk ->
+            items.chunked(BATCH_SIZE).forEach { batch ->
+                val chunk = batch.map { it.payload }
                 @Suppress("UNCHECKED_CAST")
                 val batchPayload = when (eventType) {
                     WebHookEvent.SmsReceived -> SmsBatchReceivedPayload(
@@ -450,7 +504,8 @@ class ReceiverService : KoinComponent {
                     }
                 }
 
-                webHooksService.queue(context, eventType.batchEvent(), batchPayload)
+                val trace = webHooksService.queue(context, eventType.batchEvent(), batchPayload)
+                incomingMessagesService.setTrace(batch.map { it.id }, trace)
             }
         }
     }
@@ -573,24 +628,7 @@ class ReceiverService : KoinComponent {
                     receiverSettings.mmsMaxInlineAttachmentBytes,
                 ) ?: continue
 
-                val inboxMessage = InboxMessage.MMS(
-                    messageId = mmsId.toString(),
-                    body = message.body,
-                    subject = message.subject,
-                    attachments = message.attachments.map {
-                        InboxMessage.MMS.Attachment(
-                            partId = it.partId,
-                            contentType = it.contentType,
-                            name = it.name,
-                            size = it.size,
-                            data = it.data,
-                            omitted = it.omitted,
-                        )
-                    },
-                    address = message.sender,
-                    date = message.date,
-                    subscriptionId = message.subscriptionId
-                )
+                val inboxMessage = mmsInbox.toInboxMessage(message)
 
                 val inlineBytes = inboxMessage.attachments.sumOf { it.data?.length?.toLong() ?: 0L }
                 if (inlineBytes > inlineBudget) {
@@ -637,6 +675,7 @@ class ReceiverService : KoinComponent {
             address = address,
             date = date,
             subscriptionId = subscriptionId,
+            group = group,
         )
     }
 

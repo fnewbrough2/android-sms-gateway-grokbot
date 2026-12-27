@@ -61,7 +61,7 @@ class ConfigImporterTest {
 
     private fun route(text: String) = MessageRouter
         .route(WebHookEvent.SmsReceived, MessageFacts("+15550000000", null, text), targets.getAll())
-        .map { it.name }
+        .map { it.bot.name }
 
     @Test
     fun `an update keeps the stored secret and everything the file doesn't mention`() {
@@ -90,6 +90,59 @@ class ConfigImporterTest {
         assertEquals(PlannedBot.Key.Stored, plan.bots.single().key)
         assertTrue(plan.bots.single().usesStoredKeyElsewhere)
         assertEquals(0 to 1, plan.newBots to plan.updatedBots)
+    }
+
+    @Test
+    fun `a bot replies only after the file or the user turned it on`() {
+        fun atlas(option: String) =
+            """{"id": "atlas", "name": "Atlas", "webhookUrl": "https://example.com/1"$option}"""
+
+        import(atlas(""))
+        assertFalse(named("Atlas").autoReplyEnabled)
+
+        import(atlas(""", "autoReplyEnabled": true"""))
+        assertTrue(named("Atlas").autoReplyEnabled)
+
+        import(atlas(""))
+        assertTrue("a file that doesn't mention it changes nothing", named("Atlas").autoReplyEnabled)
+    }
+
+    @Test
+    fun `rules of a bot are imported, kept and removed`() {
+        fun atlas(options: String) =
+            """{"id": "atlas", "name": "Atlas", "webhookUrl": "https://example.com/1"$options}"""
+
+        import(
+            atlas(
+                """, "prefix": "atlas:", "morePrefixes": ["A:"], "senders": ["Ada", ""], "keywords": ["urgent"],
+                "events": ["sms:sent"], "maxBodyBytes": 65536, "includeRecent": true"""
+            )
+        )
+        val atlas = named("Atlas")
+        assertEquals(listOf("atlas:", "A:"), atlas.prefixes)
+        assertEquals(listOf("Ada") to listOf("urgent"), atlas.senders to atlas.keywords)
+        assertEquals(listOf("sms:sent"), atlas.events)
+        assertEquals(65536 to true, atlas.maxBodyBytes to atlas.includeRecent)
+
+        import(atlas(""))
+        assertEquals(atlas, named("Atlas"))
+
+        import(atlas(""", "morePrefixes": [], "senders": [], "keywords": []"""))
+        assertEquals(atlas.copy(prefixes = listOf("atlas:"), senders = emptyList(), keywords = emptyList()), named("Atlas"))
+    }
+
+    @Test
+    fun `limits of a bot are imported and kept`() {
+        fun atlas(option: String) =
+            """{"id": "atlas", "name": "Atlas", "webhookUrl": "https://example.com/1"$option}"""
+
+        import(atlas(""))
+        assertEquals(0 to 0, named("Atlas").run { maxDeliveriesPerHour to coalesceWindowSeconds })
+        import(atlas(""", "maxDeliveriesPerHour": 180, "coalesceWindowSeconds": 10"""))
+        import(atlas(""))
+        assertEquals(180 to 10, named("Atlas").run { maxDeliveriesPerHour to coalesceWindowSeconds })
+        import(atlas(""", "maxDeliveriesPerHour": 0"""))
+        assertEquals(0 to 10, named("Atlas").run { maxDeliveriesPerHour to coalesceWindowSeconds })
     }
 
     @Test
@@ -326,7 +379,7 @@ class ConfigImporterTest {
             MessageFacts(sender, text = text),
             targets.getAll(),
             routing.getAll(),
-        ).map { it.name }
+        ).map { it.bot.name }
         assertEquals(listOf("Juno"), routed("hello", "+15555550100"))
         assertEquals(listOf("Atlas"), routed("atlas: hello", "+15555550100"))
     }
@@ -366,7 +419,7 @@ class ConfigImporterTest {
             targetsNow,
             filters = saved.getAll(),
             policy = filters.unmatchedPolicy,
-        ).map { it.name }
+        ).map { it.bot.name }
         assertEquals(emptyList<String>(), routed("+15555550199", "hello"))
         assertEquals(listOf("Atlas"), routed("555-555-0102", "hello"))
         assertEquals(emptyList<String>(), routed("555-555-0102", "promo code"))

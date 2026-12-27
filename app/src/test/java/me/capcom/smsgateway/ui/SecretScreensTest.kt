@@ -13,6 +13,7 @@ import me.capcom.smsgateway.modules.localserver.LocalServerSettings
 import me.capcom.smsgateway.testing.GatewayRule
 import me.capcom.smsgateway.ui.dialogs.PasswordPromptDialogFragment
 import me.capcom.smsgateway.ui.grokbot.SetSecretDialogFragment
+import me.capcom.smsgateway.ui.grokbot.configexport.ConfigExportDialogFragment
 import me.capcom.smsgateway.ui.settings.CloudServerSettingsFragment
 import me.capcom.smsgateway.ui.settings.LocalServerSettingsFragment
 import org.junit.Assert.assertEquals
@@ -97,6 +98,7 @@ class SecretScreensTest {
         listOf(
             PasswordPromptDialogFragment.newInstance(),
             SetSecretDialogFragment.newInstance("1", "/atlas"),
+            ConfigExportDialogFragment(),
         ).forEach {
             it.showNow(activity().supportFragmentManager, null)
             assertHidden(it)

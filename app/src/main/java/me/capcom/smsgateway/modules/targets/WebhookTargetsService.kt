@@ -128,6 +128,20 @@ class WebhookTargetsService(
     companion object {
         const val DEFAULT_NAME = "Grok Bot"
 
+        /** Everything a bot can listen to. */
+        val EVENTS = listOf(
+            WebHookEvent.SmsReceived,
+            WebHookEvent.MmsDownloaded,
+            WebHookEvent.MmsReceived,
+            WebHookEvent.SmsSent,
+            WebHookEvent.SmsDelivered,
+            WebHookEvent.SmsFailed,
+            WebHookEvent.SmsCancelled,
+            WebHookEvent.SmsDataReceived,
+            WebHookEvent.SystemPing,
+            WebHookEvent.AppStarted,
+        )
+
         /** RCS messages are sent as `sms:received` with `source` set to `rcs_notification`. */
         val DEFAULT_EVENTS = listOf(
             WebHookEvent.SmsReceived.value,

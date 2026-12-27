@@ -7,6 +7,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.time.Duration
 import java.time.ZonedDateTime
@@ -20,6 +21,8 @@ data class WebhookRequest(
     val body: ByteArray,
     /** The same for every retry, so a receiver can drop repeats of a delivery it already got. */
     val deliveryId: String,
+    /** Reads the JSON body of a 2xx answer into [DeliveryResult.responseBody]. */
+    val readsResponse: Boolean = false,
 )
 
 data class DeliveryResult(
@@ -29,6 +32,8 @@ data class DeliveryResult(
     val error: String?,
     val retryAfterMs: Long? = null,
     val retryable: Boolean = true,
+    /** Only for a request with [WebhookRequest.readsResponse] that got a small JSON answer. */
+    val responseBody: String? = null,
 ) {
     val isSuccess: Boolean
         get() = error == null
@@ -72,7 +77,8 @@ class WebhookSender(
                 val latency = elapsedMs()
                 val code = response.code
                 if (response.isSuccessful) {
-                    return DeliveryResult(code, latency, null)
+                    val body = if (request.readsResponse) readJson(response) else null
+                    return DeliveryResult(code, latency, null, responseBody = body)
                 }
 
                 val detail = runCatching { response.peekBody(ERROR_BODY_BYTES).string() }
@@ -93,6 +99,20 @@ class WebhookSender(
         }
     }
 
+    /**
+     * The request already got through, so nothing that goes wrong here may count as a failure and
+     * send it again. A larger body is ignored as a whole.
+     */
+    private fun readJson(response: Response): String? = try {
+        val type = response.body.contentType()
+        val isJson = type == null || type.subtype == "json" || type.subtype.endsWith("+json")
+        val source = response.body.source()
+        if (!isJson || source.request(MAX_RESPONSE_BYTES + 1L)) null
+        else source.readUtf8().ifBlank { null }
+    } catch (e: IOException) {
+        null
+    }
+
     private fun describe(e: IOException, url: HttpUrl): String =
         "${e.javaClass.simpleName}: ${e.message ?: "no details"}"
             .replace(url.toString(), WebhookUrls.redact(url.toString()))
@@ -102,6 +122,7 @@ class WebhookSender(
         private val JSON = "application/json; charset=utf-8".toMediaType()
         private val WHITESPACE = Regex("\\s+")
         private const val ERROR_BODY_BYTES = 300L
+        const val MAX_RESPONSE_BYTES = 16 * 1024
 
         /** Sending the same request again can't change these answers. */
         private val PERMANENT_CODES = setOf(400, 405, 410, 413, 414, 415, 422)

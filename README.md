@@ -92,12 +92,31 @@ If a bot has sender rules, the sender has to match. If it has text rules, one pr
 
 A prefix ends where its word ends: `atlas` matches `Atlas: hi` and `atlas, hi`, but not `atlases: hi`.
 
+### Limits per bot
+
+Both are off until you set them in the bot's **Options** or in the config file.
+
+- **Largest number of requests per hour.** The bot gets at most this many requests in any 60 minutes. Test pings and retries count too. More messages wait in the queue and are sent when the hour allows it. Other bots are not held up. For Grok Bot, 180 stays below its [200 runs per hour](#limits-you-should-know).
+- **Collect text messages for seconds.** The first text waits this long, up to 60 seconds. All texts for the bot that arrive in the meantime, SMS and RCS, go out in one signed request, up to 100 and up to the bot's *Largest request*. The event is then `sms:batch:received`, and `payload.messages` is a list of what `payload` is in `sms:received`. A text that is alone still arrives as `sms:received`. MMS are never collected. Texts that wait for the hourly limit are joined the same way.
+
+A receiver that only knows `sms:received` ignores the batch, so change it before you turn this on.
+
+### Earlier messages
+
+With **Send earlier messages along** in the bot's **Options**, `sms:received` gets a list `recent` with up to 5 earlier messages of the same conversation from the 24 hours before, oldest first:
+
+```json
+"recent": [{ "sender": "+15555550100", "text": "Are you free at 7?", "receivedAt": "2026-12-27T17:31:00.000+00:00" }]
+```
+
+It is off by default, because the bot then also sees messages that went to another bot. Messages that a filter dropped are never in it. Each text is cut to 300 characters. SMS and RCS messages of the same person are two conversations unless both came without a conversation key. When the request would exceed the bot's *Largest request*, the oldest entries are left out. `recent` is missing when there is nothing to send.
+
 ### Routing rules
 
 Grok Bot > **Routing rules** maps a person or a group thread to one bot. The phone decides in this order, for every inbound SMS, MMS and RCS message:
 
 1. **A prefix wins.** `Juno: hi` goes to Juno even when that contact, or that group, is mapped to Atlas.
-2. **A contact or group rule.** The message goes straight to the bot on the rule, with no prefix. A phone number matches however it is written: `+15555550100`, `555-555-0100` and `15555550100` are the same number. A group title matches ignoring case and surrounding spaces. A conversation key, when you set one, matches that thread even if the title changes. In a group, the thread rule wins over a contact rule for someone in the group.
+2. **A contact or group rule.** The message goes straight to the bot on the rule, with no prefix. A phone number matches however it is written: `+15555550100`, `555-555-0100` and `15555550100` are the same number. A group title matches ignoring case and surrounding spaces. A conversation key, when you set one, matches that thread even if the title changes. In a group, the thread rule wins over a contact rule for someone in the group. MMS groups work too, see [MMS groups](docs/MMS.md#mms-groups) for their title and key.
 3. **The default bot** gets what matched neither, unless Webhook filters is set to drop unmatched messages.
 
 A rule can be turned off without deleting it. Off rules are ignored. Deleting a bot deletes its rules.
@@ -133,6 +152,15 @@ A preview shows which bots are new or updated before anything changes. Every imp
 - A bot without a `secret` in the file keeps the key that is stored on the phone. If its address changes at the same time, the preview says so, because the stored key will be sent to, or used for, the new address.
 - Bots and settings that the file doesn't mention stay as they are. Only the default moves when the file names another default bot.
 - A new bot without a key is marked **Needs secret**. Tap **Set secret** to enter it.
+
+### Export
+
+**Export bots, routes and filters** on the Grok Bot tab writes a config with everything that this phone has. You choose the place in Android's file dialog, for example Google Drive. The app never exports by itself, and never into `Documents/GrokBot`.
+
+- **Without keys** writes `grok-bots.gbconfig`. Every `secret` in it is empty. The file is still private: it has the webhook addresses, phone numbers, group names and filters in readable form.
+- **With keys, encrypted** writes `grok-bots.gbconfig.enc` with the passphrase you type twice, at least 12 characters. Use it as a backup or to move to a new phone. The file has the format described under [Make a config file](#make-a-config-file), so `tools/gbconfig_gen.py verify` reads it too.
+
+Imported on the same phone, an export updates the bots it came from. App versions before 1.3 import it as well, but ignore the fields that are new, and refuse a bot with the auth mode `legacy-smsgate`.
 
 ### Config Sync
 
@@ -205,7 +233,22 @@ For a download address, the same limits apply, and only `https://` is allowed, a
 }
 ```
 
-`authMode` is `hmac-sha256` or `bearer`. An empty `allowedSenders` allows everyone. `routes` and `filters.rules` are optional. `bot` is the bot's `id`. Leave `routes` or `filters` out and an older file still imports. The keys go into a second file, `{"atlas": "whk_…"}`.
+`authMode` is `hmac-sha256`, `bearer` or `legacy-smsgate`. An empty `allowedSenders` allows everyone. `routes` and `filters.rules` are optional. `bot` is the bot's `id`. Leave `routes` or `filters` out and an older file still imports. The keys go into a second file, `{"atlas": "whk_…"}`.
+
+A bot can have these optional fields. Without them, a new bot gets the default and a bot on the phone keeps its setting:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `autoReplyEnabled` | `false` | [Types the reply in the bot's answer into the conversation](docs/MMS.md#in-the-bots-answer) |
+| `maxDeliveriesPerHour` | `0`, no limit | [Requests in any 60 minutes](#limits-per-bot), up to 3600 |
+| `coalesceWindowSeconds` | `0`, off | [Collects texts into one request](#limits-per-bot), up to 60 seconds |
+| `includeRecent` | `false` | [Adds the last messages of the conversation](#earlier-messages) |
+| `maxBodyBytes` | `1048576` | Largest request in bytes, 16384 to 52428800 |
+| `events` | `sms:received`, `mms:downloaded` | What the bot gets. The [schema](schemas/gbconfig.v1.schema.json) lists all of them |
+| `senders`, `keywords` | empty | The bot's [rules](#bots-rules-and-filters). `[]` removes the ones on the phone |
+| `morePrefixes` | empty | Prefixes beside `prefix`. With this list, the bot has exactly these |
+
+`filters` can also have the lists `blockedSenders`, `blockedKeywords`, `requiredPrefixes` and `requiredKeywords`, and `dropShortCodes`. They are the ones under Grok Bot > Filters. A list in the file replaces the one on the phone.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
@@ -256,13 +299,15 @@ The signature covers the exact bytes of the request body. Redirects are not foll
     "recipient": "+15557654321",
     "simNumber": 1,
     "receivedAt": "2026-12-22T19:07:03.000Z",
-    "source": "sms_received"
+    "source": "sms_received",
+    "routedBy": "prefix"
   }
 }
 ```
 
 - `deviceId` is the phone model, or the ID from Cloud or Local Server mode once you have used one of them.
 - `source` is `sms_received` for SMS and `rcs_notification` for messages read from Google Messages or Samsung Messages.
+- `routedBy` is why this bot got the message: `prefix`, `keyword_rule`, `sender_rule`, `contact_rule`, `group_rule`, `allowlist` or `default`. Webhooks registered through the API don't have it.
 - RCS messages can also have `senderName`, `isGroup`, `groupName` and `hasMedia`. `sender` is the contact's name when no number is known.
 - Group and RCS notifications add `conversationTitle`, `isGroupConversation`, `conversationKey` and `replyCapable`. They are omitted when the message has none of that. The signature is still HMAC-SHA256 over the bytes that are sent, including these fields when they are present. `conversationKey` is what you send to [reply into the thread](docs/MMS.md#replying-into-an-rcs-or-mms-group).
 - `mms:downloaded` contains the text and the attachments as Base64. Two limits apply, and you can change both:
@@ -273,6 +318,8 @@ The signature covers the exact bytes of the request body. Redirects are not foll
 **No doubles.** A plain SMS reaches the app as an SMS and as a Google Messages notification. The app compares sender and text over 30 seconds (Grok Bot > Filters) and forwards it once. The notification waits 3 to 8 seconds so that the SMS or MMS, which contains more, goes first. RCS messages therefore arrive a few seconds late.
 
 ## Delivery log and retries
+
+The list of incoming messages shows under each message which bots it was forwarded to and by which rule, or why it was not forwarded: for example a filter, an echo, a second copy, or no bot that listens for it.
 
 Grok Bot > Deliveries lists each request with its time, bot, event, HTTP code, duration and error. Entries are kept for 7 days.
 
@@ -285,7 +332,7 @@ A failed delivery is repeated after 5 s, 10 s, 20 s and so on, up to 6 hours apa
   - Nothing arrives while that conversation is open on the screen, or if its notifications are off or hide their content.
   - Photos and files are reported as `hasMedia`, without the file.
   - Very long texts are cut off at about 1,000 characters.
-- **Grok Bot limits** each routine to 200 runs per hour, and 300 across all routines. Filters help to stay below that.
+- **Grok Bot limits** each routine to 200 runs per hour, and 300 across all routines. Filters and the [limits per bot](#limits-per-bot) help to stay below that.
 - **QR codes** hold about 2,900 characters. That is enough for about seven bots with their keys. Use a file for more, or several codes.
 - **Force stop** ends everything until you open the app again. Android works that way.
 
@@ -295,9 +342,19 @@ A failed delivery is repeated after 5 s, 10 s, 20 s and so on, up to 6 hours apa
 
 **Local server** offers the same API on port 8080 of the phone. It is off by default. While the phone sleeps, it may answer late. Turn it on in **Settings > Advanced**. The addresses and the login are under "Local Server…" there. Android 17 needs a permission for that and asks for it when the gateway starts. It is worded as access to "nearby devices". The API is described in the app's own `/docs` page. New fields for webhooks are `authMode` and `secret`, which is never returned.
 
-**MCP.** [mcp/README.md](mcp/README.md) is a Python server for Cursor, Claude Desktop, Claude Code, and other MCP clients. It sends SMS and MMS through the Cloud Server or the Local Server and reads delivery status. The login stays in environment variables.
+**MCP.** [mcp/README.md](mcp/README.md) is a Python server for Cursor, Claude Desktop, Claude Code, and other MCP clients. It sends SMS and MMS through the Cloud Server or the Local Server and reads delivery status. With the Local Server it also replies into conversations and reads the inbox and the health report. The login stays in environment variables.
+
+**Replies in the bot's answer.** A bot with **Let this bot reply** turned on can answer a webhook with `{"reply": "text"}`. The phone types the text into the conversation that the message came from, also in Cloud mode and in RCS and MMS groups. It is off by default. See [MMS](docs/MMS.md#in-the-bots-answer).
 
 `POST /messages/reply` (and `POST /message/reply`) types a reply into the RCS or MMS notification that is still on screen, using the `conversationKey` or `conversationTitle` from the webhook. The scope is `messages:send`. If that notification is gone, a `phoneNumber` on the request is sent as a normal SMS. A group with no open reply and no number returns HTTP 410. A title that fits several open conversations returns HTTP 409. See [MMS](docs/MMS.md#replying-into-an-rcs-or-mms-group).
+
+`GET /health` reports the battery, the connection and failed messages. It also reports:
+
+- `rcs:notificationAccess` and `rcs:listener`: whether notification access is allowed and Android has connected the listener. With RCS on, a problem is a `warn` with the steps to fix it, including *Allow restricted settings* on Android 17.
+- `rcs:lastNotificationAt`: the time of the latest notification from a messaging app, in milliseconds since 1970.
+- `webhooks:pending`, `webhooks:failed` and `webhooks:permanentlyFailed`: deliveries that wait, that will be repeated, and that were given up in the last hour.
+
+It needs no login, like in the original app, and contains no messages, numbers or addresses.
 
 For Tailscale, install Tailscale on the phone and use the phone's Tailscale address with port 8080. Only devices in your tailnet can reach that address. This setup has not been tested yet.
 

@@ -4,7 +4,6 @@ import android.app.Dialog
 import android.content.DialogInterface
 import android.os.Build
 import android.os.Bundle
-import android.text.TextUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -28,6 +27,7 @@ import me.capcom.smsgateway.modules.gbconfig.ImportPlan
 import me.capcom.smsgateway.modules.gbconfig.PlannedBot
 import me.capcom.smsgateway.ui.grokbot.configimport.ConfigImportViewModel.State
 import me.capcom.smsgateway.ui.hideFromCapture
+import me.capcom.smsgateway.ui.toCharArray
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
 /**
@@ -96,8 +96,7 @@ class ConfigImportSheet : BottomSheetDialogFragment() {
     private fun unlock() {
         val text = binding.editPassphrase.text ?: return
         if (text.isEmpty()) return
-        val passphrase = CharArray(text.length)
-        TextUtils.getChars(text, 0, text.length, passphrase, 0)
+        val passphrase = text.toCharArray()
         text.clear()
         // It would cover the preview.
         dialog?.window?.let {

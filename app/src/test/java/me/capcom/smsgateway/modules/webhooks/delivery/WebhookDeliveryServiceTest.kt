@@ -346,6 +346,7 @@ class WebhookDeliveryServiceTest {
         deliveries.processDue()
 
         assertEquals(WebhookStatus.COMPLETED, log().single().status)
+        assertNull(log().single().lastError)
     }
 
     @Test

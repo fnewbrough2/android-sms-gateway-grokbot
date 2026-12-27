@@ -3,7 +3,9 @@
     {"name": "v1 bots only", "file": "valid/v1-bots-only.json"},
     {"name": "v1 without routes", "file": "valid/v1-without-routes.json"},
     {"name": "v1 with routes", "file": "valid/v1-with-routes.json"},
-    {"name": "v1 with filter rules", "file": "valid/v1-with-filter-rules.json"}
+    {"name": "v1 with filter rules", "file": "valid/v1-with-filter-rules.json"},
+    {"name": "v1 with bot options", "file": "valid/v1-with-bot-options.json"},
+    {"name": "v1 as the app exports it", "file": "valid/v1-exported.json"}
   ],
   "invalid": [
     {"name": "version 2", "file": "invalid/version-2.json", "schemaValid": false},
@@ -12,6 +14,12 @@
     {"name": "filters is not an object", "file": "invalid/filters-not-an-object.json", "schemaValid": false},
     {"name": "filter rule action is unknown", "file": "invalid/filter-rule-bad-action.json", "schemaValid": false},
     {"name": "bad auth mode", "file": "invalid/bad-auth-mode.json", "schemaValid": false},
+    {"name": "auto-reply is a text", "file": "invalid/auto-reply-as-text.json", "schemaValid": false},
+    {"name": "collection time is too long", "file": "invalid/coalesce-window-too-long.json", "schemaValid": false},
+    {"name": "hourly limit is negative", "file": "invalid/negative-hourly-limit.json", "schemaValid": false},
+    {"name": "event is unknown", "file": "invalid/unknown-event.json", "schemaValid": false},
+    {"name": "keywords is a text", "file": "invalid/keywords-as-text.json", "schemaValid": false},
+    {"name": "request limit is too small", "file": "invalid/max-body-too-small.json", "schemaValid": false},
     {"name": "group without title or key", "file": "invalid/group-without-target.json", "schemaValid": false},
     {"name": "contact phone has no digit", "file": "invalid/contact-phone-no-digit.json", "schemaValid": true},
     {"name": "route bot is unknown", "file": "invalid/unknown-route-bot.json", "schemaValid": true},

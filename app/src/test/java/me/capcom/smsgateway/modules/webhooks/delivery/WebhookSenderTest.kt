@@ -3,6 +3,7 @@ package me.capcom.smsgateway.modules.webhooks.delivery
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -58,6 +59,55 @@ class WebhookSenderTest {
         assertNull(request.headers["Content-Encoding"])
         assertNull(request.headers["Authorization"])
         assertFalse(request.headers.toString().contains(SECRET))
+    }
+
+    private fun answer(body: String, type: String? = "application/json", code: Int = 200, reads: Boolean = true): String? {
+        val response = MockResponse.Builder().code(code).body(body)
+        if (type != null) response.addHeader("Content-Type", type)
+        server.enqueue(response.build())
+        val result = sender.send(
+            WebhookRequest(
+                server.url("/hook").toString(), WebhookAuthMode.GROKBOT_HMAC, SECRET, this.body, "delivery-1", reads
+            )
+        )
+        assertEquals(code in 200..299, result.isSuccess)
+        return result.responseBody
+    }
+
+    @Test
+    fun `a json answer is only read when it is wanted`() {
+        val reply = """{"reply":"Hi 👋"}"""
+        assertEquals(reply, answer(reply))
+        assertEquals(reply, answer(reply, "application/vnd.example+json; charset=utf-8", 202))
+        assertEquals(reply, answer(reply, type = null))
+
+        assertNull(answer(reply, reads = false))
+        assertNull(answer(reply, "text/html"))
+        assertNull(answer("", type = null))
+        assertNull(answer(reply, code = 400))
+        assertNull(answer(reply, code = 500))
+    }
+
+    @Test
+    fun `an answer over the limit is ignored as a whole`() {
+        val limit = WebhookSender.MAX_RESPONSE_BYTES
+        assertEquals(limit, answer("a".repeat(limit))!!.length)
+        assertNull(answer("a".repeat(limit + 1)))
+    }
+
+    @Test
+    fun `an answer that breaks off doesn't make a delivered event fail`() {
+        server.enqueue(
+            MockResponse.Builder().code(200).body("""{"reply":"Hi"}""")
+                .onResponseBody(SocketEffect.ShutdownConnection).build()
+        )
+        val result = sender.send(
+            WebhookRequest(
+                server.url("/hook").toString(), WebhookAuthMode.GROKBOT_HMAC, SECRET, body, "delivery-1", true
+            )
+        )
+        assertTrue(result.isSuccess)
+        assertNull(result.responseBody)
     }
 
     @Test

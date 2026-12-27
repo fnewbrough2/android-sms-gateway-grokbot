@@ -817,6 +817,14 @@
             "example": "Hello World!",
             "type": "string"
           },
+          "conversationKey": {
+            "description": "Stable id of the conversation. Missing for a plain SMS",
+            "type": "string"
+          },
+          "conversationTitle": {
+            "description": "Title of the conversation",
+            "type": "string"
+          },
           "createdAt": {
             "description": "Message received timestamp",
             "example": "2020-01-01T00:00:00Z",
@@ -2588,6 +2596,22 @@
             "name": "includeAttachments",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Only messages of this conversation, from the conversationKey of a webhook",
+            "in": "query",
+            "name": "conversationKey",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only messages from this sender. A phone number matches however it is written",
+            "in": "query",
+            "name": "sender",
+            "schema": {
+              "type": "string"
             }
           }
         ],

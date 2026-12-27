@@ -4,6 +4,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.util.Base64
@@ -19,7 +20,7 @@ class GbConfigEnvelopeTest {
 
     @Test
     fun `decrypts what the python tool encrypted`() {
-        assertEquals(2, SharedFiles.vectors.size)
+        assertEquals(3, SharedFiles.vectors.size)
         SharedFiles.vectors.forEach {
             val plain = envelope(it.envelope).decrypt(it.passphrase)
             assertArrayEquals(it.name, it.plaintext.toByteArray(), plain)
@@ -30,6 +31,28 @@ class GbConfigEnvelopeTest {
                 listOf("whk_vector_atlas", "whk_vector_juno", null),
                 config.bots.map { bot -> bot.secret?.toByteArray()?.let(::String) }
             )
+        }
+    }
+
+    @Test
+    fun `encrypts to the same file as the python tool`() = SharedFiles.vectors.forEach {
+        val expected = JsonParser.parseString(it.envelope).asJsonObject
+        fun bytes(name: String) = Base64.getDecoder().decode(expected[name].asString)
+
+        val file = GbConfigEnvelope
+            .encrypt(it.plaintext.toByteArray(), it.passphrase, bytes("salt"), bytes("iv")).toJson()
+
+        assertEquals(it.name, expected, file)
+        assertEquals(it.name, expected.keySet().toList(), file.keySet().toList())
+    }
+
+    @Test
+    fun `every file has its own salt and iv, and needs a real passphrase`() {
+        val (first, second) = List(2) { GbConfigEnvelope.encrypt(ByteArray(1), vector.passphrase).toJson() }
+        assertNotEquals(first["salt"], second["salt"])
+        assertNotEquals(first["iv"], second["iv"])
+        assertThrows(IllegalArgumentException::class.java) {
+            GbConfigEnvelope.encrypt(ByteArray(1), "11 letters!".toCharArray())
         }
     }
 

@@ -5,11 +5,15 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import me.capcom.smsgateway.modules.filter.DropReason
 
 @Dao
 interface IncomingMessagesDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(message: IncomingMessage)
+
+    @Query("UPDATE incoming_messages SET dropReason = :dropReason, forwardedTo = :forwardedTo WHERE id IN (:ids)")
+    fun setTrace(ids: List<String>, dropReason: DropReason?, forwardedTo: List<String>?)
 
     @Query("SELECT * FROM incoming_messages ORDER BY createdAt DESC, id DESC LIMIT :limit")
     fun selectLast(limit: Int): LiveData<List<IncomingMessage>>
@@ -32,16 +36,33 @@ interface IncomingMessagesDao {
         FROM incoming_messages
         WHERE (:type IS NULL OR type = :type)
           AND createdAt BETWEEN :from AND :to
+          AND (:conversationKey IS NULL OR conversationKey = :conversationKey)
+          AND (:sender IS NULL OR sender = :sender COLLATE NOCASE
+               OR (sender NOT GLOB '*[A-Za-z]*' AND $SENDER_DIGITS LIKE '%' || :senderDigits))
         """
     )
-    suspend fun count(type: IncomingMessageType?, from: Long, to: Long): Int
+    suspend fun count(
+        type: IncomingMessageType?,
+        from: Long,
+        to: Long,
+        conversationKey: String?,
+        sender: String?,
+        senderDigits: String?,
+    ): Int
 
+    /**
+     * @param senderDigits the last 10 digits of [sender], which match a number however it is
+     * written. Null for names and short codes, which only match as a whole.
+     */
     @Query(
         """
         SELECT *
         FROM incoming_messages
         WHERE (:type IS NULL OR type = :type)
           AND createdAt BETWEEN :from AND :to
+          AND (:conversationKey IS NULL OR conversationKey = :conversationKey)
+          AND (:sender IS NULL OR sender = :sender COLLATE NOCASE
+               OR (sender NOT GLOB '*[A-Za-z]*' AND $SENDER_DIGITS LIKE '%' || :senderDigits))
         ORDER BY createdAt DESC, id DESC
         LIMIT :limit OFFSET :offset
         """
@@ -51,7 +72,10 @@ interface IncomingMessagesDao {
         from: Long,
         to: Long,
         limit: Int,
-        offset: Int
+        offset: Int,
+        conversationKey: String?,
+        sender: String?,
+        senderDigits: String?,
     ): List<IncomingMessage>
 
     @Query("SELECT * FROM incoming_messages WHERE createdAt BETWEEN :from AND :to ORDER BY createdAt")
@@ -83,4 +107,9 @@ interface IncomingMessagesDao {
 
     @Query("DELETE FROM incoming_messages WHERE createdAt < :until")
     suspend fun truncate(until: Long)
+
+    companion object {
+        private const val SENDER_DIGITS =
+            "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(sender, ' ', ''), '-', ''), '(', ''), ')', ''), '.', '')"
+    }
 }

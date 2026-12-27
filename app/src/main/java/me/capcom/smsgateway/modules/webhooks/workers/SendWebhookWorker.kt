@@ -23,6 +23,7 @@ import me.capcom.smsgateway.modules.services.ForegroundServices
 import me.capcom.smsgateway.modules.webhooks.NAME
 import me.capcom.smsgateway.modules.webhooks.WebhookPayloadStorage
 import me.capcom.smsgateway.modules.webhooks.WebhooksSettings
+import me.capcom.smsgateway.modules.webhooks.delivery.AutoReplyService
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookDeliveryService
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookDestination
 import org.koin.core.component.KoinComponent
@@ -43,6 +44,7 @@ class SendWebhookWorker(appContext: Context, params: WorkerParameters) :
     private val settings: WebhooksSettings by inject()
     private val payloads: WebhookPayloadStorage by inject()
     private val deliveries: WebhookDeliveryService by inject()
+    private val autoReplies: AutoReplyService by inject()
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val deliveryId = inputData.getString(INPUT_DELIVERY_ID) ?: return@withContext Result.failure()
@@ -82,6 +84,7 @@ class SendWebhookWorker(appContext: Context, params: WorkerParameters) :
         if (willRetry) return@withContext Result.retry()
 
         payloads.delete(deliveryId)
+        autoReplies.onDelivered(json, deliveryId, result)
         if (result.isSuccess) Result.success() else Result.failure()
     }
 

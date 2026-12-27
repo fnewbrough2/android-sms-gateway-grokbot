@@ -5,6 +5,7 @@ import org.koin.dsl.module
 
 val receiverModule = module {
     singleOf(::ReceiverService)
+    singleOf(::MmsInbox)
 }
 
 val MODULE_NAME = "receiver"

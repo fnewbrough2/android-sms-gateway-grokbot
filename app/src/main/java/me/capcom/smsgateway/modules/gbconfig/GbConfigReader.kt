@@ -16,6 +16,8 @@ import me.capcom.smsgateway.modules.filter.db.WebhookFilterRule
 import me.capcom.smsgateway.modules.routing.GroupNames
 import me.capcom.smsgateway.modules.routing.PhoneNumbers
 import me.capcom.smsgateway.modules.routing.db.RoutingRule
+import me.capcom.smsgateway.modules.targets.WebhookTargetsService
+import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookSecret
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookUrls
@@ -160,7 +162,8 @@ object GbConfigReader {
                 null -> null
                 "hmac-sha256" -> WebhookAuthMode.GROKBOT_HMAC
                 "bearer" -> WebhookAuthMode.BEARER
-                else -> fail("${path}authMode must be hmac-sha256 or bearer")
+                "legacy-smsgate" -> WebhookAuthMode.LEGACY_SMSGATE
+                else -> fail("${path}authMode must be hmac-sha256, bearer or legacy-smsgate")
             },
             enabled = json.flag("enabled", path),
             isDefault = json.flag("isDefault", path),
@@ -169,6 +172,19 @@ object GbConfigReader {
                     ConfigSecret(WebhookSecret.normalize(it).toByteArray())
                 } catch (e: IllegalArgumentException) {
                     fail("${path}secret can only have printable ASCII characters without spaces")
+                }
+            },
+            autoReplyEnabled = json.flag("autoReplyEnabled", path),
+            maxDeliveriesPerHour = json.int("maxDeliveriesPerHour", path, WebhookTarget.DELIVERIES_PER_HOUR_RANGE),
+            coalesceWindowSeconds = json.int("coalesceWindowSeconds", path, WebhookTarget.COALESCE_WINDOW_RANGE),
+            includeRecent = json.flag("includeRecent", path),
+            maxBodyBytes = json.int("maxBodyBytes", path, WebhookTarget.MAX_BODY_BYTES_RANGE),
+            senders = json.texts("senders", path),
+            keywords = json.texts("keywords", path),
+            morePrefixes = json.texts("morePrefixes", path),
+            events = json.texts("events", path)?.onEach { event ->
+                if (WebhookTargetsService.EVENTS.none { it.value == event }) {
+                    fail("${path}events has an event that a bot can't get")
                 }
             },
         )
@@ -223,11 +239,7 @@ object GbConfigReader {
 
     private fun filters(json: JsonObject): ConfigFilters {
         val path = "filters."
-        val window = json.int("dedupWindowSeconds", path)
-        val range = FilterSettings.DEDUP_WINDOW_RANGE
-        if (window != null && window !in range) {
-            fail("${path}dedupWindowSeconds must be from ${range.first} to ${range.last}")
-        }
+        val window = json.int("dedupWindowSeconds", path, FilterSettings.DEDUP_WINDOW_RANGE)
         val policy = json.text("unmatchedPolicy", path)
         if (policy != null && UnmatchedPolicy.fromWire(policy) == null) {
             fail("${path}unmatchedPolicy must be route_to_default_bot or drop_unmatched")
@@ -242,14 +254,17 @@ object GbConfigReader {
             }.also { requireUniqueFilterRules(it) }
         }
         return ConfigFilters(
-            allowedSenders = json.array("allowedSenders", path)?.mapIndexed { index, element ->
-                text(element, "${path}allowedSenders[$index]")
-            }?.filter(String::isNotEmpty)?.distinct(),
+            allowedSenders = json.texts("allowedSenders", path),
             dropOneTimeCodes = json.flag("dropOtp", path),
             dedupWindowSeconds = window,
             unmatchedPolicy = policy?.let(UnmatchedPolicy::fromWire),
             ignoreSelfEcho = json.flag("ignoreSelfEcho", path),
             rules = rules,
+            blockedSenders = json.texts("blockedSenders", path),
+            blockedKeywords = json.texts("blockedKeywords", path),
+            requiredPrefixes = json.texts("requiredPrefixes", path),
+            requiredKeywords = json.texts("requiredKeywords", path),
+            dropShortCodes = json.flag("dropShortCodes", path),
         )
     }
 
@@ -291,6 +306,10 @@ object GbConfigReader {
     private fun JsonObject.text(name: String, path: String): String? =
         value(name)?.let { text(it, path + name) }
 
+    private fun JsonObject.texts(name: String, path: String): List<String>? =
+        array(name, path)?.mapIndexed { index, element -> text(element, "$path$name[$index]") }
+            ?.filter(String::isNotEmpty)?.distinct()
+
     private fun text(element: JsonElement, path: String): String {
         val value = (element as? JsonPrimitive)?.takeIf { it.isString }?.asString?.trim()
             ?: fail("$path must be a text")
@@ -312,6 +331,11 @@ object GbConfigReader {
             fail("$path$name must be a whole number")
         }
     }
+
+    private fun JsonObject.int(name: String, path: String, range: IntRange): Int? =
+        int(name, path)?.also {
+            if (it !in range) fail("$path$name must be from ${range.first} to ${range.last}")
+        }
 
     private fun JsonObject.array(name: String, path: String): JsonArray? = value(name)?.let {
         it as? JsonArray ?: fail("$path$name must be a list")

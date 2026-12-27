@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "bots": [
+    {
+      "id": "atlas",
+      "name": "Atlas",
+      "webhookUrl": "https://example.com/hooks/atlas",
+      "events": [
+        "sms:received",
+        "sms:batch:received"
+      ]
+    }
+  ]
+}

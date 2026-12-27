@@ -39,7 +39,7 @@ object MessageRouter {
         val subscribed = targets.filter { it.enabled && event.value in it.events }
         if (subscribed.any { matchesExplicitPrefix(it, facts) }) return true
         if (RoutingMatcher.select(facts, rules, subscribed) != null) return true
-        return subscribed.any { matchesRules(it, facts) }
+        return subscribed.any { matchingRule(it, facts) != null }
     }
 
     fun route(
@@ -49,18 +49,19 @@ object MessageRouter {
         rules: List<RoutingRule> = emptyList(),
         filters: List<WebhookFilterRule> = emptyList(),
         policy: UnmatchedPolicy = UnmatchedPolicy.ROUTE_TO_DEFAULT_BOT,
-    ): List<WebhookTarget> {
+    ): List<BotRoute> {
         val subscribed = targets.filter { it.enabled && event.value in it.events }
 
         if (event !in INBOUND) {
             // Text rules can't apply to a receipt, it doesn't contain the text.
             return subscribed.filter { it.senders.isEmpty() || matchesSender(it, facts) }
+                .map { BotRoute(it, by = null) }
         }
 
         // A blocklist wins over a prefix, a route, and an allowlist.
         if (WebhookFilterMatcher.isBlocked(filters, facts)) return emptyList()
 
-        val matched = subscribed.filter { matchesRules(it, facts) }
+        val matched = subscribed.mapNotNull { bot -> matchingRule(bot, facts)?.let { BotRoute(bot, it) } }
         // A prefix addresses a bot even inside a contact or group that has its own rule.
         // Other bots whose own sender or keyword rules match still receive it, as before.
         if (subscribed.any { matchesExplicitPrefix(it, facts) }) return matched
@@ -71,7 +72,8 @@ object MessageRouter {
         // An allowlist entry with no other target still wakes the default bot.
         val allowed = WebhookFilterMatcher.isAllowed(filters, facts)
         if (policy == UnmatchedPolicy.DROP_UNMATCHED && !allowed) return emptyList()
-        return subscribed.filter { it.isDefault }
+        val reason = if (policy == UnmatchedPolicy.DROP_UNMATCHED) RoutedBy.Allowlist else RoutedBy.Default
+        return subscribed.filter { it.isDefault }.map { BotRoute(it, reason) }
     }
 
     /** The bot's prefix matches, and its sender limit matches too when it has one. */
@@ -81,17 +83,18 @@ object MessageRouter {
     }
 
     /** Sender rules narrow down who, prefixes and keywords narrow down what. */
-    private fun matchesRules(target: WebhookTarget, facts: MessageFacts): Boolean {
+    private fun matchingRule(target: WebhookTarget, facts: MessageFacts): RoutedBy? {
         // Without rules a target gets nothing unless it is the default. Otherwise a bot that stops
         // being the default would go on getting every message.
-        if (!target.hasRules) return false
+        if (!target.hasRules) return null
+        if (target.senders.isNotEmpty() && !matchesSender(target, facts)) return null
 
-        val hasTextRules = target.prefixes.isNotEmpty() || target.keywords.isNotEmpty()
-        val textMatches = !hasTextRules ||
-                target.prefixes.any { TextMatcher.hasPrefix(it, facts.text) } ||
-                target.keywords.any { TextMatcher.hasKeyword(it, facts.text) }
-
-        return textMatches && (target.senders.isEmpty() || matchesSender(target, facts))
+        return when {
+            target.prefixes.any { TextMatcher.hasPrefix(it, facts.text) } -> RoutedBy.Prefix
+            target.keywords.any { TextMatcher.hasKeyword(it, facts.text) } -> RoutedBy.KeywordRule
+            target.prefixes.isEmpty() && target.keywords.isEmpty() -> RoutedBy.SenderRule
+            else -> null
+        }
     }
 
     private fun matchesSender(target: WebhookTarget, facts: MessageFacts) =

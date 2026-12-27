@@ -2,6 +2,25 @@
 
 The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) at commit `7c56ca2` (after v1.80.3). Upstream's own history is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
 
+## 1.3.0
+
+Replies, limits, collected texts and earlier messages are off until you turn them on for a bot. Older `.gbconfig` and `.gbconfig.enc` files import as before, and an update keeps all settings.
+
+### Added
+
+- **Replies in the bot's answer.** A bot with "Let this bot reply" turned on can answer a webhook with `{"reply": "text"}`. The phone types the text into the conversation the message came from, also in Cloud mode and in RCS and MMS groups. A normal SMS to the sender is only sent when the answer asks for it. See [docs/MMS.md](docs/MMS.md#in-the-bots-answer).
+- **Limits per bot.** A largest number of requests per hour, and a time in which texts are collected into one signed `sms:batch:received` request. Messages over the limit wait, and other bots are not held up.
+- **Earlier messages.** A bot can get up to 5 earlier messages of the conversation as `recent` in `sms:received`.
+- **MMS groups.** `mms:downloaded` has `conversationKey`, `conversationTitle`, `isGroupConversation` and `replyCapable` for group messages, and group rules match them like RCS groups.
+- **Why a message went where it did.** The list of incoming messages shows which bots got a message and by which rule, or why it was not forwarded. Bots get the reason as `routedBy` in `sms:received`.
+- **Export.** The Grok Bot tab saves all bots, routes and filters to a place you choose: as `.gbconfig` without keys, or as `.gbconfig.enc` with keys and a passphrase.
+- `GET /health` reports notification access, the RCS listener, the time of the last notification, and deliveries that wait or failed. On Android 17 it says how to allow restricted settings.
+- `GET /inbox` filters by `conversationKey` and `sender`.
+- MCP server 1.1.0: `reply_to_conversation`, `list_inbox` and `get_health` for the Local Server. `list_inbox` hides one-time codes. `send_sms` takes `sim_number` and `schedule_at`. `list_bots` also returns routes and filters, still without webhook URLs and secrets. There are no new environment variables.
+- Optional `.gbconfig` fields, still version 1:
+  - Bots: `autoReplyEnabled`, `maxDeliveriesPerHour`, `coalesceWindowSeconds`, `includeRecent`, `maxBodyBytes`, `senders`, `keywords`, `morePrefixes` and `events`. `authMode` can also be `legacy-smsgate`.
+  - Filters: `blockedSenders`, `blockedKeywords`, `requiredPrefixes`, `requiredKeywords` and `dropShortCodes`.
+
 ## 1.2.1
 
 ### Security

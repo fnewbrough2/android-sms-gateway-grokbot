@@ -17,6 +17,8 @@ import me.capcom.smsgateway.R
 import me.capcom.smsgateway.databinding.FragmentBotDirectoryBinding
 import me.capcom.smsgateway.modules.gbconfig.sync.SyncedConfig
 import me.capcom.smsgateway.modules.setup.PingReport
+import me.capcom.smsgateway.ui.grokbot.configexport.ConfigExportDialogFragment
+import me.capcom.smsgateway.ui.grokbot.configexport.ConfigExportViewModel
 import me.capcom.smsgateway.ui.grokbot.configimport.ConfigImportSheet
 import me.capcom.smsgateway.ui.grokbot.configimport.ConfigImportViewModel
 import me.capcom.smsgateway.ui.grokbot.configsync.ConfigFolderPicker
@@ -35,6 +37,7 @@ class BotDirectoryFragment : Fragment() {
     private val viewModel: BotDirectoryViewModel by viewModel()
     private val import: ConfigImportViewModel by activityViewModel()
     private val sync: ConfigSyncViewModel by viewModel()
+    private val export: ConfigExportViewModel by viewModel()
     private val folderPicker = ConfigFolderPicker(this) { sync }
 
     private val adapter = BotCardAdapter(object : BotCardAdapter.Listener {
@@ -56,6 +59,10 @@ class BotDirectoryFragment : Fragment() {
         if (uri == null) return@registerForActivityResult
         import.load(uri)
         ConfigImportSheet.show(childFragmentManager)
+    }
+
+    private val placePicker = registerForActivityResult(ActivityResultContracts.CreateDocument(EXPORT_TYPE)) {
+        export.save(it)
     }
 
     override fun onCreateView(
@@ -87,6 +94,14 @@ class BotDirectoryFragment : Fragment() {
             GrokBotActivity.start(requireContext(), GrokBotActivity.Screen.WebhookFilters)
         }
 
+        binding.buttonExport.setOnClickListener {
+            ConfigExportDialogFragment().show(childFragmentManager, null)
+        }
+        export.isWorking.observe(viewLifecycleOwner) {
+            binding.buttonExport.isEnabled = !it
+            binding.buttonExport.setText(if (it) R.string.export_working else R.string.export_open)
+        }
+
         binding.buttonCopyPrompt.setOnClickListener { it.copySetupPrompt() }
         binding.buttonSync.setOnClickListener {
             if (sync.state.value?.isSetUp == true) sync.syncNow() else folderPicker.open()
@@ -111,6 +126,7 @@ class BotDirectoryFragment : Fragment() {
             // An outcome from the time in the background waits until somebody can see it.
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 launch { sync.syncResults.collect(::showSyncResult) }
+                launch { export.events.collect(::showExport) }
                 viewModel.pingOutcomes.collect(::showOutcome)
             }
         }
@@ -145,6 +161,17 @@ class BotDirectoryFragment : Fragment() {
         Snackbar.make(binding.root, text, Snackbar.LENGTH_LONG).show()
     }
 
+    private fun showExport(event: ConfigExportViewModel.Event) {
+        val text = when (event) {
+            is ConfigExportViewModel.Event.PickPlace -> return placePicker.launch(event.fileName)
+            is ConfigExportViewModel.Event.Failed -> event.message
+            is ConfigExportViewModel.Event.Saved -> getString(
+                if (event.isEncrypted) R.string.export_saved_encrypted else R.string.export_saved
+            )
+        }
+        Snackbar.make(binding.root, text, Snackbar.LENGTH_LONG).apply { setTextMaxLines(4) }.show()
+    }
+
     private fun review(config: SyncedConfig?) {
         import.load(config ?: return)
         ConfigImportSheet.show(childFragmentManager)
@@ -177,6 +204,9 @@ class BotDirectoryFragment : Fragment() {
     }
 
     companion object {
+        /** Any other type would make Android add its own ending to the file name. */
+        private const val EXPORT_TYPE = "application/octet-stream"
+
         /**
          * Android has no type for `.gbconfig`, and file apps gray out what doesn't match. `.json`
          * is a text or an application type, depending on the app.

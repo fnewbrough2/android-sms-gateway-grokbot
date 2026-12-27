@@ -57,8 +57,13 @@ class SchemaFixturesTest(unittest.TestCase):
             self.assertIn(name, filters)
         for name in ("action", "match", "value", "label", "enabled"):
             self.assertIn(name, rule)
-        for name in ("id", "name", "prefix", "webhookUrl", "authMode", "enabled", "isDefault", "secret"):
+        for name in ("id", "name", "prefix", "webhookUrl", "authMode", "enabled", "isDefault", "secret", *gen.BOT_FLAGS, *gen.BOT_LISTS):
             self.assertIn(name, bot)
+        self.assertEqual(tuple(bot["events"]["items"]["enum"]), gen.BOT_EVENTS)
+        for name in (*gen.FILTER_LISTS, *gen.FILTER_FLAGS):
+            self.assertIn(name, filters)
+        for name, limits in gen.BOT_NUMBERS.items():
+            self.assertEqual((bot[name]["minimum"], bot[name]["maximum"]), limits)
         for name in ("type", "bot", "phone", "label", "title", "conversationKey", "enabled"):
             self.assertIn(name, route)
 
@@ -68,6 +73,8 @@ class SchemaFixturesTest(unittest.TestCase):
         self.assertIn("valid/v1-without-routes.json", files)
         self.assertIn("valid/v1-with-routes.json", files)
         self.assertIn("valid/v1-with-filter-rules.json", files)
+        self.assertIn("valid/v1-with-bot-options.json", files)
+        self.assertIn("valid/v1-exported.json", files)
         for case in self.manifest["valid"]:
             with self.subTest(case["name"]):
                 config = self.load(case["file"])

@@ -26,6 +26,7 @@ This document covers:
     - [Flow](#flow)
     - [Webhook: `mms:received`](#webhook-mmsreceived)
     - [Webhook: `mms:downloaded`](#webhook-mmsdownloaded)
+    - [MMS groups](#mms-groups)
     - [Fetching attachment bytes](#fetching-attachment-bytes)
   - [Inbox API](#inbox-api)
   - [Cloud mode](#cloud-mode)
@@ -228,6 +229,23 @@ the gateway.
 }
 ```
 
+### MMS groups
+
+An MMS with more than one other person belongs to a group. `mms:downloaded` then also has:
+
+| Field | Meaning |
+| --- | --- |
+| `conversationKey` | `mms-thread:` and the thread number of Android's message store. It stays the same for the group on this phone. |
+| `conversationTitle` | The names of the members from your contacts, or their numbers, in alphabetical order, for example `Ada, Ben`. |
+| `isGroupConversation` | `true` |
+| `replyCapable` | `true` when a reply into the group is possible right now. |
+
+A group [routing rule](../README.md#routing-rules) matches this key or title, like for an RCS group.
+
+The name that you gave the group is not in the MMS, only in the notification of the messaging app. With RCS from Google Messages turned on, the app compares the two. Once two messages in a row came both ways with the same number and text, it knows which conversation the MMS group is. From the next message on, a rule with the group's own name matches too, and [replies](#replying-into-an-rcs-or-mms-group) with the `mms-thread:` key go into the group. When someone sends the same text to several groups at once, that message doesn't count.
+
+The app needs the phone's own number to tell a group of three from a chat with one person. If the SIM card doesn't know it, a message with only one recipient counts as a chat with one person.
+
 ### Fetching attachment bytes
 
 To avoid base64-inflated webhook payloads you can fetch attachments on
@@ -381,7 +399,29 @@ The inbound webhook for that message includes:
 
 These fields are added only when the app has them. Older fields (`sender`, `message`, `isGroup`, `groupName`, and the rest) stay as they are. The request is still signed with HMAC-SHA256 over the exact body.
 
-Reply with the local server (Settings > Advanced). Cloud mode does not carry this call, because the reply has to be typed into the notification on the phone.
+There are two ways to reply. In both, the reply is typed into the notification on the phone.
+
+### In the bot's answer
+
+This works in every mode, also with only the Cloud server on. Turn on **Let this bot reply** in the bot's settings, or set `"autoReplyEnabled": true` in the config file. It is off by default. The bot then answers the webhook request itself with a 2xx status and JSON:
+
+```json
+{ "reply": "On my way" }
+```
+
+```json
+{ "reply": { "text": "On my way", "smsFallback": true } }
+```
+
+- The text goes into the conversation that the message came from. The bot can't choose another conversation or number.
+- `smsFallback` is optional. With `true`, the text is sent as an SMS to the sender when the conversation has no open reply, for example because the message was a plain SMS. That never happens in a group, or for a sender without a phone number.
+- The answer can have up to 16 KB, and the text up to 4000 characters. Every other answer is ignored: another status, no JSON, an empty reply, or a larger body.
+- A reply is tried once. The log in the app says whether it was sent, without its text.
+- The bot has to answer the request it got, within its time limit of 30 seconds. An answer that comes later needs the Local Server call below.
+
+### With the Local Server
+
+Reply with the local server (Settings > Advanced). Cloud mode does not carry this call.
 
 ```sh
 curl -u "<user>:<pass>" -H 'Content-Type: application/json' \

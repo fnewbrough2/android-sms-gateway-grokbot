@@ -1,4 +1,4 @@
-"""HTTP client for POST /messages and GET /messages/{id}.
+"""HTTP client for the messages API, and for the inbox, replies, and health of the Local Server.
 
 The cloud base URL already contains /3rdparty/v1. The local server uses the
 same paths at the origin, for example http://127.0.0.1:8080.
@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 
-from sms_gateway_mcp import USER_AGENT
+from sms_gateway_mcp import USER_AGENT, local
 from sms_gateway_mcp.attachments import PreparedAttachment
 from sms_gateway_mcp.errors import GatewayError
 from sms_gateway_mcp.phones import normalize_numbers
@@ -28,12 +28,21 @@ logger = logging.getLogger("sms_gateway_mcp.gateway")
 
 TERMINAL_STATES = frozenset({"Sent", "Delivered", "Failed", "Cancelled"})
 _MAX_TEXT = 65535
+_MAX_SIM = 3
 _POLL_SECONDS = 0.5
 _POLL_REQUEST_SECONDS = 10.0
 _SEND_ATTEMPTS = 3
 _SEND_RETRY_SECONDS = 0.5
 _TRANSIENT_CODES = frozenset({408, 425, 429, 500, 502, 503, 504})
 _MESSAGE_ID = re.compile(r"^[A-Za-z0-9_-]{1,36}$")
+# What POST /messages/reply answers, see docs/MMS.md.
+_REPLY_STATES = {
+    200: ("sent", ""),
+    400: ("invalid", ""),
+    409: ("ambiguous", "Repeat it with the conversation_key."),
+    410: ("expired", "A new message in that conversation opens it again."),
+    500: ("failed", ""),
+}
 _KNOWN_STATES = TERMINAL_STATES | {"Pending", "Processed", "Cancelling"}
 
 
@@ -41,14 +50,30 @@ class TransientGatewayError(GatewayError):
     """The same request can work a moment later."""
 
 
+class UnreachableGatewayError(TransientGatewayError):
+    """No connection was made, so the gateway got nothing."""
+
+
 class DuplicateMessageError(GatewayError):
     """The gateway already has a message with this id."""
 
 
-def build_sms_payload(phone_numbers: list[str], text: str) -> dict[str, Any]:
+def build_sms_payload(
+    phone_numbers: list[str],
+    text: str,
+    sim_number: int | None = None,
+    schedule_at: str | None = None,
+) -> dict[str, Any]:
     numbers = normalize_numbers(phone_numbers)
     _check_text(text, allow_blank=False)
-    return {"phoneNumbers": numbers, "textMessage": {"text": text}}
+    payload: dict[str, Any] = {"phoneNumbers": numbers, "textMessage": {"text": text}}
+    if sim_number is not None:
+        if isinstance(sim_number, bool) or not isinstance(sim_number, int) or not 1 <= sim_number <= _MAX_SIM:
+            raise GatewayError(f"sim_number must be from 1 to {_MAX_SIM}.")
+        payload["simNumber"] = sim_number
+    if schedule_at is not None:
+        payload["scheduleAt"] = local.format_time(local.parse_time(schedule_at, "schedule_at"))
+    return payload
 
 
 def build_mms_payload(
@@ -115,10 +140,20 @@ class GatewayClient:
         wait_for_sent: bool = True,
         timeout_seconds: int = 30,
         message_id: str | None = None,
+        sim_number: int | None = None,
+        schedule_at: str | None = None,
     ) -> dict[str, Any]:
         self._check_wait(wait_for_sent, timeout_seconds)
-        payload = {"id": _send_id(message_id), **build_sms_payload(phone_numbers, text)}
-        return self._send(payload, wait_for_sent, timeout_seconds, attachments=None)
+        payload = {
+            "id": _send_id(message_id),
+            **build_sms_payload(phone_numbers, text, sim_number, schedule_at),
+        }
+        scheduled = payload.get("scheduleAt")
+        # A scheduled message stays Pending until its time, so there is nothing to wait for.
+        result = self._send(payload, wait_for_sent and scheduled is None, timeout_seconds, attachments=None)
+        if scheduled is not None:
+            result["scheduled_at"] = scheduled
+        return result
 
     def send_mms(
         self,
@@ -141,6 +176,91 @@ class GatewayClient:
         checked = _check_message_id(message_id)
         payload = self._request("GET", f"messages/{checked}")
         return _status(payload, secrets=self._settings.secret_values())
+
+    def reply_to_conversation(
+        self,
+        text: str,
+        conversation_key: str | None = None,
+        phone_number: str | None = None,
+        conversation_title: str | None = None,
+    ) -> dict[str, Any]:
+        """Never repeated here: a reply has no id, so a second request could send the text twice."""
+        payload = local.build_reply_payload(text, conversation_key, conversation_title, phone_number)
+        self._require_local_server("reply_to_conversation")
+        try:
+            response = self._exchange("POST", "messages/reply", payload)
+        except UnreachableGatewayError:
+            raise
+        except TransientGatewayError as exc:
+            return {
+                "ok": False,
+                "status": "unknown",
+                "error": f"{exc} The reply may have been sent. Check with the user before you repeat it.",
+            }
+        self._check_access(response)
+        code = response.status_code
+        if code == 404:
+            raise GatewayError("This app version has no reply call. Update the app on the phone.")
+        if code not in _REPLY_STATES:
+            raise GatewayError(f"The gateway returned HTTP {code}.")
+        if code == 200:
+            body = _json_object(response)
+            via = body.get("via")
+            key = body.get("conversationKey")
+            return {
+                "ok": True,
+                "status": "sent",
+                "via": via if via in {"remote_input", "sms"} else None,
+                "conversation_key": key if isinstance(key, str) else None,
+            }
+        status, hint = _REPLY_STATES[code]
+        detail = _error_detail(response, self._settings.secret_values())
+        return {"ok": False, "status": status, "http_status": code, "error": f"{detail} {hint}".strip()}
+
+    def list_inbox(
+        self,
+        conversation_key: str | None = None,
+        sender: str | None = None,
+        limit: int = 20,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> dict[str, Any]:
+        query = local.build_inbox_query(conversation_key, sender, limit, since, until)
+        self._require_local_server("list_inbox")
+        response = self._exchange("GET", "inbox", params=query)
+        self._check_access(response)
+        if response.status_code != 200:
+            detail = _error_detail(response, self._settings.secret_values())
+            raise GatewayError(detail or f"The gateway returned HTTP {response.status_code}.")
+        try:
+            items = response.json()
+        except ValueError:
+            items = None
+        if not isinstance(items, list):
+            raise GatewayError("The gateway returned a response that was not a list of messages.")
+        result = local.inbox_view(
+            items, query.get("conversationKey"), query.get("sender"), self._settings.secret_values()
+        )
+        total = response.headers.get("x-total-count", "")
+        if total.isdecimal() and "note" not in result:
+            result["total"] = int(total)
+        return result
+
+    def get_health(self) -> dict[str, Any]:
+        self._require_local_server("get_health")
+        response = self._exchange("GET", "health")
+        self._check_access(response)
+        # HTTP 500 is how the app reports a failed check, with the same body.
+        if response.status_code not in {200, 500}:
+            raise GatewayError(f"The gateway returned HTTP {response.status_code}.")
+        return local.health_view(_json_object(response), self._settings.secret_values())
+
+    def _require_local_server(self, tool: str) -> None:
+        if self._settings.is_cloud:
+            raise GatewayError(
+                f"{tool} needs the Local Server on the phone. Turn it on in Settings > Advanced and set "
+                "SMS_GATEWAY_URL to its address, such as http://192.0.2.10:8080, with its own login."
+            )
 
     def _send(
         self,
@@ -241,15 +361,27 @@ class GatewayClient:
         payload: dict[str, Any] | None = None,
         timeout: float | None = None,
     ) -> dict[str, Any]:
+        return self._read(self._exchange(method, path, payload, timeout))
+
+    def _exchange(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        params: dict[str, str] | None = None,
+    ) -> httpx.Response:
         options: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
         try:
-            response = self._client().request(method, path, json=payload, **options)
+            response = self._client().request(method, path, json=payload, params=params, **options)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise UnreachableGatewayError("The gateway could not be reached.") from None
         except httpx.TimeoutException:
             raise TransientGatewayError("The gateway did not respond in time.") from None
         except httpx.HTTPError:
             raise TransientGatewayError("The gateway could not be reached.") from None
         logger.info("%s %s -> HTTP %s", method, path, response.status_code)
-        return self._read(response)
+        return response
 
     def _client(self) -> httpx.Client:
         with self._http_lock:
@@ -268,11 +400,15 @@ class GatewayClient:
             follow_redirects=False,
         )
 
-    def _read(self, response: httpx.Response) -> dict[str, Any]:
+    @staticmethod
+    def _check_access(response: httpx.Response) -> None:
         if response.status_code in {301, 302, 303, 307, 308}:
             raise GatewayError("The gateway redirected the request. Check SMS_GATEWAY_URL.")
         if response.status_code in {401, 403}:
             raise GatewayError("The gateway refused the login. Check SMS_GATEWAY_AUTH.")
+
+    def _read(self, response: httpx.Response) -> dict[str, Any]:
+        self._check_access(response)
         if response.status_code == 404:
             raise GatewayError("The gateway has no message with that id.")
         if response.status_code == 409:

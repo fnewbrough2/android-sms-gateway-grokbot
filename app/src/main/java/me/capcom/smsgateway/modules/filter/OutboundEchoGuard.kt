@@ -42,8 +42,8 @@ class OutboundEchoGuard {
     }
 
     private fun isSameParty(echo: Echo, facts: MessageFacts): Boolean {
-        val key = facts.conversationKey?.trim()?.ifEmpty { null }
-        if (echo.conversationKey != null && key != null) return echo.conversationKey == key
+        val keys = listOfNotNull(facts.conversationKey, facts.linked?.key).map(String::trim).filter(String::isNotEmpty)
+        if (echo.conversationKey != null && keys.isNotEmpty()) return echo.conversationKey in keys
 
         val party = echo.party ?: return false
         val sender = facts.sender?.trim()?.ifEmpty { null } ?: return false

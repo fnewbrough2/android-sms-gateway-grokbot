@@ -1,5 +1,6 @@
 package me.capcom.smsgateway.modules.targets
 
+import me.capcom.smsgateway.modules.filter.DropReason
 import me.capcom.smsgateway.modules.filter.MessageFacts
 import me.capcom.smsgateway.modules.filter.UnmatchedPolicy
 import me.capcom.smsgateway.modules.filter.WebhookFilterMatcher
@@ -16,15 +17,11 @@ import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
  * Delivery receipts are not inbound, so filters do not apply to them.
  */
 object InboundWebhookGate {
-    const val REASON_BLOCKED = "it matches a blocklist rule"
-    const val REASON_ECHO = "it repeats a message this phone just sent"
-    const val REASON_UNMATCHED = "it matched no bot, route, or allowlist"
-
     data class Dispatch(
         /** When true, no webhook is queued: not a bot, and not a registered webhook. */
         val skip: Boolean,
-        val targets: List<WebhookTarget>,
-        val reason: String?,
+        val routes: List<BotRoute>,
+        val reason: DropReason?,
     )
 
     fun evaluate(
@@ -39,8 +36,8 @@ object InboundWebhookGate {
         val inbound = MessageRouter.isInbound(event)
         val blocked = inbound && WebhookFilterMatcher.isBlocked(filters, facts)
         if (blocked || (echo && inbound)) {
-            val reason = if (blocked) REASON_BLOCKED else REASON_ECHO
-            return Dispatch(skip = true, targets = emptyList(), reason = reason)
+            val reason = if (blocked) DropReason.BlockedByRule else DropReason.Echo
+            return Dispatch(skip = true, routes = emptyList(), reason = reason)
         }
 
         val routed = MessageRouter.route(event, facts, targets, routing, filters, policy)
@@ -49,8 +46,8 @@ object InboundWebhookGate {
             !MessageRouter.isAddressed(event, facts, targets, routing, filters)
         return Dispatch(
             skip = unmatched,
-            targets = if (unmatched) emptyList() else routed,
-            reason = REASON_UNMATCHED.takeIf { unmatched },
+            routes = if (unmatched) emptyList() else routed,
+            reason = DropReason.Unmatched.takeIf { unmatched },
         )
     }
 }

@@ -51,6 +51,21 @@ class MessageRouterTest {
         filters: List<WebhookFilterRule> = emptyList(),
         policy: UnmatchedPolicy = UnmatchedPolicy.ROUTE_TO_DEFAULT_BOT,
         name: String? = null,
+    ) = routes(text, sender, targets, event, rules, title, group, conversationKey, filters, policy, name)
+        .map { it.bot.id }
+
+    private fun routes(
+        text: String?,
+        sender: String = "+15550000000",
+        targets: List<WebhookTarget> = all,
+        event: WebHookEvent = WebHookEvent.SmsReceived,
+        rules: List<RoutingRule> = emptyList(),
+        title: String? = null,
+        group: Boolean = false,
+        conversationKey: String? = null,
+        filters: List<WebhookFilterRule> = emptyList(),
+        policy: UnmatchedPolicy = UnmatchedPolicy.ROUTE_TO_DEFAULT_BOT,
+        name: String? = null,
     ) = MessageRouter.route(
         event,
         MessageFacts(
@@ -65,7 +80,7 @@ class MessageRouterTest {
         rules,
         filters,
         policy,
-    ).map { it.id }
+    )
 
     private fun rule(
         id: String,
@@ -312,6 +327,39 @@ class MessageRouterTest {
             listOf("fallback"),
             route("Ping the gate", filters = listOf(prefix), policy = UnmatchedPolicy.DROP_UNMATCHED)
         )
+    }
+
+    private fun List<BotRoute>.reasons() = associate { it.bot.id to it.by }
+
+    @Test
+    fun `every route says what it was chosen for`() {
+        val words = target("words", prefixes = listOf("Bot:"), keywords = listOf("urgent"), senders = listOf("+1555*"))
+        val bots = listOf(fallback, atlas, mum, words)
+        assertEquals(
+            mapOf("atlas" to RoutedBy.Prefix, "mum" to RoutedBy.SenderRule, "words" to RoutedBy.KeywordRule),
+            routes("Atlas: urgent", sender = "+15551234567", targets = bots).reasons()
+        )
+        assertEquals(mapOf("words" to RoutedBy.Prefix), routes("bot: urgent", targets = bots).reasons())
+        assertEquals(mapOf("fallback" to RoutedBy.Default), routes("hello").reasons())
+
+        val contact = rule("ada", RoutingRule.KIND_CONTACT, "atlas", phone = "+15555550100")
+        val group = rule("family", RoutingRule.KIND_GROUP, "juno", title = "Family", key = "conv-family")
+        val rules = listOf(contact, group)
+        assertEquals(
+            mapOf("atlas" to RoutedBy.ContactRule),
+            routes("hi", sender = "+15555550100", rules = rules).reasons()
+        )
+        val byGroup = mapOf("juno" to RoutedBy.GroupRule)
+        assertEquals(byGroup, routes("hi", rules = rules, title = "Family", group = true).reasons())
+        assertEquals(byGroup, routes("hi", rules = rules, conversationKey = "conv-family").reasons())
+
+        val allowed = listOf(filter(WebhookFilterRule.ACTION_ALLOW, WebhookFilterRule.MATCH_KEYWORD, "hello"))
+        assertEquals(
+            mapOf("fallback" to RoutedBy.Allowlist),
+            routes("hello", filters = allowed, policy = UnmatchedPolicy.DROP_UNMATCHED).reasons()
+        )
+        assertEquals("it gets it anyway", mapOf("fallback" to RoutedBy.Default), routes("hello", filters = allowed).reasons())
+        assertEquals(setOf(null), routes(null, event = WebHookEvent.SmsFailed).map { it.by }.toSet())
     }
 
     @Test

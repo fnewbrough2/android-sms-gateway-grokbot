@@ -2,6 +2,7 @@ package me.capcom.smsgateway.modules.webhooks.delivery
 
 import android.content.Context
 import com.aventrix.jnanoid.jnanoid.NanoIdUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -13,8 +14,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import me.capcom.smsgateway.modules.health.domain.CheckResult
+import me.capcom.smsgateway.modules.health.domain.Status
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
+import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.NAME
 import me.capcom.smsgateway.modules.webhooks.WebhookPayloadStorage
 import me.capcom.smsgateway.modules.webhooks.WebhooksSettings
@@ -22,6 +26,7 @@ import me.capcom.smsgateway.modules.webhooks.db.WebhookQueueEntity
 import me.capcom.smsgateway.modules.webhooks.db.WebhookQueueRepository
 import me.capcom.smsgateway.modules.webhooks.workers.SendWebhookWorker
 import me.capcom.smsgateway.modules.webhooks.workers.WebhookQueueProcessorWorker
+import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
@@ -33,6 +38,8 @@ class WebhookDeliveryService(
     private val sender: WebhookSender,
     private val settings: WebhooksSettings,
     private val logs: LogsService,
+    private val autoReplies: AutoReplyService,
+    private val budget: DeliveryBudget,
 ) {
     private val processing = Mutex()
 
@@ -43,16 +50,22 @@ class WebhookDeliveryService(
     /** By [WebhookQueueEntity.destinationKey]. Lost with the process, which only costs a request. */
     private val failuresInARow = ConcurrentHashMap<String, Int>()
     private val pausedByServer = ConcurrentHashMap<String, Long>()
+    private val blockedByBudget = ConcurrentHashMap<String, Long>()
 
-    /** Stores a delivery. [start] sends it. */
+    /**
+     * Stores a delivery. [start] sends it.
+     *
+     * @param delayMs how long it is held back, so that others can join it
+     */
     suspend fun queue(
         context: Context,
         destination: WebhookDestination,
         event: String,
         json: String,
+        delayMs: Long = 0,
     ) {
         try {
-            repository.enqueueWebhook(destination, event, json)
+            repository.enqueueWebhook(destination, event, json, delayMs)
         } catch (e: Exception) {
             log(
                 LogEntry.Priority.WARN,
@@ -133,19 +146,58 @@ class WebhookDeliveryService(
 
         while (true) {
             coroutineContext.ensureActive()
-            val item = repository.getNextDue(destination) ?: return
+            val due = repository.getNextDue(destination) ?: return
+            val target = credentials.activeTarget(due.targetId)
+            if (target != null && isOverBudget(destination, target)) return
+            val item = if (target != null) joinUnsent(due, target) else due
 
             // Once a request may have left the phone its outcome has to be recorded.
             val isPaused = withContext(NonCancellable) {
                 if (!repository.startProcessing(item.id)) return@withContext false
 
-                val result = deliver(item)
+                val (json, result) = deliver(item)
                 val nextAttempt = repository.recordResult(item.id, result, settings.retryCount)
                 logResult(item, result, nextAttempt)
+                if (json != null) autoReplies.onDelivered(json, item.id, result)
                 pauseIfDown(destination, result)
             }
             if (isPaused) return
         }
+    }
+
+    private suspend fun isOverBudget(destination: String, target: WebhookTarget): Boolean {
+        val until = budget.blockedUntil(destination, target.maxDeliveriesPerHour) ?: return false
+        repository.postpone(destination, until)
+        if (blockedByBudget.put(destination, until) != until) {
+            log(
+                LogEntry.Priority.WARN,
+                "The bot's hourly limit is reached, its messages wait",
+                target.destination,
+                "limit" to target.maxDeliveriesPerHour,
+                "until" to Date(until),
+            )
+        }
+        return true
+    }
+
+    /**
+     * One request for all messages that were never sent, for a bot with a collection time. The batch
+     * is stored first, so a retry has the same id and body.
+     */
+    private suspend fun joinUnsent(due: WebhookQueueEntity, target: WebhookTarget): WebhookQueueEntity {
+        if (target.coalesceWindowSeconds <= 0) return due
+        val unsent = repository.getUnsentMessages(target.id)
+        if (unsent.none { it.id == due.id }) return due
+
+        val bodies = unsent.asSequence().map { readOrNull(it) }.takeWhile { it != null }.filterNotNull()
+        val merged = SmsBatch.merge(bodies.toList(), target.maxBodyBytes) ?: return unsent.first()
+        return repository.replaceWithBatch(unsent.take(merged.count), merged.json)
+    }
+
+    private fun readOrNull(item: WebhookQueueEntity): String? = try {
+        payloads.read(item.payload)
+    } catch (e: Exception) {
+        null
     }
 
     private suspend fun pauseIfDown(destination: String, result: DeliveryResult): Boolean {
@@ -161,23 +213,39 @@ class WebhookDeliveryService(
         return true
     }
 
-    private fun deliver(item: WebhookQueueEntity): DeliveryResult {
+    /** @return the body, or null when it could not be read, and the outcome */
+    private suspend fun deliver(item: WebhookQueueEntity): Pair<String?, DeliveryResult> {
         val body = try {
             payloads.read(item.payload)
         } catch (e: Exception) {
-            return DeliveryResult(null, 0, "The stored payload can't be read: $e")
-        } ?: return DeliveryResult(null, 0, "The stored payload is gone", retryable = false)
+            return null to DeliveryResult(null, 0, "The stored payload can't be read: $e")
+        } ?: return null to DeliveryResult(null, 0, "The stored payload is gone", retryable = false)
 
-        return send(
+        return body to send(
             WebhookDestination(item.targetId, item.webhookId, item.targetName, item.url),
             body,
             item.id
         )
     }
 
+    /** The next time that a message held back by a collection time or a limit is due. */
+    suspend fun nextUnsentMessageTime(): Long? = repository.getNextUnsentMessageTime()
+
+    private suspend fun countRequest(destination: WebhookDestination) {
+        try {
+            budget.record(destination.targetId ?: return)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log(LogEntry.Priority.WARN, "A request was not counted", destination, "error" to e.toString())
+        }
+    }
+
     /** The body is encoded exactly once. The same array is signed and written to the socket. */
-    fun send(destination: WebhookDestination, json: String, deliveryId: String): DeliveryResult =
-        when (val resolved = credentials.resolve(destination)) {
+    suspend fun send(destination: WebhookDestination, json: String, deliveryId: String): DeliveryResult {
+        val resolved = credentials.resolve(destination)
+        if (resolved is ResolvedDestination.Ready) countRequest(destination)
+        return when (resolved) {
             is ResolvedDestination.Unavailable ->
                 DeliveryResult(null, 0, resolved.reason, retryable = resolved.retryable)
 
@@ -188,9 +256,11 @@ class WebhookDeliveryService(
                     secret = resolved.secret,
                     body = json.toByteArray(Charsets.UTF_8),
                     deliveryId = deliveryId,
+                    readsResponse = resolved.acceptsReply,
                 )
             )
         }
+    }
 
     /** Sends right now, without retries, and adds the outcome to the delivery log. */
     suspend fun sendNow(
@@ -220,6 +290,24 @@ class WebhookDeliveryService(
             start(context)
         }
         return count
+    }
+
+    suspend fun healthCheck(): Map<String, CheckResult> {
+        val depth = repository.getDepth(since = repository.now() - DeliveryBudget.WINDOW_MS)
+        fun warnIfAny(count: Int) = if (count > 0) Status.WARN else Status.PASS
+        return mapOf(
+            "pending" to CheckResult(
+                Status.PASS, depth.waiting.toLong(), "deliveries", "Webhook deliveries waiting to be sent"
+            ),
+            "failed" to CheckResult(
+                warnIfAny(depth.retrying), depth.retrying.toLong(), "deliveries",
+                "Webhook deliveries that failed and will be sent again"
+            ),
+            "permanentlyFailed" to CheckResult(
+                warnIfAny(depth.givenUp), depth.givenUp.toLong(), "deliveries",
+                "Webhook deliveries given up in the last hour"
+            ),
+        )
     }
 
     private fun logResult(item: WebhookQueueEntity, result: DeliveryResult, nextAttempt: Long?) {

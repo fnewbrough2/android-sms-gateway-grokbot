@@ -28,6 +28,18 @@ data class WebhookTarget(
     val createdAt: Long,
     /** Id of the bot in the config file it was imported from, so the next import finds it again. */
     val configId: String? = null,
+    /** A reply in the bot's 2xx answer is typed into the conversation. Off until the user turns it on. */
+    @ColumnInfo(defaultValue = "0")
+    val autoReplyEnabled: Boolean = false,
+    /** Requests in any 60 minutes. 0 is no limit. */
+    @ColumnInfo(defaultValue = "0")
+    val maxDeliveriesPerHour: Int = 0,
+    /** Text messages that arrive within this time go out as one `sms:batch:received`. 0 is off. */
+    @ColumnInfo(defaultValue = "0")
+    val coalesceWindowSeconds: Int = 0,
+    /** Adds the last few messages of the conversation to each text message. */
+    @ColumnInfo(defaultValue = "0")
+    val includeRecent: Boolean = false,
 ) {
     /** A bot without rules only gets messages when it is the default. */
     val hasRules: Boolean
@@ -38,5 +50,8 @@ data class WebhookTarget(
 
     companion object {
         const val DEFAULT_MAX_BODY_BYTES = 1024 * 1024
+        val DELIVERIES_PER_HOUR_RANGE = 0..3600
+        val MAX_BODY_BYTES_RANGE = 16 * 1024..50 * 1024 * 1024
+        val COALESCE_WINDOW_RANGE = 0..60
     }
 }

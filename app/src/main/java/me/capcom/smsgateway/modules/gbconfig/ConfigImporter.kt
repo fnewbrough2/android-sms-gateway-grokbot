@@ -41,10 +41,18 @@ class ConfigImporter(
                 configId = bot.id ?: base.configId,
                 name = bot.name ?: base.name,
                 url = bot.url,
-                prefixes = mergePrefix(base.prefixes, bot.prefix),
+                prefixes = mergePrefixes(base.prefixes, bot),
                 authMode = bot.authMode ?: base.authMode,
                 enabled = bot.enabled ?: base.enabled,
                 isDefault = if (newDefault != null) bot === newDefault else bot.isDefault ?: base.isDefault,
+                autoReplyEnabled = bot.autoReplyEnabled ?: base.autoReplyEnabled,
+                maxDeliveriesPerHour = bot.maxDeliveriesPerHour ?: base.maxDeliveriesPerHour,
+                coalesceWindowSeconds = bot.coalesceWindowSeconds ?: base.coalesceWindowSeconds,
+                includeRecent = bot.includeRecent ?: base.includeRecent,
+                maxBodyBytes = bot.maxBodyBytes ?: base.maxBodyBytes,
+                senders = bot.senders ?: base.senders,
+                keywords = bot.keywords ?: base.keywords,
+                events = bot.events ?: base.events,
             )
             PlannedBot(current, result, bot.secret, current != null && targets.hasSecret(current.id))
         }
@@ -121,6 +129,11 @@ class ConfigImporter(
         filters.rules = rules.copy(
             allowedSenders = config.allowedSenders ?: rules.allowedSenders,
             dropOneTimeCodes = config.dropOneTimeCodes ?: rules.dropOneTimeCodes,
+            blockedSenders = config.blockedSenders ?: rules.blockedSenders,
+            blockedKeywords = config.blockedKeywords ?: rules.blockedKeywords,
+            requiredPrefixes = config.requiredPrefixes ?: rules.requiredPrefixes,
+            requiredKeywords = config.requiredKeywords ?: rules.requiredKeywords,
+            dropShortCodes = config.dropShortCodes ?: rules.dropShortCodes,
         )
         config.dedupWindowSeconds?.let { filters.dedupWindowSeconds = it }
         config.unmatchedPolicy?.let { filters.unmatchedPolicy = it }
@@ -181,7 +194,12 @@ class ConfigImporter(
         return matches
     }
 
-    private fun mergePrefix(current: List<String>, prefix: ConfigPrefix?): List<String> {
+    private fun mergePrefixes(current: List<String>, bot: ConfigBot): List<String> {
+        val prefix = bot.prefix
+        if (bot.morePrefixes != null) {
+            val first = if (prefix != null) prefix.value else current.firstOrNull()
+            return (listOfNotNull(first) + bot.morePrefixes).distinct()
+        }
         if (prefix == null) return current
         val value = prefix.value ?: return emptyList()
         val normalized = ConfigPrefix.normalize(value)

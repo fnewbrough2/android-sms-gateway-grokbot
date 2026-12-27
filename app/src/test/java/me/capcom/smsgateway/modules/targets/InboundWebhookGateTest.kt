@@ -1,5 +1,6 @@
 package me.capcom.smsgateway.modules.targets
 
+import me.capcom.smsgateway.modules.filter.DropReason
 import me.capcom.smsgateway.modules.filter.MessageFacts
 import me.capcom.smsgateway.modules.filter.UnmatchedPolicy
 import me.capcom.smsgateway.modules.filter.db.WebhookFilterRule
@@ -45,15 +46,15 @@ class InboundWebhookGateTest {
     fun `the default policy still wakes the default bot`() {
         val dispatch = evaluate("hello")
         assertFalse(dispatch.skip)
-        assertEquals(listOf("fallback"), dispatch.targets.map { it.id })
+        assertEquals(listOf("fallback"), dispatch.routes.map { it.bot.id })
     }
 
     @Test
     fun `an unmatched message skips every webhook when that policy is on`() {
         val dispatch = evaluate("hello", policy = UnmatchedPolicy.DROP_UNMATCHED)
         assertTrue(dispatch.skip)
-        assertTrue(dispatch.targets.isEmpty())
-        assertEquals(InboundWebhookGate.REASON_UNMATCHED, dispatch.reason)
+        assertTrue(dispatch.routes.isEmpty())
+        assertEquals(DropReason.Unmatched, dispatch.reason)
     }
 
     @Test
@@ -70,14 +71,14 @@ class InboundWebhookGateTest {
         )
         val dispatch = evaluate("Promo today", filters = listOf(blocked))
         assertTrue(dispatch.skip)
-        assertEquals(InboundWebhookGate.REASON_BLOCKED, dispatch.reason)
+        assertEquals(DropReason.BlockedByRule, dispatch.reason)
     }
 
     @Test
     fun `an echo skips dispatch before the default bot`() {
         val dispatch = evaluate("On my way", echo = true)
         assertTrue(dispatch.skip)
-        assertEquals(InboundWebhookGate.REASON_ECHO, dispatch.reason)
+        assertEquals(DropReason.Echo, dispatch.reason)
     }
 
     @Test
@@ -93,13 +94,13 @@ class InboundWebhookGateTest {
             updatedAt = 1,
         )
         val dispatch = evaluate("On my way", filters = listOf(blocked), echo = true)
-        assertEquals(InboundWebhookGate.REASON_BLOCKED, dispatch.reason)
+        assertEquals(DropReason.BlockedByRule, dispatch.reason)
     }
 
     @Test
     fun `a sent receipt is not filtered`() {
         val dispatch = evaluate(null, policy = UnmatchedPolicy.DROP_UNMATCHED, echo = true, event = WebHookEvent.SmsSent)
         assertFalse(dispatch.skip)
-        assertEquals(listOf("fallback"), dispatch.targets.map { it.id })
+        assertEquals(listOf("fallback"), dispatch.routes.map { it.bot.id })
     }
 }

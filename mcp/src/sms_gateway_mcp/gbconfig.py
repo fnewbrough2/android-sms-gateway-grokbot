@@ -1,7 +1,7 @@
-"""Read bot names from a plain .gbconfig file.
+"""Read bots, routes, and filters from a plain .gbconfig file.
 
 Validation uses the packaged copy of schemas/gbconfig.v1.schema.json.
-Webhook URLs, secrets, and any other field are left out of the result.
+Webhook URLs, secrets, and any field that is not named here are left out of the result.
 """
 
 import json
@@ -13,16 +13,39 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
 from sms_gateway_mcp.errors import GatewayError
+from sms_gateway_mcp.redact import redact
 
 _MAX_BYTES = 256 * 1024
 _SCHEMA_PATH = Path(__file__).resolve().parent / "gbconfig.v1.schema.json"
 _validator: Draft202012Validator | None = None
 
 _BOT_TEXT = ("id", "name", "prefix")
+_ROUTE_FIELDS = {
+    "type": "type",
+    "bot": "bot",
+    "phone": "phone",
+    "label": "label",
+    "title": "title",
+    "conversationKey": "conversation_key",
+    "enabled": "enabled",
+}
+_FILTER_FIELDS = {
+    "allowedSenders": "allowed_senders",
+    "blockedSenders": "blocked_senders",
+    "blockedKeywords": "blocked_keywords",
+    "requiredPrefixes": "required_prefixes",
+    "requiredKeywords": "required_keywords",
+    "dropShortCodes": "drop_short_codes",
+    "dropOtp": "drop_otp",
+    "dedupWindowSeconds": "dedup_window_seconds",
+    "unmatchedPolicy": "unmatched_policy",
+    "ignoreSelfEcho": "ignore_self_echo",
+}
+_RULE_FIELDS = {"action": "action", "match": "match", "value": "value", "label": "label", "enabled": "enabled"}
 
 
 def list_bots(env: Mapping[str, str] | None = None) -> dict:
-    """Return id, name, prefix, and the default flag for each bot.
+    """Return the bots with id, name, prefix, and flags, and the routes and filters.
 
     The path comes from the environment only. A path chosen by a caller would tell it
     which files exist on this computer.
@@ -33,7 +56,8 @@ def list_bots(env: Mapping[str, str] | None = None) -> dict:
     _validate(data)
     bots = data.get("bots") or []
     views = [_bot_view(bot) for bot in bots if isinstance(bot, dict)]
-    return {"ok": True, "bots": views}
+    result = {"ok": True, "bots": views, "routes": _routes_view(data), "filters": _filters_view(data)}
+    return _scrub(result, _private_values(bots))
 
 
 def _resolve(env: Mapping[str, str]) -> Path:
@@ -102,3 +126,38 @@ def _bot_view(bot: dict) -> dict:
     view["is_default"] = default is True
     view["enabled"] = enabled if isinstance(enabled, bool) else None
     return view
+
+
+def _routes_view(data: dict) -> list[dict] | None:
+    routes = data.get("routes")
+    return None if routes is None else [_pick(route, _ROUTE_FIELDS) for route in routes]
+
+
+def _filters_view(data: dict) -> dict | None:
+    filters = data.get("filters")
+    if filters is None:
+        return None
+    rules = filters.get("rules")
+    view = _pick(filters, _FILTER_FIELDS)
+    view["rules"] = None if rules is None else [_pick(rule, _RULE_FIELDS) for rule in rules]
+    return view
+
+
+def _pick(data: dict, fields: dict[str, str]) -> dict:
+    return {view_name: data.get(name) for name, view_name in fields.items()}
+
+
+def _private_values(bots: list) -> list[str]:
+    """Keys and addresses, which could also have been pasted into a label or a name."""
+    values = [bot.get(name) for bot in bots if isinstance(bot, dict) for name in ("secret", "webhookUrl")]
+    return [value.strip() for value in values if isinstance(value, str) and value.strip()]
+
+
+def _scrub(value: object, private: list[str]) -> object:
+    if isinstance(value, str):
+        return redact(value, private)
+    if isinstance(value, list):
+        return [_scrub(item, private) for item in value]
+    if isinstance(value, dict):
+        return {key: _scrub(item, private) for key, item in value.items()}
+    return value

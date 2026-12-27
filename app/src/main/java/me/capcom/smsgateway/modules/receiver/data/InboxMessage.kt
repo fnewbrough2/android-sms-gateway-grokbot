@@ -1,5 +1,6 @@
 package me.capcom.smsgateway.modules.receiver.data
 
+import me.capcom.smsgateway.modules.receiver.MmsGroup
 import java.util.Arrays
 import java.util.Date
 
@@ -79,7 +80,9 @@ sealed class InboxMessage(
         val attachments: List<Attachment>,
         address: String,
         date: Date,
-        subscriptionId: Int?
+        subscriptionId: Int?,
+        /** Null for a conversation with one person. */
+        val group: MmsGroup? = null,
     ) : InboxMessage(address, date, subscriptionId) {
         class Attachment(
             val partId: Long,

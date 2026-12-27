@@ -66,6 +66,33 @@ class SendSmsTest(unittest.TestCase):
             {"phoneNumbers": ["+15555550100"], "textMessage": {"text": "Hello"}},
         )
 
+    def test_sim_and_schedule_are_optional_fields(self):
+        payload = build_sms_payload(["5555550100"], "Hello", 2, "2030-01-31T09:00:00-05:00")
+        self.assertEqual(payload["simNumber"], 2)
+        self.assertEqual(payload["scheduleAt"], "2030-01-31T14:00:00.000Z")
+
+        for arguments in ({"sim_number": 0}, {"sim_number": 4}, {"sim_number": True}, {"sim_number": "1"},
+                          {"schedule_at": "tomorrow"}, {"schedule_at": ""}, {"schedule_at": 5},
+                          {"schedule_at": "2030-01-31T09:00:00"}):
+            with self.subTest(arguments):
+                result = send_sms(["5555550100"], "Hello", **arguments, client=gateway(None))
+                self.assertFalse(result["ok"])
+                self.assertIn(next(iter(arguments)), result["error"])
+
+    def test_a_scheduled_message_is_not_waited_for(self):
+        methods = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            methods.append(request.method)
+            self.assertEqual(json.loads(request.content)["scheduleAt"], "2030-01-31T09:00:00.000Z")
+            return httpx.Response(202, json=body_of("Pending"))
+
+        result = send_sms(["5555550100"], "Hello", schedule_at="2030-01-31T09:00:00Z", client=gateway(handler))
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["state"], "Pending")
+        self.assertEqual(result["scheduled_at"], "2030-01-31T09:00:00.000Z")
+        self.assertEqual(methods, ["POST"])
+
     def test_posts_to_the_cloud_path_and_returns_status(self):
         seen = {}
 

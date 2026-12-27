@@ -62,7 +62,28 @@ FILTER_VALUE_MAX = 200
 FILTER_LABEL_MAX = 80
 ITERATIONS_RANGE = (100_000, 2_000_000)
 DEDUP_WINDOW_RANGE = (10, 600)
-AUTH_MODES = ("hmac-sha256", "bearer")
+AUTH_MODES = ("hmac-sha256", "bearer", "legacy-smsgate")
+BOT_FLAGS = ("autoReplyEnabled", "includeRecent")
+BOT_NUMBERS = {
+    "maxDeliveriesPerHour": (0, 3600),
+    "coalesceWindowSeconds": (0, 60),
+    "maxBodyBytes": (16 * 1024, 50 * 1024 * 1024),
+}
+BOT_LISTS = ("senders", "keywords", "morePrefixes")
+BOT_EVENTS = (
+    "sms:received",
+    "mms:downloaded",
+    "mms:received",
+    "sms:sent",
+    "sms:delivered",
+    "sms:failed",
+    "sms:cancelled",
+    "sms:data-received",
+    "system:ping",
+    "app:started",
+)
+FILTER_LISTS = ("allowedSenders", "blockedSenders", "blockedKeywords", "requiredPrefixes", "requiredKeywords")
+FILTER_FLAGS = ("dropShortCodes", "dropOtp", "ignoreSelfEcho")
 
 MIN_PASSPHRASE = 12
 PASSPHRASE_ENV = "GBCONFIG_PASSPHRASE"
@@ -192,13 +213,21 @@ def _validate_bot(bot, path):
     if not _is_valid_url(url):
         raise ConfigError(f"{path}webhookUrl must start with https://")
     if _text(bot, "authMode", path) not in (None, *AUTH_MODES):
-        raise ConfigError(f"{path}authMode must be hmac-sha256 or bearer")
+        raise ConfigError(f"{path}authMode must be hmac-sha256, bearer or legacy-smsgate")
     _typed(bot, "enabled", path, bool, "true or false")
     _typed(bot, "isDefault", path, bool, "true or false")
 
     secret = _text(bot, "secret", path)
     if secret and not re.fullmatch(r"[!-~]+", secret):
         raise ConfigError(f"{path}secret can only have printable ASCII characters without spaces")
+    for name in BOT_FLAGS:
+        _typed(bot, name, path, bool, "true or false")
+    for name, limits in BOT_NUMBERS.items():
+        _int_in(bot, name, path, limits)
+    for name in BOT_LISTS:
+        _texts(bot, name, path)
+    if any(event and event not in BOT_EVENTS for event in _texts(bot, "events", path)):
+        raise ConfigError(f"{path}events has an event that a bot can't get")
 
 
 def _looks_like_phone(value):
@@ -222,20 +251,14 @@ def _filter_rule_key(rule):
 
 def _validate_filters(filters):
     path = "filters."
-    senders = _typed(filters, "allowedSenders", path, list, "a list") or []
-    for index, sender in enumerate(senders):
-        _text({"": sender}, "", f"{path}allowedSenders[{index}]")
-        if sender is None:
-            raise ConfigError(f"{path}allowedSenders[{index}] must be a text")
-    _typed(filters, "dropOtp", path, bool, "true or false")
-    window = _int(filters, "dedupWindowSeconds", path)
-    low, high = DEDUP_WINDOW_RANGE
-    if window is not None and not low <= window <= high:
-        raise ConfigError(f"{path}dedupWindowSeconds must be from {low} to {high}")
+    for name in FILTER_LISTS:
+        _texts(filters, name, path)
+    for name in FILTER_FLAGS:
+        _typed(filters, name, path, bool, "true or false")
+    _int_in(filters, "dedupWindowSeconds", path, DEDUP_WINDOW_RANGE)
     policy = _text(filters, "unmatchedPolicy", path)
     if policy not in (None, *UNMATCHED_POLICIES):
         raise ConfigError(f"{path}unmatchedPolicy must be route_to_default_bot or drop_unmatched")
-    _typed(filters, "ignoreSelfEcho", path, bool, "true or false")
     if "rules" in filters and filters.get("rules") is not None:
         _validate_filter_rules(filters["rules"])
 
@@ -299,6 +322,14 @@ def _text(data, name, path):
     return value
 
 
+def _texts(data, name, path):
+    values = _typed(data, name, path, list, "a list") or []
+    for index, value in enumerate(values):
+        if value is None:
+            raise ConfigError(f"{path}{name}[{index}] must be a text")
+    return [_text({"": value}, "", f"{path}{name}[{index}]") for index, value in enumerate(values)]
+
+
 def _int(data, name, path):
     value = data.get(name)
     if isinstance(value, float) and value.is_integer():
@@ -307,6 +338,13 @@ def _int(data, name, path):
     if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
         raise ConfigError(f"{path}{name} must be a whole number")
     return value
+
+
+def _int_in(data, name, path, limits):
+    value = _int(data, name, path)
+    low, high = limits
+    if value is not None and not low <= value <= high:
+        raise ConfigError(f"{path}{name} must be from {low} to {high}")
 
 
 def _require_unique(values, field):

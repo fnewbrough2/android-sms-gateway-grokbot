@@ -1,7 +1,7 @@
 [project]
 name = "android-sms-gateway-mcp"
-version = "1.0.0"
-description = "MCP server that sends SMS and MMS through the Android SMS Gateway."
+version = "1.1.0"
+description = "MCP server that sends SMS and MMS and reads the inbox through the Android SMS Gateway."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
