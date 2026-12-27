@@ -56,6 +56,49 @@ interface WebhookQueueDao {
     suspend fun getNextDue(destination: String, now: Long): WebhookQueueEntity?
 
     /**
+     * Messages of a bot that were never sent, oldest first. A row with an attempt or an error may
+     * have reached the bot already, and has to keep its id.
+     */
+    @Query(
+        """
+        SELECT * FROM webhook_queue
+        WHERE target_id = :targetId AND event = 'sms:received'
+            AND status = 'pending' AND last_attempt_at IS NULL AND last_error IS NULL
+        ORDER BY created_at, rowid
+        LIMIT :limit
+    """
+    )
+    suspend fun getUnsentMessages(targetId: String, limit: Int): List<WebhookQueueEntity>
+
+    /** When the next message that is held back becomes due. */
+    @Query(
+        """
+        SELECT MIN(next_attempt) FROM webhook_queue
+        WHERE target_id IS NOT NULL AND event = 'sms:received'
+            AND status = 'pending' AND last_attempt_at IS NULL AND last_error IS NULL
+    """
+    )
+    suspend fun getNextUnsentMessageTime(): Long?
+
+    @Query("DELETE FROM webhook_queue WHERE id IN (:ids) AND status = 'pending'")
+    suspend fun deletePending(ids: List<String>): Int
+
+    @Transaction
+    suspend fun replaceWithBatch(ids: List<String>, batch: WebhookQueueEntity) {
+        check(deletePending(ids) == ids.size) { "The messages are not waiting any more" }
+        insertWebhook(batch)
+    }
+
+    @Query(
+        """
+        SELECT last_attempt_at FROM webhook_queue
+        WHERE COALESCE(target_id, webhook_id, url) = :destination AND last_attempt_at > :since
+        ORDER BY last_attempt_at
+    """
+    )
+    suspend fun getAttemptsSince(destination: String, since: Long): List<Long>
+
+    /**
      * Claim a due webhook. Returns 0 when it is no longer waiting to be sent.
      */
     @Query(
@@ -217,9 +260,15 @@ interface WebhookQueueDao {
     suspend fun cleanupOldEntries(ids: List<String>)
 
     /**
-     * Put webhooks back that a killed worker left behind.
+     * Put webhooks back that a killed worker left behind. They may have been sent.
      */
-    @Query("UPDATE webhook_queue SET status = 'pending' WHERE status = 'processing'")
+    @Query(
+        """
+        UPDATE webhook_queue
+        SET status = 'pending', last_error = COALESCE(last_error, 'Interrupted, sending again')
+        WHERE status = 'processing'
+    """
+    )
     suspend fun recoverInterrupted()
 }
 

@@ -121,6 +121,7 @@ class AppDatabaseMigrationTest {
                     senders = emptyList(), prefixes = listOf("Iris:"), keywords = emptyList(),
                     events = listOf("sms:received"), maxBodyBytes = 65536, createdAt = 1,
                     configId = "iris", autoReplyEnabled = false,
+                    maxDeliveriesPerHour = 0, coalesceWindowSeconds = 0,
                 ),
                 database.webhookTargetsDao().getAll().single()
             )

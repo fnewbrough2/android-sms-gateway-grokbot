@@ -36,5 +36,5 @@ object BodyLimiter {
         return toJson(payload.withAttachments(kept))
     }
 
-    private fun utf8Size(value: String): Int = value.toByteArray(Charsets.UTF_8).size
+    internal fun utf8Size(value: String): Int = value.toByteArray(Charsets.UTF_8).size
 }

@@ -92,6 +92,15 @@ If a bot has sender rules, the sender has to match. If it has text rules, one pr
 
 A prefix ends where its word ends: `atlas` matches `Atlas: hi` and `atlas, hi`, but not `atlases: hi`.
 
+### Limits per bot
+
+Both are off until you set them in the bot's **Options** or in the config file.
+
+- **Largest number of requests per hour.** The bot gets at most this many requests in any 60 minutes. Test pings and retries count too. More messages wait in the queue and are sent when the hour allows it. Other bots are not held up. For Grok Bot, 180 stays below its [200 runs per hour](#limits-you-should-know).
+- **Collect text messages for seconds.** The first text waits this long, up to 60 seconds. All texts for the bot that arrive in the meantime, SMS and RCS, go out in one signed request, up to 100 and up to the bot's *Largest request*. The event is then `sms:batch:received`, and `payload.messages` is a list of what `payload` is in `sms:received`. A text that is alone still arrives as `sms:received`. MMS are never collected. Texts that wait for the hourly limit are joined the same way.
+
+A receiver that only knows `sms:received` ignores the batch, so change it before you turn this on.
+
 ### Routing rules
 
 Grok Bot > **Routing rules** maps a person or a group thread to one bot. The phone decides in this order, for every inbound SMS, MMS and RCS message:
@@ -212,6 +221,8 @@ A bot can have these optional fields. Without them, a new bot gets the default a
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `autoReplyEnabled` | `false` | [Types the reply in the bot's answer into the conversation](docs/MMS.md#in-the-bots-answer) |
+| `maxDeliveriesPerHour` | `0`, no limit | [Requests in any 60 minutes](#limits-per-bot), up to 3600 |
+| `coalesceWindowSeconds` | `0`, off | [Collects texts into one request](#limits-per-bot), up to 60 seconds |
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
@@ -291,7 +302,7 @@ A failed delivery is repeated after 5 s, 10 s, 20 s and so on, up to 6 hours apa
   - Nothing arrives while that conversation is open on the screen, or if its notifications are off or hide their content.
   - Photos and files are reported as `hasMedia`, without the file.
   - Very long texts are cut off at about 1,000 characters.
-- **Grok Bot limits** each routine to 200 runs per hour, and 300 across all routines. Filters help to stay below that.
+- **Grok Bot limits** each routine to 200 runs per hour, and 300 across all routines. Filters and the [limits per bot](#limits-per-bot) help to stay below that.
 - **QR codes** hold about 2,900 characters. That is enough for about seven bots with their keys. Use a file for more, or several codes.
 - **Force stop** ends everything until you open the app again. Android works that way.
 

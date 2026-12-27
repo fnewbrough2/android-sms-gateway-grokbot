@@ -254,7 +254,9 @@ class WebHooksService(
 
         dispatch.targets.forEach { target ->
             queued = true
-            enqueue(context, target.destination, event) {
+            val holdsBack = event == WebHookEvent.SmsReceived && target.coalesceWindowSeconds > 0
+            val delayMs = if (holdsBack) target.coalesceWindowSeconds * 1000L else 0
+            enqueue(context, target.destination, event, delayMs) {
                 BodyLimiter.fit(payload, target.maxBodyBytes) {
                     toJson(target.id, targetsService.deviceId, event, it)
                 }
@@ -268,10 +270,11 @@ class WebHooksService(
         context: Context,
         destination: WebhookDestination,
         event: WebHookEvent,
+        delayMs: Long = 0,
         buildJson: () -> String,
     ) {
         try {
-            deliveries.queue(context, destination, event.value, buildJson())
+            deliveries.queue(context, destination, event.value, buildJson(), delayMs)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

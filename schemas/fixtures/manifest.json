@@ -14,6 +14,8 @@
     {"name": "filter rule action is unknown", "file": "invalid/filter-rule-bad-action.json", "schemaValid": false},
     {"name": "bad auth mode", "file": "invalid/bad-auth-mode.json", "schemaValid": false},
     {"name": "auto-reply is a text", "file": "invalid/auto-reply-as-text.json", "schemaValid": false},
+    {"name": "collection time is too long", "file": "invalid/coalesce-window-too-long.json", "schemaValid": false},
+    {"name": "hourly limit is negative", "file": "invalid/negative-hourly-limit.json", "schemaValid": false},
     {"name": "group without title or key", "file": "invalid/group-without-target.json", "schemaValid": false},
     {"name": "contact phone has no digit", "file": "invalid/contact-phone-no-digit.json", "schemaValid": true},
     {"name": "route bot is unknown", "file": "invalid/unknown-route-bot.json", "schemaValid": true},

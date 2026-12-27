@@ -13,11 +13,13 @@ import androidx.work.WorkManager
 import androidx.work.WorkRequest
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
 import me.capcom.smsgateway.modules.notifications.NotificationsService
 import me.capcom.smsgateway.modules.services.ForegroundServices
+import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.NAME
 import me.capcom.smsgateway.modules.webhooks.WebhooksSettings
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookDeliveryService
@@ -37,7 +39,7 @@ class WebhookQueueProcessorWorker(
     private val settings: WebhooksSettings by inject()
 
     override suspend fun doWork(): Result = try {
-        deliveries.processDue()?.let { nextAttempt ->
+        processUntilNothingIsHeld()?.let { nextAttempt ->
             scheduleRetry(
                 applicationContext,
                 settings.internetRequired,
@@ -57,6 +59,19 @@ class WebhookQueueProcessorWorker(
         Result.retry()
     }
 
+    /**
+     * Stays awake for messages that are held back for a few seconds. Delayed work would leave them
+     * waiting much longer while the phone sleeps.
+     */
+    private suspend fun processUntilNothingIsHeld(): Long? {
+        while (true) {
+            val nextAttempt = deliveries.processDue()
+            val wait = (deliveries.nextUnsentMessageTime() ?: return nextAttempt) - System.currentTimeMillis()
+            if (wait > MAX_HOLD_MS) return nextAttempt
+            delay(wait.coerceAtLeast(MIN_HOLD_MS))
+        }
+    }
+
     /** Only used on Android 11 and older, where expedited work runs as a foreground service. */
     override suspend fun getForegroundInfo(): ForegroundInfo = ForegroundInfo(
         NotificationsService.NOTIFICATION_ID_WEBHOOK_WORKER,
@@ -72,6 +87,8 @@ class WebhookQueueProcessorWorker(
         internal const val WORK_NAME = "webhook_queue_processor"
         private const val RETRY_WORK_NAME = "webhook_queue_retry"
         private const val MIN_RETRY_DELAY_MS = 1000L
+        private const val MIN_HOLD_MS = 250L
+        private val MAX_HOLD_MS = WebhookTarget.COALESCE_WINDOW_RANGE.last * 1000L
 
         /** @param isRunning whether a run is in progress that will pick up what was just queued */
         fun start(context: Context, internetRequired: Boolean, isRunning: Boolean) {

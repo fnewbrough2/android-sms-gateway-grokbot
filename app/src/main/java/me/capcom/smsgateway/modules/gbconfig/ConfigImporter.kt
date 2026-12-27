@@ -46,6 +46,8 @@ class ConfigImporter(
                 enabled = bot.enabled ?: base.enabled,
                 isDefault = if (newDefault != null) bot === newDefault else bot.isDefault ?: base.isDefault,
                 autoReplyEnabled = bot.autoReplyEnabled ?: base.autoReplyEnabled,
+                maxDeliveriesPerHour = bot.maxDeliveriesPerHour ?: base.maxDeliveriesPerHour,
+                coalesceWindowSeconds = bot.coalesceWindowSeconds ?: base.coalesceWindowSeconds,
             )
             PlannedBot(current, result, bot.secret, current != null && targets.hasSecret(current.id))
         }

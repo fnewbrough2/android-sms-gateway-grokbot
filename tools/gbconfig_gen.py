@@ -64,6 +64,7 @@ ITERATIONS_RANGE = (100_000, 2_000_000)
 DEDUP_WINDOW_RANGE = (10, 600)
 AUTH_MODES = ("hmac-sha256", "bearer")
 BOT_FLAGS = ("autoReplyEnabled",)
+BOT_NUMBERS = {"maxDeliveriesPerHour": (0, 3600), "coalesceWindowSeconds": (0, 60)}
 
 MIN_PASSPHRASE = 12
 PASSPHRASE_ENV = "GBCONFIG_PASSPHRASE"
@@ -202,6 +203,8 @@ def _validate_bot(bot, path):
         raise ConfigError(f"{path}secret can only have printable ASCII characters without spaces")
     for name in BOT_FLAGS:
         _typed(bot, name, path, bool, "true or false")
+    for name, limits in BOT_NUMBERS.items():
+        _int_in(bot, name, path, limits)
 
 
 def _looks_like_phone(value):
@@ -231,10 +234,7 @@ def _validate_filters(filters):
         if sender is None:
             raise ConfigError(f"{path}allowedSenders[{index}] must be a text")
     _typed(filters, "dropOtp", path, bool, "true or false")
-    window = _int(filters, "dedupWindowSeconds", path)
-    low, high = DEDUP_WINDOW_RANGE
-    if window is not None and not low <= window <= high:
-        raise ConfigError(f"{path}dedupWindowSeconds must be from {low} to {high}")
+    _int_in(filters, "dedupWindowSeconds", path, DEDUP_WINDOW_RANGE)
     policy = _text(filters, "unmatchedPolicy", path)
     if policy not in (None, *UNMATCHED_POLICIES):
         raise ConfigError(f"{path}unmatchedPolicy must be route_to_default_bot or drop_unmatched")
@@ -310,6 +310,13 @@ def _int(data, name, path):
     if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
         raise ConfigError(f"{path}{name} must be a whole number")
     return value
+
+
+def _int_in(data, name, path, limits):
+    value = _int(data, name, path)
+    low, high = limits
+    if value is not None and not low <= value <= high:
+        raise ConfigError(f"{path}{name} must be from {low} to {high}")
 
 
 def _require_unique(values, field):

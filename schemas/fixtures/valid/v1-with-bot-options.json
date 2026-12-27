@@ -7,13 +7,17 @@
       "prefix": "atlas:",
       "webhookUrl": "https://example.com/hooks/atlas",
       "authMode": "hmac-sha256",
-      "autoReplyEnabled": true
+      "autoReplyEnabled": true,
+      "maxDeliveriesPerHour": 180,
+      "coalesceWindowSeconds": 10
     },
     {
       "id": "juno",
       "name": "Juno",
       "webhookUrl": "https://example.com/hooks/juno",
-      "autoReplyEnabled": null
+      "autoReplyEnabled": null,
+      "maxDeliveriesPerHour": 0,
+      "coalesceWindowSeconds": 0
     }
   ]
 }

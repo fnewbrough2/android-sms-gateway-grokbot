@@ -31,6 +31,12 @@ data class WebhookTarget(
     /** A reply in the bot's 2xx answer is typed into the conversation. Off until the user turns it on. */
     @ColumnInfo(defaultValue = "0")
     val autoReplyEnabled: Boolean = false,
+    /** Requests in any 60 minutes. 0 is no limit. */
+    @ColumnInfo(defaultValue = "0")
+    val maxDeliveriesPerHour: Int = 0,
+    /** Text messages that arrive within this time go out as one `sms:batch:received`. 0 is off. */
+    @ColumnInfo(defaultValue = "0")
+    val coalesceWindowSeconds: Int = 0,
 ) {
     /** A bot without rules only gets messages when it is the default. */
     val hasRules: Boolean
@@ -41,5 +47,7 @@ data class WebhookTarget(
 
     companion object {
         const val DEFAULT_MAX_BODY_BYTES = 1024 * 1024
+        val DELIVERIES_PER_HOUR_RANGE = 0..3600
+        val COALESCE_WINDOW_RANGE = 0..60
     }
 }

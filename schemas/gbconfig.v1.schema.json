@@ -87,6 +87,18 @@
         "autoReplyEnabled": {
           "type": ["boolean", "null"],
           "description": "When true, a reply in the bot's 2xx JSON answer is typed into the conversation. Null or absent keeps the phone's setting. A new bot starts with false."
+        },
+        "maxDeliveriesPerHour": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 3600,
+          "description": "Requests to this bot in any 60 minutes. More wait in the queue. 0 is no limit, which is what a new bot starts with. Null or absent keeps the phone's setting."
+        },
+        "coalesceWindowSeconds": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 60,
+          "description": "Text messages that arrive within this time are sent as one sms:batch:received event. 0 sends each as sms:received, which is what a new bot starts with. Null or absent keeps the phone's setting."
         }
       }
     },

@@ -4,7 +4,9 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -89,15 +91,25 @@ class TargetEditFragment : Fragment() {
         editMaxBody.setText((target.maxBodyBytes / 1024).toString())
         eventBoxes.forEach { (event, box) -> box.isChecked = event.value in target.events }
         switchAutoReply.isChecked = target.autoReplyEnabled
+        editMaxPerHour.setText(target.maxDeliveriesPerHour.toString())
+        editCoalesceWindow.setText(target.coalesceWindowSeconds.toString())
     }
 
     private fun save(): Boolean {
-        val maxBodyKb = binding.editMaxBody.text?.toString()?.toIntOrNull()
-            ?.takeIf { it in MAX_BODY_RANGE_KB }
-        if (maxBodyKb == null) {
-            toast(getString(R.string.target_max_body_error))
-            return false
-        }
+        val maxBodyKb = number(binding.editMaxBody, MAX_BODY_RANGE_KB, R.string.target_max_body_error)
+            ?: return false
+        val maxPerHour = number(
+            binding.editMaxPerHour,
+            WebhookTarget.DELIVERIES_PER_HOUR_RANGE,
+            R.string.target_max_per_hour_error,
+            ifEmpty = 0
+        ) ?: return false
+        val coalesceWindow = number(
+            binding.editCoalesceWindow,
+            WebhookTarget.COALESCE_WINDOW_RANGE,
+            R.string.target_coalesce_error,
+            ifEmpty = 0
+        ) ?: return false
 
         return try {
             target = targets.save(
@@ -109,6 +121,8 @@ class TargetEditFragment : Fragment() {
                     maxBodyBytes = maxBodyKb * 1024,
                     events = eventBoxes.filterValues { it.isChecked }.keys.map { it.value },
                     autoReplyEnabled = binding.switchAutoReply.isChecked,
+                    maxDeliveriesPerHour = maxPerHour,
+                    coalesceWindowSeconds = coalesceWindow,
                 ),
                 form.secret
             )
@@ -119,6 +133,14 @@ class TargetEditFragment : Fragment() {
             toast(e.message ?: e.toString())
             false
         }
+    }
+
+    /** Null after telling the user what is wrong. */
+    private fun number(field: EditText, range: IntRange, @StringRes error: Int, ifEmpty: Int? = null): Int? {
+        val text = field.text?.toString().orEmpty()
+        val value = if (text.isEmpty()) ifEmpty else text.toIntOrNull()?.takeIf { it in range }
+        if (value == null) toast(getString(error))
+        return value
     }
 
     private fun sendPing() {

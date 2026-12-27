@@ -7,7 +7,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.capcom.smsgateway.modules.webhooks.WebhookPayloadStorage
 import me.capcom.smsgateway.modules.webhooks.delivery.DeliveryResult
+import me.capcom.smsgateway.modules.webhooks.delivery.SmsBatch
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookDestination
+import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
 import kotlin.random.Random
 
 /**
@@ -40,13 +42,18 @@ class WebhookQueueRepository(
         }
     }
 
+    fun now(): Long = clock()
+
     /**
      * Enqueue a new webhook event for processing.
+     *
+     * @param delayMs how long it is held back, so that others can join it
      */
     suspend fun enqueueWebhook(
         destination: WebhookDestination,
         event: String,
         payload: String,
+        delayMs: Long = 0,
     ): String {
         val id = NanoIdUtils.randomNanoId()
         val payloadRef = payloadStorage.save(id, payload)
@@ -60,7 +67,7 @@ class WebhookQueueRepository(
                     payload = payloadRef,
                     status = WebhookStatus.PENDING,
                     createdAt = now,
-                    nextAttempt = now,
+                    nextAttempt = now + delayMs,
                     targetId = destination.targetId,
                     webhookId = destination.webhookId,
                     targetName = destination.name,
@@ -121,6 +128,33 @@ class WebhookQueueRepository(
     suspend fun getNextDue(destination: String): WebhookQueueEntity? =
         dao.getNextDue(destination, clock())
 
+    suspend fun getUnsentMessages(targetId: String): List<WebhookQueueEntity> =
+        dao.getUnsentMessages(targetId, SmsBatch.MAX_MESSAGES)
+
+    suspend fun getNextUnsentMessageTime(): Long? = dao.getNextUnsentMessageTime()
+
+    suspend fun getAttemptsSince(destination: String, since: Long): List<Long> =
+        dao.getAttemptsSince(destination, since)
+
+    /** Puts one new row in the place of [items]. Its retries keep its id and body. */
+    suspend fun replaceWithBatch(items: List<WebhookQueueEntity>, payload: String): WebhookQueueEntity {
+        val id = NanoIdUtils.randomNanoId()
+        val batch = items.first().copy(
+            id = id,
+            payload = payloadStorage.save(id, payload),
+            event = WebHookEvent.SmsBatchReceived.value,
+            nextAttempt = clock(),
+        )
+        try {
+            dao.replaceWithBatch(items.map { it.id }, batch)
+        } catch (e: Exception) {
+            payloadStorage.delete(id)
+            throw e
+        }
+        items.forEach { payloadStorage.delete(it.id) }
+        return batch
+    }
+
     /**
      * Claim a webhook. False means that it is no longer waiting to be sent.
      */
@@ -173,6 +207,9 @@ class WebhookQueueRepository(
         dao.postpone(destination, until)
         return true
     }
+
+    /** Holds everything for a destination back without counting it as a failure. */
+    suspend fun postpone(destination: String, until: Long) = dao.postpone(destination, until)
 
     private fun delayMs(attempt: Int, retryAfterMs: Long?): Long {
         val delay = maxOf(

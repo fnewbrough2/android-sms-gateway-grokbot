@@ -2,6 +2,7 @@ package me.capcom.smsgateway.modules.webhooks.delivery
 
 import android.content.Context
 import com.aventrix.jnanoid.jnanoid.NanoIdUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -15,6 +16,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
+import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.NAME
 import me.capcom.smsgateway.modules.webhooks.WebhookPayloadStorage
 import me.capcom.smsgateway.modules.webhooks.WebhooksSettings
@@ -22,6 +24,7 @@ import me.capcom.smsgateway.modules.webhooks.db.WebhookQueueEntity
 import me.capcom.smsgateway.modules.webhooks.db.WebhookQueueRepository
 import me.capcom.smsgateway.modules.webhooks.workers.SendWebhookWorker
 import me.capcom.smsgateway.modules.webhooks.workers.WebhookQueueProcessorWorker
+import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
@@ -34,6 +37,7 @@ class WebhookDeliveryService(
     private val settings: WebhooksSettings,
     private val logs: LogsService,
     private val autoReplies: AutoReplyService,
+    private val budget: DeliveryBudget,
 ) {
     private val processing = Mutex()
 
@@ -44,16 +48,22 @@ class WebhookDeliveryService(
     /** By [WebhookQueueEntity.destinationKey]. Lost with the process, which only costs a request. */
     private val failuresInARow = ConcurrentHashMap<String, Int>()
     private val pausedByServer = ConcurrentHashMap<String, Long>()
+    private val blockedByBudget = ConcurrentHashMap<String, Long>()
 
-    /** Stores a delivery. [start] sends it. */
+    /**
+     * Stores a delivery. [start] sends it.
+     *
+     * @param delayMs how long it is held back, so that others can join it
+     */
     suspend fun queue(
         context: Context,
         destination: WebhookDestination,
         event: String,
         json: String,
+        delayMs: Long = 0,
     ) {
         try {
-            repository.enqueueWebhook(destination, event, json)
+            repository.enqueueWebhook(destination, event, json, delayMs)
         } catch (e: Exception) {
             log(
                 LogEntry.Priority.WARN,
@@ -134,7 +144,10 @@ class WebhookDeliveryService(
 
         while (true) {
             coroutineContext.ensureActive()
-            val item = repository.getNextDue(destination) ?: return
+            val due = repository.getNextDue(destination) ?: return
+            val target = credentials.activeTarget(due.targetId)
+            if (target != null && isOverBudget(destination, target)) return
+            val item = if (target != null) joinUnsent(due, target) else due
 
             // Once a request may have left the phone its outcome has to be recorded.
             val isPaused = withContext(NonCancellable) {
@@ -148,6 +161,41 @@ class WebhookDeliveryService(
             }
             if (isPaused) return
         }
+    }
+
+    private suspend fun isOverBudget(destination: String, target: WebhookTarget): Boolean {
+        val until = budget.blockedUntil(destination, target.maxDeliveriesPerHour) ?: return false
+        repository.postpone(destination, until)
+        if (blockedByBudget.put(destination, until) != until) {
+            log(
+                LogEntry.Priority.WARN,
+                "The bot's hourly limit is reached, its messages wait",
+                target.destination,
+                "limit" to target.maxDeliveriesPerHour,
+                "until" to Date(until),
+            )
+        }
+        return true
+    }
+
+    /**
+     * One request for all messages that were never sent, for a bot with a collection time. The batch
+     * is stored first, so a retry has the same id and body.
+     */
+    private suspend fun joinUnsent(due: WebhookQueueEntity, target: WebhookTarget): WebhookQueueEntity {
+        if (target.coalesceWindowSeconds <= 0) return due
+        val unsent = repository.getUnsentMessages(target.id)
+        if (unsent.none { it.id == due.id }) return due
+
+        val bodies = unsent.asSequence().map { readOrNull(it) }.takeWhile { it != null }.filterNotNull()
+        val merged = SmsBatch.merge(bodies.toList(), target.maxBodyBytes) ?: return unsent.first()
+        return repository.replaceWithBatch(unsent.take(merged.count), merged.json)
+    }
+
+    private fun readOrNull(item: WebhookQueueEntity): String? = try {
+        payloads.read(item.payload)
+    } catch (e: Exception) {
+        null
     }
 
     private suspend fun pauseIfDown(destination: String, result: DeliveryResult): Boolean {
@@ -164,7 +212,7 @@ class WebhookDeliveryService(
     }
 
     /** @return the body, or null when it could not be read, and the outcome */
-    private fun deliver(item: WebhookQueueEntity): Pair<String?, DeliveryResult> {
+    private suspend fun deliver(item: WebhookQueueEntity): Pair<String?, DeliveryResult> {
         val body = try {
             payloads.read(item.payload)
         } catch (e: Exception) {
@@ -178,9 +226,24 @@ class WebhookDeliveryService(
         )
     }
 
+    /** The next time that a message held back by a collection time or a limit is due. */
+    suspend fun nextUnsentMessageTime(): Long? = repository.getNextUnsentMessageTime()
+
+    private suspend fun countRequest(destination: WebhookDestination) {
+        try {
+            budget.record(destination.targetId ?: return)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log(LogEntry.Priority.WARN, "A request was not counted", destination, "error" to e.toString())
+        }
+    }
+
     /** The body is encoded exactly once. The same array is signed and written to the socket. */
-    fun send(destination: WebhookDestination, json: String, deliveryId: String): DeliveryResult =
-        when (val resolved = credentials.resolve(destination)) {
+    suspend fun send(destination: WebhookDestination, json: String, deliveryId: String): DeliveryResult {
+        val resolved = credentials.resolve(destination)
+        if (resolved is ResolvedDestination.Ready) countRequest(destination)
+        return when (resolved) {
             is ResolvedDestination.Unavailable ->
                 DeliveryResult(null, 0, resolved.reason, retryable = resolved.retryable)
 
@@ -195,6 +258,7 @@ class WebhookDeliveryService(
                 )
             )
         }
+    }
 
     /** Sends right now, without retries, and adds the outcome to the delivery log. */
     suspend fun sendNow(

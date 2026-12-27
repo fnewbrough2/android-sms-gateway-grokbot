@@ -41,6 +41,8 @@ data class ConfigBot(
     val isDefault: Boolean?,
     val secret: ConfigSecret?,
     val autoReplyEnabled: Boolean? = null,
+    val maxDeliveriesPerHour: Int? = null,
+    val coalesceWindowSeconds: Int? = null,
 )
 
 /** @property value null when the bot has to have no prefix */

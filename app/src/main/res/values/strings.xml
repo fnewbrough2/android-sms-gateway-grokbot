@@ -335,6 +335,12 @@
     <string name="target_options">Options</string>
     <string name="target_auto_reply">Let this bot reply</string>
     <string name="target_auto_reply_hint">When the bot answers a message with {\"reply\": \"text\"}, the text is typed into the same conversation, also in RCS and MMS groups. It works while the notification is on screen, for up to 30 minutes. Nobody checks the text first.</string>
+    <string name="target_max_per_hour">Largest number of requests per hour</string>
+    <string name="target_max_per_hour_hint">0 is no limit. More messages wait until the hour allows them. Grok Bot runs a routine 200 times an hour, so 180 is a safe limit</string>
+    <string name="target_max_per_hour_error">Enter a number of requests from 0 to 3600</string>
+    <string name="target_coalesce">Collect text messages for seconds</string>
+    <string name="target_coalesce_hint">0 sends each one at once. With 10, all texts of 10 seconds arrive as one sms:batch:received event. The bot has to understand that event</string>
+    <string name="target_coalesce_error">Enter a number of seconds from 0 to 60</string>
     <string name="target_delete">Delete bot</string>
     <string name="target_delete_confirm">Delete %1$s? Its key is removed from this phone.</string>
 

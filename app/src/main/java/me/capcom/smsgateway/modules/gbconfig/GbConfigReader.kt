@@ -16,6 +16,7 @@ import me.capcom.smsgateway.modules.filter.db.WebhookFilterRule
 import me.capcom.smsgateway.modules.routing.GroupNames
 import me.capcom.smsgateway.modules.routing.PhoneNumbers
 import me.capcom.smsgateway.modules.routing.db.RoutingRule
+import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookSecret
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookUrls
@@ -172,6 +173,8 @@ object GbConfigReader {
                 }
             },
             autoReplyEnabled = json.flag("autoReplyEnabled", path),
+            maxDeliveriesPerHour = json.int("maxDeliveriesPerHour", path, WebhookTarget.DELIVERIES_PER_HOUR_RANGE),
+            coalesceWindowSeconds = json.int("coalesceWindowSeconds", path, WebhookTarget.COALESCE_WINDOW_RANGE),
         )
     }
 
@@ -224,11 +227,7 @@ object GbConfigReader {
 
     private fun filters(json: JsonObject): ConfigFilters {
         val path = "filters."
-        val window = json.int("dedupWindowSeconds", path)
-        val range = FilterSettings.DEDUP_WINDOW_RANGE
-        if (window != null && window !in range) {
-            fail("${path}dedupWindowSeconds must be from ${range.first} to ${range.last}")
-        }
+        val window = json.int("dedupWindowSeconds", path, FilterSettings.DEDUP_WINDOW_RANGE)
         val policy = json.text("unmatchedPolicy", path)
         if (policy != null && UnmatchedPolicy.fromWire(policy) == null) {
             fail("${path}unmatchedPolicy must be route_to_default_bot or drop_unmatched")
@@ -313,6 +312,11 @@ object GbConfigReader {
             fail("$path$name must be a whole number")
         }
     }
+
+    private fun JsonObject.int(name: String, path: String, range: IntRange): Int? =
+        int(name, path)?.also {
+            if (it !in range) fail("$path$name must be from ${range.first} to ${range.last}")
+        }
 
     private fun JsonObject.array(name: String, path: String): JsonArray? = value(name)?.let {
         it as? JsonArray ?: fail("$path$name must be a list")

@@ -30,7 +30,7 @@ class GbConfigSchemaFixturesTest {
         val bot = defs.getAsJsonObject("bot").getAsJsonObject("properties").keySet()
         assertTrue(
             bot.containsAll(
-                listOf("id", "name", "prefix", "webhookUrl", "authMode", "enabled", "isDefault", "secret", "autoReplyEnabled"),
+                listOf("id", "name", "prefix", "webhookUrl", "authMode", "enabled", "isDefault", "secret", "autoReplyEnabled", "maxDeliveriesPerHour", "coalesceWindowSeconds"),
             ),
         )
         val route = defs.getAsJsonObject("route").getAsJsonObject("properties").keySet()
@@ -101,6 +101,8 @@ class GbConfigSchemaFixturesTest {
                 }
                 "valid/v1-with-bot-options.json" -> {
                     assertEquals(name, listOf(true, null), config.bots.map { it.autoReplyEnabled })
+                    assertEquals(name, listOf(180, 0), config.bots.map { it.maxDeliveriesPerHour })
+                    assertEquals(name, listOf(10, 0), config.bots.map { it.coalesceWindowSeconds })
                 }
                 "valid/v1-with-routes.json" -> {
                     val routes = config.routes ?: throw AssertionError("$name has no routes")

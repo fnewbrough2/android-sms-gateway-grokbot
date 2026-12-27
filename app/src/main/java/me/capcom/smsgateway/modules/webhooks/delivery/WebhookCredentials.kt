@@ -48,6 +48,9 @@ class WebhookCredentials(
         else -> withDefaultSecret(destination.url, settings.authMode)
     }
 
+    /** The bot of a delivery. Null for a registered webhook, and for a bot that gets nothing. */
+    fun activeTarget(id: String?): WebhookTarget? = id?.let(targets::get)?.takeIf { it.enabled }
+
     private fun forTarget(target: WebhookTarget): ResolvedDestination {
         if (!target.enabled) {
             return ResolvedDestination.Unavailable("The bot target is turned off", false)

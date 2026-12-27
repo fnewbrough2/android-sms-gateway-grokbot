@@ -108,6 +108,20 @@ class ConfigImporterTest {
     }
 
     @Test
+    fun `limits of a bot are imported and kept`() {
+        fun atlas(option: String) =
+            """{"id": "atlas", "name": "Atlas", "webhookUrl": "https://example.com/1"$option}"""
+
+        import(atlas(""))
+        assertEquals(0 to 0, named("Atlas").run { maxDeliveriesPerHour to coalesceWindowSeconds })
+        import(atlas(""", "maxDeliveriesPerHour": 180, "coalesceWindowSeconds": 10"""))
+        import(atlas(""))
+        assertEquals(180 to 10, named("Atlas").run { maxDeliveriesPerHour to coalesceWindowSeconds })
+        import(atlas(""", "maxDeliveriesPerHour": 0"""))
+        assertEquals(0 to 10, named("Atlas").run { maxDeliveriesPerHour to coalesceWindowSeconds })
+    }
+
+    @Test
     fun `the id finds a bot again after its name and prefix changed`() {
         import("""{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/1", "secret": "whk_1"}""")
         val before = targets.getAll().single()
