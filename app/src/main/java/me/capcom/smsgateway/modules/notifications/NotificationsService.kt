@@ -27,6 +27,7 @@ class NotificationsService(
         NOTIFICATION_ID_REALTIME_EVENTS to R.drawable.notif_realtime_events,
         NOTIFICATION_ID_INBOX_WORKER to R.drawable.notif_webhook,
         NOTIFICATION_ID_RESUME_SERVICES to R.drawable.notif_server,
+        NOTIFICATION_ID_AUTO_STATUS to R.drawable.ic_car,
     )
 
     private val builders = mapOf<Int, (NotificationCompat.Builder) -> NotificationCompat.Builder>(
@@ -102,5 +103,6 @@ class NotificationsService(
         const val NOTIFICATION_ID_REALTIME_EVENTS = 7
         const val NOTIFICATION_ID_INBOX_WORKER = 8
         const val NOTIFICATION_ID_RESUME_SERVICES = 9
+        const val NOTIFICATION_ID_AUTO_STATUS = 10
     }
 }

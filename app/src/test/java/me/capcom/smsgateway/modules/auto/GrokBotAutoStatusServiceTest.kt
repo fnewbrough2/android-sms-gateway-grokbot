@@ -1,0 +1,348 @@
+@file:Suppress("DEPRECATION")
+
+package me.capcom.smsgateway.modules.auto
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.os.Bundle
+import android.os.Looper
+import android.os.Process
+import android.speech.tts.TextToSpeech
+import android.support.v4.media.MediaBrowserCompat
+import android.support.v4.media.MediaBrowserCompat.MediaItem
+import android.support.v4.media.MediaMetadataCompat
+import android.support.v4.media.session.PlaybackStateCompat.STATE_BUFFERING
+import android.support.v4.media.session.PlaybackStateCompat.STATE_PLAYING
+import android.support.v4.media.session.PlaybackStateCompat.STATE_STOPPED
+import androidx.appcompat.app.AppCompatActivity
+import androidx.media.MediaBrowserServiceCompat
+import androidx.media.MediaBrowserServiceCompat.BrowserRoot
+import androidx.media.utils.MediaConstants
+import androidx.preference.SwitchPreferenceCompat
+import me.capcom.smsgateway.R
+import me.capcom.smsgateway.modules.notifications.NotificationsService
+import me.capcom.smsgateway.testing.GatewayRule
+import me.capcom.smsgateway.ui.SettingsFragment
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowTextToSpeech
+import org.robolectric.util.ReflectionHelpers
+import java.time.Duration
+
+@RunWith(RobolectricTestRunner::class)
+class GrokBotAutoStatusServiceTest {
+    @get:Rule
+    val gateway = GatewayRule()
+
+    private val looper = shadowOf(Looper.getMainLooper())
+    private val audio get() = shadowOf(gateway.context.getSystemService(AudioManager::class.java))
+    private val component get() = ComponentName(gateway.context, GrokBotAutoStatusService::class.java)
+    private val controller by lazy { Robolectric.buildService(GrokBotAutoStatusService::class.java) }
+    private val service get() = controller.get()
+    private val tts get() = shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance())
+
+    @Before
+    fun create() {
+        controller.create()
+    }
+
+    @After
+    fun destroy() {
+        controller.destroy()
+    }
+
+    /** Steps through the main thread one task at a time, so that no state is skipped. */
+    private fun waitUntil(what: String, condition: () -> Boolean) {
+        val end = System.nanoTime() + 5_000_000_000
+        while (!condition()) {
+            assertTrue("Timeout: $what", System.nanoTime() < end)
+            if (looper.isIdle) Thread.sleep(5) else looper.runOneTask()
+        }
+    }
+
+    private val state get() = service.session.controller.playbackState
+
+    /** Robolectric's controller has no metadata. */
+    private fun nowPlaying() = ReflectionHelpers.getField<MediaMetadataCompat>(
+        ReflectionHelpers.getField(service.session, "mImpl"), "mMetadata"
+    ).getString(MediaMetadataCompat.METADATA_KEY_TITLE)
+
+    private fun waitFor(expected: Int) = waitUntil("state $expected") { state.state == expected }
+
+    private fun engineStarts(status: Int = TextToSpeech.SUCCESS) {
+        waitUntil("engine") { ShadowTextToSpeech.getLastTextToSpeechInstance() != null }
+        tts.onInitListener.onInit(status)
+    }
+
+    private fun speak(id: String = "status/cloud") {
+        service.controls.onPlayFromMediaId(id, null)
+        engineStarts()
+        waitFor(STATE_PLAYING)
+    }
+
+    private fun assertQuiet() {
+        assertEquals(STATE_STOPPED, state.state)
+        assertFalse(service.session.isActive)
+        assertEquals(audio.lastAudioFocusRequest?.audioFocusRequest, audio.lastAbandonedAudioFocusRequest)
+        assertTrue(shadowOf(service).isForegroundStopped)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
+    //region Browsing
+    /** A real client that is bound to the service, like the one in the car. */
+    private fun browser(block: (MediaBrowserCompat) -> Unit) {
+        shadowOf(gateway.context as Application).setComponentNameAndServiceForBindService(
+            component, service.onBind(Intent(MediaBrowserServiceCompat.SERVICE_INTERFACE))
+        )
+        var isConnected = false
+        val browser = MediaBrowserCompat(
+            gateway.context, component,
+            object : MediaBrowserCompat.ConnectionCallback() {
+                override fun onConnected() {
+                    isConnected = true
+                }
+            },
+            null
+        )
+        browser.connect()
+        waitUntil("connection") { isConnected }
+        block(browser)
+        browser.disconnect()
+    }
+
+    private fun MediaBrowserCompat.children(id: String): List<MediaItem> {
+        var items: List<MediaItem>? = null
+        val callback = object : MediaBrowserCompat.SubscriptionCallback() {
+            override fun onChildrenLoaded(parentId: String, children: MutableList<MediaItem>) {
+                items = children
+            }
+        }
+        subscribe(id, callback)
+        waitUntil("children of $id") { items != null }
+        unsubscribe(id, callback)
+        return items!!
+    }
+
+    @Test
+    fun `the car sees three tabs with playable lists`() = browser { browser ->
+        gateway.addTarget("/atlas") { copy(name = "Atlas") }
+        assertEquals(GrokBotAutoStatusService.ROOT_ID, browser.root)
+        listOf(
+            MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_BROWSABLE,
+            MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_PLAYABLE,
+        ).forEach {
+            assertEquals(
+                MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM, browser.extras!!.getInt(it)
+            )
+        }
+
+        val tabs = browser.children(browser.root)
+        assertEquals(listOf("Status", "Bots", "Recent"), tabs.map { it.description.title })
+        assertTrue(tabs.all { it.isBrowsable && !it.isPlayable && it.description.iconUri != null })
+
+        val lists = tabs.associate { it.mediaId!! to browser.children(it.mediaId!!) }
+        assertTrue(lists.values.flatten().all { it.isPlayable && !it.isBrowsable })
+        assertEquals(
+            listOf("Cloud Server", "RCS listener", "Delivery queue", "Last forwarded message"),
+            lists.getValue("status").map { it.description.title }
+        )
+        assertEquals(listOf("Atlas"), lists.getValue("bots").map { it.description.title })
+        assertEquals(listOf("No messages yet"), lists.getValue("recent").map { it.description.title })
+        assertEquals(emptyList<MediaItem>(), browser.children("unknown"))
+    }
+
+    @Test
+    fun `nothing is shown or spoken when it is turned off`() {
+        browser { browser ->
+            gateway.get<AutoStatusSettings>().enabled = false
+            listOf(browser.root, "status", "bots", "recent").forEach {
+                assertEquals(it, emptyList<MediaItem>(), browser.children(it))
+            }
+        }
+        browser { browser ->
+            assertEquals(GrokBotAutoStatusService.EMPTY_ROOT_ID, browser.root)
+            assertEquals(emptyList<MediaItem>(), browser.children(browser.root))
+        }
+        service.controls.onPlayFromMediaId("status/cloud", null)
+        looper.idle()
+        assertEquals(STATE_STOPPED, state.state)
+        assertNull(ShadowTextToSpeech.getLastTextToSpeechInstance())
+    }
+
+    @Test
+    fun `other apps and requests to resume get no root`() {
+        assertNull(service.onGetRoot("com.example.player", 10_234, null))
+        assertNotNull(service.onGetRoot(gateway.context.packageName, Process.myUid(), null))
+        val resume = Bundle().apply { putBoolean(BrowserRoot.EXTRA_RECENT, true) }
+        assertNull(service.onGetRoot(gateway.context.packageName, Process.myUid(), resume))
+    }
+
+    @Test
+    fun `the switch in the settings hides the app from the car`() {
+        val activity = Robolectric.buildActivity(AppCompatActivity::class.java).run {
+            get().setTheme(R.style.Theme_SmsGateway)
+            setup()
+            get()
+        }
+        val fragment = SettingsFragment()
+        activity.supportFragmentManager.beginTransaction().add(android.R.id.content, fragment).commitNow()
+        val switch = fragment.findPreference<SwitchPreferenceCompat>(AutoStatusSettings.KEY)!!
+        fun state() = gateway.context.packageManager.getComponentEnabledSetting(component)
+
+        assertTrue(switch.isChecked)
+        assertTrue(gateway.get<AutoStatusSettings>().enabled)
+
+        switch.performClick()
+        assertFalse(gateway.get<AutoStatusSettings>().enabled)
+        assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DISABLED, state())
+
+        switch.performClick()
+        assertTrue(gateway.get<AutoStatusSettings>().enabled)
+        assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, state())
+    }
+    //endregion
+
+    //region Speaking
+    @Test
+    fun `a tap speaks one sentence, lowers the music and gives the audio back`() {
+        service.controls.onPlayFromMediaId("status/cloud", null)
+        assertEquals(STATE_BUFFERING, state.state)
+        assertTrue(service.session.isActive)
+        assertNotNull(shadowOf(service).lastForegroundNotification)
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, service.foregroundServiceType)
+        assertNull("no focus before there is something to say", audio.lastAudioFocusRequest)
+
+        engineStarts()
+        waitFor(STATE_PLAYING)
+        val request = audio.lastAudioFocusRequest.audioFocusRequest
+        assertEquals(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK, request.focusGain)
+        assertEquals(AudioAttributes.USAGE_ASSISTANT, request.audioAttributes.usage)
+        assertNull(audio.lastAbandonedAudioFocusRequest)
+        assertEquals(listOf("The Cloud Server is on, but the gateway is stopped."), tts.spokenTextList)
+        assertEquals("Cloud Server", nowPlaying())
+
+        waitFor(STATE_STOPPED)
+        assertQuiet()
+        assertNull(state.errorMessage)
+    }
+
+    @Test
+    fun `stop, pause and a call end the sentence at once`() {
+        listOf(
+            { service.controls.onStop() },
+            { service.controls.onPause() },
+            { audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) },
+        ).forEach { interrupt ->
+            speak()
+            interrupt()
+            assertTrue(tts.isStopped)
+            assertQuiet()
+            // The engine reports the end of the old sentence later.
+            looper.idle()
+            assertQuiet()
+        }
+    }
+
+    @Test
+    fun `another tap replaces the sentence`() {
+        speak()
+        service.controls.onPlayFromMediaId("status/rcs", null)
+        waitUntil("second sentence") { tts.spokenTextList.size == 2 && state.state == STATE_PLAYING }
+        assertEquals("Forwarding RCS messages is turned off.", tts.spokenTextList.last())
+        waitFor(STATE_STOPPED)
+        assertQuiet()
+    }
+
+    @Test
+    fun `play repeats the last sentence, and says nothing when the car connects`() {
+        service.controls.onPlay()
+        looper.idle()
+        assertEquals(STATE_STOPPED, state.state)
+        assertNull(ShadowTextToSpeech.getLastTextToSpeechInstance())
+
+        speak()
+        waitFor(STATE_STOPPED)
+        service.controls.onPlay()
+        waitFor(STATE_PLAYING)
+        assertEquals(1, tts.spokenTextList.toSet().size)
+    }
+
+    @Test
+    fun `it doesn't talk over a call`() {
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        service.controls.onPlayFromMediaId("status/cloud", null)
+        engineStarts()
+        waitFor(STATE_STOPPED)
+        assertEquals("Can't speak right now", state.errorMessage)
+        assertEquals(emptyList<String>(), tts.spokenTextList)
+        assertFalse(service.session.isActive)
+    }
+
+    @Test
+    fun `a phone without a voice says so, and the next tap tries again`() {
+        service.controls.onPlayFromMediaId("status/cloud", null)
+        engineStarts(TextToSpeech.ERROR)
+        waitFor(STATE_STOPPED)
+        assertEquals("Text-to-speech doesn't work on this phone", state.errorMessage)
+        assertTrue(tts.isShutdown)
+
+        val broken = ShadowTextToSpeech.getLastTextToSpeechInstance()
+        service.controls.onPlayFromMediaId("status/cloud", null)
+        waitUntil("new engine") { ShadowTextToSpeech.getLastTextToSpeechInstance() !== broken }
+        engineStarts()
+        waitFor(STATE_PLAYING)
+        assertNull(state.errorMessage)
+    }
+
+    @Test
+    fun `an engine that never answers doesn't block anything`() {
+        service.controls.onPlayFromMediaId("status/cloud", null)
+        waitUntil("engine") { ShadowTextToSpeech.getLastTextToSpeechInstance() != null }
+        looper.idleFor(Duration.ofMillis(Speaker.TIMEOUT_MS))
+        assertEquals(STATE_STOPPED, state.state)
+        assertFalse(service.session.isActive)
+        assertTrue(shadowOf(service).isForegroundStopped)
+    }
+
+    @Test
+    fun `an entry that is gone says so`() {
+        service.controls.onPlayFromMediaId("bots/gone", null)
+        waitFor(STATE_STOPPED)
+        assertEquals("This entry is no longer available", state.errorMessage)
+    }
+
+    @Test
+    fun `a refused foreground start doesn't crash`() {
+        shadowOf(service).setThrowInStartForeground(IllegalStateException("refused"))
+        speak()
+        waitFor(STATE_STOPPED)
+        assertFalse(service.session.isActive)
+    }
+
+    @Test
+    fun `an app that starts the service gets it stopped again`() {
+        controller.startCommand(0, 1)
+        assertEquals(
+            NotificationsService.NOTIFICATION_ID_AUTO_STATUS, shadowOf(service).lastForegroundNotificationId
+        )
+        assertTrue(shadowOf(service).isForegroundStopped)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+    //endregion
+}

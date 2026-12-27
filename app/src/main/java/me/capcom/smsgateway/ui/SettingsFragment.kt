@@ -17,6 +17,8 @@ import me.capcom.smsgateway.BuildConfig
 import me.capcom.smsgateway.MainActivity
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.helpers.LocaleHelper
+import me.capcom.smsgateway.modules.auto.AutoStatusSettings
+import me.capcom.smsgateway.modules.auto.GrokBotAutoStatusService
 import me.capcom.smsgateway.modules.encryption.EncryptionSettings
 import me.capcom.smsgateway.modules.orchestrator.OrchestratorService
 import me.capcom.smsgateway.ui.grokbot.GrokBotActivity
@@ -59,6 +61,11 @@ class SettingsFragment : PreferenceFragmentCompat() {
             if (orchestrator.isRunning) {
                 Toast.makeText(requireContext(), R.string.restart_service_to_apply, Toast.LENGTH_LONG).show()
             }
+            true
+        }
+
+        findPreference<Preference>(AutoStatusSettings.KEY)?.setOnPreferenceChangeListener { _, newValue ->
+            GrokBotAutoStatusService.setAvailable(requireContext(), newValue as Boolean)
             true
         }
     }

@@ -604,6 +604,101 @@
     <string name="setup_prompt_label">Setup prompt for Grok Bot</string>
     <string name="setup_prompt_copied">Copied! Paste into any Grok Bot chat to auto-generate your bots.gbconfig.enc</string>
 
+    <!-- Android Auto -->
+    <string name="auto_service_label">Grok Bot Status</string>
+    <string name="auto_setting_title">Android Auto Status</string>
+    <string name="auto_setting_summary">Shows the gateway, your bots and the latest messages in the car and reads them aloud, without message texts or phone numbers.</string>
+    <!-- The language of the auto_say_ texts. A translation of them needs its own code here. -->
+    <string name="auto_speech_language">en</string>
+    <string name="auto_notification">Reading a status aloud in the car</string>
+    <string name="auto_no_voice">Text-to-speech doesn\'t work on this phone</string>
+    <string name="auto_no_focus">Can\'t speak right now</string>
+    <string name="auto_gone">This entry is no longer available</string>
+
+    <string name="auto_tab_status">Status</string>
+    <string name="auto_tab_bots">Bots</string>
+    <string name="auto_tab_recent">Recent</string>
+
+    <string name="auto_now">just now</string>
+    <plurals name="auto_minutes_ago">
+        <item quantity="one">%1$d minute ago</item>
+        <item quantity="other">%1$d minutes ago</item>
+    </plurals>
+    <plurals name="auto_hours_ago">
+        <item quantity="one">%1$d hour ago</item>
+        <item quantity="other">%1$d hours ago</item>
+    </plurals>
+    <plurals name="auto_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+
+    <string name="auto_cloud">Cloud Server</string>
+    <string name="auto_cloud_off">Off</string>
+    <string name="auto_say_cloud_off">The Cloud Server is turned off.</string>
+    <string name="auto_cloud_stopped">On, but the gateway is stopped</string>
+    <string name="auto_say_cloud_stopped">The Cloud Server is on, but the gateway is stopped.</string>
+    <string name="auto_cloud_signed_out">On, but not signed in</string>
+    <string name="auto_say_cloud_signed_out">The Cloud Server is on, but this phone is not signed in.</string>
+    <string name="auto_cloud_push">Active</string>
+    <string name="auto_say_cloud_push">The Cloud Server is active.</string>
+    <string name="auto_cloud_connected">Connected</string>
+    <string name="auto_say_cloud_connected">The Cloud Server is connected.</string>
+    <string name="auto_cloud_connecting">On, not connected yet</string>
+    <string name="auto_say_cloud_connecting">The Cloud Server is on, but not connected yet.</string>
+    <string name="auto_cloud_disconnected">Connection lost, trying again</string>
+    <string name="auto_say_cloud_disconnected">The connection to the Cloud Server is lost, and the phone is trying again.</string>
+    <string name="auto_cloud_refused">The server refused the login</string>
+    <string name="auto_say_cloud_refused">The Cloud Server refused the login of this phone.</string>
+
+    <string name="auto_rcs">RCS listener</string>
+    <string name="auto_rcs_off">Off</string>
+    <string name="auto_say_rcs_off">Forwarding RCS messages is turned off.</string>
+    <string name="auto_rcs_stopped">On, but the gateway is stopped</string>
+    <string name="auto_say_rcs_stopped">Forwarding RCS messages is on, but the gateway is stopped.</string>
+    <string name="auto_rcs_no_access">Notification access is missing</string>
+    <string name="auto_say_rcs_no_access">RCS messages are not forwarded, because notification access is missing.</string>
+    <string name="auto_rcs_no_access_restricted">Notification access is missing. When parked: App info &gt; Allow restricted settings</string>
+    <string name="auto_say_rcs_no_access_restricted">RCS messages are not forwarded, because notification access is missing, so when you are parked, open the App info and allow restricted settings.</string>
+    <string name="auto_rcs_unbound">Android has not connected it</string>
+    <string name="auto_say_rcs_unbound">RCS messages are not forwarded, because Android has not connected the notification listener.</string>
+    <string name="auto_rcs_active">Active</string>
+    <string name="auto_say_rcs_active">The RCS listener is active.</string>
+
+    <string name="auto_queue">Delivery queue</string>
+    <string name="auto_queue_depth">%1$d pending, %2$d failed</string>
+    <string name="auto_say_queue_depth">The delivery queue has %1$d pending and %2$d failed.</string>
+    <string name="auto_say_queue_empty">The delivery queue is empty, and nothing failed.</string>
+
+    <string name="auto_last">Last forwarded message</string>
+    <string name="auto_last_none">None yet</string>
+    <string name="auto_say_last">The last message was forwarded %1$s.</string>
+    <string name="auto_say_last_none">No message has been forwarded yet.</string>
+
+    <string name="auto_bot_unnamed">Bot %1$d</string>
+    <string name="auto_bot_on">On</string>
+    <string name="auto_bot_off">Off</string>
+    <string name="auto_bot_active">active %1$s</string>
+    <string name="auto_bot_idle">not active lately</string>
+    <plurals name="auto_bot_deliveries">
+        <item quantity="one">%1$d delivery in 24 hours</item>
+        <item quantity="other">%1$d deliveries in 24 hours</item>
+    </plurals>
+    <string name="auto_say_bot_on">%1$s is on, with %2$s, and was last active %3$s.</string>
+    <string name="auto_say_bot_off">%1$s is off, with %2$s, and was last active %3$s.</string>
+    <string name="auto_say_bot_on_idle">%1$s is on, but was not active lately.</string>
+    <string name="auto_say_bot_off_idle">%1$s is off and was not active lately.</string>
+    <string name="auto_bots_none">No bots yet</string>
+    <string name="auto_say_bots_none">There are no bots on this phone yet.</string>
+
+    <string name="auto_unknown_sender">Unknown sender</string>
+    <string name="auto_a_bot">a bot</string>
+    <string name="auto_forwarded">To %1$s</string>
+    <string name="auto_say_forwarded">A message from %1$s went to %2$s %3$s.</string>
+    <string name="auto_say_dropped">A message from %1$s, received %2$s, was not forwarded because %3$s.</string>
+    <string name="auto_recent_none">No messages yet</string>
+    <string name="auto_say_recent_none">No messages have been forwarded or dropped yet.</string>
+
     <!-- Servers -->
     <string name="advanced">Advanced</string>
     <string name="local_server_summary">Offers the API on this phone, for other devices in the same network. Most people don\'t need it.</string>

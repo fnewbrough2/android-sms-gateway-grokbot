@@ -21,6 +21,12 @@
             app:key="grokbot.deliveries"
             app:summary="@string/webhook_queue_summary"
             app:title="@string/deliveries_title" />
+        <SwitchPreferenceCompat
+            android:icon="@drawable/ic_car"
+            app:defaultValue="true"
+            app:key="android_auto.enabled"
+            app:summary="@string/auto_setting_summary"
+            app:title="@string/auto_setting_title" />
     </PreferenceCategory>
 
     <Preference
