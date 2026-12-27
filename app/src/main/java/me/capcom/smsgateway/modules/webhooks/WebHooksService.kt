@@ -55,7 +55,7 @@ class WebHooksService(
     fun start(context: Context) {
         eventsReceiver.start()
         ReviewWebhooksWorker.start(context)
-        WebhookQueueProcessorWorker.start(context, webhooksSettings.internetRequired)
+        deliveries.start(context)
     }
 
     fun stop(context: Context) {

@@ -31,21 +31,29 @@ interface WebhookQueueDao {
     @Query("SELECT MIN(next_attempt) FROM webhook_queue WHERE status IN ('pending', 'failed')")
     suspend fun getNextAttemptTime(): Long?
 
+    /** The [WebhookQueueEntity.destinationKey] of every destination with something to send now. */
+    @Query(
+        """
+        SELECT DISTINCT COALESCE(target_id, webhook_id, url) FROM webhook_queue
+        WHERE status IN ('pending', 'failed') AND next_attempt <= :now
+    """
+    )
+    suspend fun getDueDestinations(now: Long): List<String>
+
     /**
-     * Get all pending webhook events ordered by next attempt time.
+     * What is due for one destination. Events that failed before come last among those postponed
+     * together, so one that the destination can't handle doesn't hold up the others.
      */
     @Query(
         """
-        SELECT * FROM webhook_queue 
-        WHERE status IN ('pending', 'failed') AND next_attempt <= :currentTime 
-        ORDER BY next_attempt ASC 
-        LIMIT :limit
+        SELECT * FROM webhook_queue
+        WHERE COALESCE(target_id, webhook_id, url) = :destination
+            AND status IN ('pending', 'failed') AND next_attempt <= :now
+        ORDER BY next_attempt, retry_count, created_at
+        LIMIT 1
     """
     )
-    suspend fun getPendingWebhooks(
-        currentTime: Long = System.currentTimeMillis(),
-        limit: Int = 10
-    ): List<WebhookQueueEntity>
+    suspend fun getNextDue(destination: String, now: Long): WebhookQueueEntity?
 
     /**
      * Claim a due webhook. Returns 0 when it is no longer waiting to be sent.
@@ -118,16 +126,17 @@ interface WebhookQueueDao {
     )
 
     /**
-     * Delay waiting webhooks without counting it as an attempt.
+     * Delay everything that waits for a destination without counting it as an attempt.
      */
     @Query(
         """
-        UPDATE webhook_queue 
-        SET next_attempt = :nextAttempt 
-        WHERE id IN (:ids) AND status IN ('pending', 'failed')
+        UPDATE webhook_queue
+        SET next_attempt = :until
+        WHERE COALESCE(target_id, webhook_id, url) = :destination
+            AND status IN ('pending', 'failed') AND next_attempt < :until
     """
     )
-    suspend fun postpone(ids: List<String>, nextAttempt: Long)
+    suspend fun postpone(destination: String, until: Long)
 
     /**
      * Send a failed webhook again right away with a fresh retry budget. Test pings are logged

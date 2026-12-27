@@ -69,11 +69,12 @@ class WebhookQueueProcessorWorker(
     )
 
     companion object {
-        private const val WORK_NAME = "webhook_queue_processor"
+        internal const val WORK_NAME = "webhook_queue_processor"
         private const val RETRY_WORK_NAME = "webhook_queue_retry"
         private const val MIN_RETRY_DELAY_MS = 1000L
 
-        fun start(context: Context, internetRequired: Boolean) {
+        /** @param isRunning whether a run is in progress that will pick up what was just queued */
+        fun start(context: Context, internetRequired: Boolean, isRunning: Boolean) {
             val request = OneTimeWorkRequestBuilder<WebhookQueueProcessorWorker>()
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .setConstraints(constraints(internetRequired))
@@ -84,11 +85,8 @@ class WebhookQueueProcessorWorker(
                 )
                 .build()
 
-            // Replacing a run in progress is safe: it finishes and records the request it is
-            // sending, and the new run waits for it. Keeping the old one could miss an event that
-            // was queued just as it finished.
-            WorkManager.getInstance(context)
-                .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+            val policy = if (isRunning) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, request)
         }
 
         /** Separate from [WORK_NAME], so that waiting for a retry never delays a new message. */

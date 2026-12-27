@@ -3,10 +3,14 @@ package me.capcom.smsgateway.data
 import androidx.room.TypeConverter
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
-import java.text.SimpleDateFormat
+import java.text.ParsePosition
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
+import java.time.temporal.ChronoField
 import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 class Converters {
     private val gson = GsonBuilder().setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").create()
@@ -23,23 +27,18 @@ class Converters {
 
     @TypeConverter
     fun dateToString(value: Date?): String? {
-        return value?.let { DATE_FORMAT.format(it) }
+        return value?.let { DATE_FORMAT.format(it.toInstant()) }
     }
 
     @TypeConverter
     fun dateFromString(value: String?): Date? {
         if (value == null) return null
-        // Try the canonical format first, then a tolerant fallback list.
-        // Never let a ParseException/RuntimeException escape into LiveData.
-        val parsers = listOf(DATE_FORMAT) + FALLBACK_FORMATS
-        for (format in parsers) {
-            try {
-                format.parse(value)?.let { return it }
-            } catch (_: Exception) {
-                // try next format
-            }
+        return try {
+            Date.from(Instant.from(PARSER.parse(value.trim(), ParsePosition(0))))
+        } catch (_: RuntimeException) {
+            // It must not escape into LiveData.
+            null
         }
-        return null
     }
 
     @TypeConverter
@@ -53,36 +52,20 @@ class Converters {
     }
 
     companion object {
-        private val DATE_FORMAT =
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("GMT")
-            }
+        private val DATE_FORMAT: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+                .withZone(ZoneOffset.UTC)
 
-        // Accepted legacy/alternate formats (all interpreted as GMT to match the
-        // canonical writer). Used only after DATE_FORMAT fails, so new rows keep
-        // the exact .SSS'Z' round-trip while old rows (e.g. produced by MIGRATION_7_8
-        // via strftime without milliseconds) are parsed without crashing.
-        private val FALLBACK_FORMATS = listOf(
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("GMT")
-                isLenient = true
-            },
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("GMT")
-                isLenient = true
-            },
-            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("GMT")
-                isLenient = true
-            },
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("GMT")
-                isLenient = true
-            },
-            SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("GMT")
-                isLenient = true
-            },
-        )
+        /**
+         * Also reads what older versions and migrations wrote: without milliseconds, zone or time,
+         * or with a space instead of the T. Without a zone it is GMT.
+         */
+        private val PARSER: DateTimeFormatter = DateTimeFormatterBuilder()
+            .appendPattern("uuuu-MM-dd[['T'][' ']HH:mm:ss")
+            .appendFraction(ChronoField.NANO_OF_SECOND, 0, 9, true)
+            .appendPattern("[XXX][XX]]")
+            .parseDefaulting(ChronoField.HOUR_OF_DAY, 0)
+            .toFormatter(Locale.US)
+            .withZone(ZoneOffset.UTC)
     }
 }

@@ -27,6 +27,8 @@ class GatewayRule : ExternalResource() {
     /** Only the delivery queue uses this clock. */
     var now = System.currentTimeMillis()
 
+    var jitter: (Long) -> Long = { 0 }
+
     lateinit var koin: Koin
         private set
 
@@ -40,7 +42,7 @@ class GatewayRule : ExternalResource() {
             modules(appModules)
             modules(module {
                 single<SecretCipher> { TestCipher() }
-                single { WebhookQueueRepository(get(), get()) { now } }
+                single { WebhookQueueRepository(get(), get(), jitter = { jitter(it) }) { now } }
             })
         }.koin
     }

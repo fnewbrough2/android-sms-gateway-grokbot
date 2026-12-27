@@ -3,14 +3,16 @@ package me.capcom.smsgateway.modules.webhooks.delivery
 import android.content.Context
 import com.aventrix.jnanoid.jnanoid.NanoIdUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
 import me.capcom.smsgateway.modules.webhooks.NAME
@@ -20,6 +22,7 @@ import me.capcom.smsgateway.modules.webhooks.db.WebhookQueueEntity
 import me.capcom.smsgateway.modules.webhooks.db.WebhookQueueRepository
 import me.capcom.smsgateway.modules.webhooks.workers.SendWebhookWorker
 import me.capcom.smsgateway.modules.webhooks.workers.WebhookQueueProcessorWorker
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
 /** Queues webhook deliveries, sends the due ones and keeps the delivery log. */
@@ -32,6 +35,14 @@ class WebhookDeliveryService(
     private val logs: LogsService,
 ) {
     private val processing = Mutex()
+
+    private val runLock = Any()
+    private var activeRuns = 0
+    private var isNewWorkQueued = false
+
+    /** By [WebhookQueueEntity.destinationKey]. Lost with the process, which only costs a request. */
+    private val failuresInARow = ConcurrentHashMap<String, Int>()
+    private val pausedByServer = ConcurrentHashMap<String, Long>()
 
     /** Stores a delivery. [start] sends it. */
     suspend fun queue(
@@ -53,8 +64,16 @@ class WebhookDeliveryService(
         }
     }
 
-    fun start(context: Context) =
-        WebhookQueueProcessorWorker.start(context, settings.internetRequired)
+    fun start(context: Context) = synchronized(runLock) {
+        isNewWorkQueued = true
+        WebhookQueueProcessorWorker.start(
+            context,
+            settings.internetRequired,
+            // A run that is still going looks again before it ends. Without one, the work may be
+            // about to finish, and keeping it would leave the new event behind.
+            isRunning = activeRuns > 0,
+        )
+    }
 
     /**
      * Sends everything that is due and returns when the next retry is due, or null.
@@ -62,48 +81,84 @@ class WebhookDeliveryService(
      * Only one call runs at a time in the only process of the app. A row that is still marked as
      * processing at the start therefore belongs to a run that was killed.
      */
-    suspend fun processDue(): Long? = processing.withLock {
+    suspend fun processDue(): Long? {
+        synchronized(runLock) { activeRuns++ }
+        var isFinished = false
+        try {
+            while (true) {
+                synchronized(runLock) { isNewWorkQueued = false }
+                val nextAttempt = processing.withLock { drain() }
+                synchronized(runLock) {
+                    if (!isNewWorkQueued) {
+                        activeRuns--
+                        isFinished = true
+                    }
+                }
+                if (isFinished) return nextAttempt
+            }
+        } finally {
+            if (!isFinished) synchronized(runLock) { activeRuns-- }
+        }
+    }
+
+    private suspend fun drain(): Long? {
         repository.recoverInterrupted()
 
-        while (true) {
-            coroutineContext.ensureActive()
+        // Every destination has its own queue, so a dead or slow one can't hold up the others.
+        coroutineScope {
+            val queues = mutableMapOf<String, Job>()
+            while (true) {
+                queues.values.removeAll { !it.isActive }
+                val due = repository.getDueDestinations()
+                due.filter { it !in queues }.forEach { destination ->
+                    queues[destination] = launch(Dispatchers.IO) { drain(destination) }
+                }
+                if (queues.isEmpty()) break
 
-            val batch = repository.getPendingWebhooks(BATCH_SIZE)
-            if (batch.isEmpty()) break
-
-            // A dead destination must not hold up the others.
-            coroutineScope {
-                batch.groupBy { it.targetId ?: it.webhookId ?: it.url }
-                    .values
-                    .map { group -> async(Dispatchers.IO) { processGroup(group) } }
-                    .awaitAll()
+                // Something may arrive for another destination while these wait for an answer.
+                withTimeoutOrNull(NEW_DESTINATION_CHECK_MS) { queues.values.joinAll() }
             }
         }
 
         repository.cleanupOldEntries()
-        repository.getNextAttemptTime()
+        return repository.getNextAttemptTime()
     }
 
-    private suspend fun processGroup(group: List<WebhookQueueEntity>) {
-        group.forEachIndexed { index, item ->
+    private suspend fun drain(destination: String) {
+        // New events must respect a pause that the server asked for as well.
+        pausedByServer[destination]?.let {
+            if (repository.keepPaused(destination, it)) return
+            pausedByServer.remove(destination)
+        }
+
+        while (true) {
             coroutineContext.ensureActive()
+            val item = repository.getNextDue(destination) ?: return
 
             // Once a request may have left the phone its outcome has to be recorded.
-            val postponedUntil = withContext(NonCancellable) {
-                if (!repository.startProcessing(item.id)) return@withContext null
+            val isPaused = withContext(NonCancellable) {
+                if (!repository.startProcessing(item.id)) return@withContext false
 
                 val result = deliver(item)
                 val nextAttempt = repository.recordResult(item.id, result, settings.retryCount)
                 logResult(item, result, nextAttempt)
-
-                nextAttempt.takeIf { result.httpCode == null }
+                pauseIfDown(destination, result)
             }
-
-            if (postponedUntil != null) {
-                repository.postpone(group.drop(index + 1).map { it.id }, postponedUntil)
-                return
-            }
+            if (isPaused) return
         }
+    }
+
+    private suspend fun pauseIfDown(destination: String, result: DeliveryResult): Boolean {
+        if (!result.isDestinationDown) {
+            failuresInARow.remove(destination)
+            return false
+        }
+
+        val failures = (failuresInARow[destination] ?: 0) + 1
+        failuresInARow[destination] = failures
+        val until = repository.pause(destination, failures, result.retryAfterMs)
+        if (result.retryAfterMs != null) pausedByServer[destination] = until
+        return true
     }
 
     private fun deliver(item: WebhookQueueEntity): DeliveryResult {
@@ -151,13 +206,19 @@ class WebhookDeliveryService(
 
     suspend fun retry(context: Context, id: String): Boolean {
         val requeued = repository.requeue(id)
-        if (requeued) WebhookQueueProcessorWorker.start(context, settings.internetRequired)
+        if (requeued) {
+            repository.getById(id)?.let { pausedByServer.remove(it.destinationKey) }
+            start(context)
+        }
         return requeued
     }
 
     suspend fun retryAllFailed(context: Context): Int {
         val count = repository.requeueAllFailed()
-        if (count > 0) WebhookQueueProcessorWorker.start(context, settings.internetRequired)
+        if (count > 0) {
+            pausedByServer.clear()
+            start(context)
+        }
         return count
     }
 
@@ -204,6 +265,6 @@ class WebhookDeliveryService(
     )
 
     companion object {
-        private const val BATCH_SIZE = 20
+        private const val NEW_DESTINATION_CHECK_MS = 1_000L
     }
 }
