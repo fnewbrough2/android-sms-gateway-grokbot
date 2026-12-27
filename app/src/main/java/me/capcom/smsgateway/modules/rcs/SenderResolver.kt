@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.ContactsContract.PhoneLookup
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.google.i18n.phonenumbers.NumberParseException
@@ -30,6 +31,20 @@ class SenderResolver(private val context: Context) {
         return number?.let(::normalize) ?: message.senderName
     }
 
+    /** The name of a number in the contacts, or null. */
+    fun nameOf(number: String): String? {
+        if (!SenderMatcher.isPhone(number) || !canReadContacts()) return null
+        return try {
+            context.contentResolver.query(
+                Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)),
+                arrayOf(PhoneLookup.DISPLAY_NAME),
+                null, null, null
+            )?.use { if (it.moveToFirst()) it.getString(0)?.ifBlank { null } else null }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     private fun lookupByContact(uri: Uri): String? {
         // content://com.android.contacts/contacts/lookup/<key>/<id>
         val segments = uri.pathSegments
@@ -43,11 +58,7 @@ class SenderResolver(private val context: Context) {
 
     /** With several numbers there is no telling which one sent the message. */
     private fun queryUniqueNumber(selection: String, argument: String): String? {
-        val isGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_CONTACTS
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!isGranted) return null
+        if (!canReadContacts()) return null
 
         val numbers = try {
             context.contentResolver.query(
@@ -66,6 +77,11 @@ class SenderResolver(private val context: Context) {
         }
         return numbers.distinct().singleOrNull()
     }
+
+    private fun canReadContacts() = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.READ_CONTACTS
+    ) == PackageManager.PERMISSION_GRANTED
 
     private fun normalize(number: String): String {
         if (SenderMatcher.isShortCode(number)) return SenderMatcher.digits(number)

@@ -26,6 +26,7 @@ This document covers:
     - [Flow](#flow)
     - [Webhook: `mms:received`](#webhook-mmsreceived)
     - [Webhook: `mms:downloaded`](#webhook-mmsdownloaded)
+    - [MMS groups](#mms-groups)
     - [Fetching attachment bytes](#fetching-attachment-bytes)
   - [Inbox API](#inbox-api)
   - [Cloud mode](#cloud-mode)
@@ -227,6 +228,23 @@ the gateway.
   }
 }
 ```
+
+### MMS groups
+
+An MMS with more than one other person belongs to a group. `mms:downloaded` then also has:
+
+| Field | Meaning |
+| --- | --- |
+| `conversationKey` | `mms-thread:` and the thread number of Android's message store. It stays the same for the group on this phone. |
+| `conversationTitle` | The names of the members from your contacts, or their numbers, in alphabetical order, for example `Ada, Ben`. |
+| `isGroupConversation` | `true` |
+| `replyCapable` | `true` when a reply into the group is possible right now. |
+
+A group [routing rule](../README.md#routing-rules) matches this key or title, like for an RCS group.
+
+The name that you gave the group is not in the MMS, only in the notification of the messaging app. With RCS from Google Messages turned on, the app compares the two. Once two messages in a row came both ways with the same number and text, it knows which conversation the MMS group is. From the next message on, a rule with the group's own name matches too, and [replies](#replying-into-an-rcs-or-mms-group) with the `mms-thread:` key go into the group. When someone sends the same text to several groups at once, that message doesn't count.
+
+The app needs the phone's own number to tell a group of three from a chat with one person. If the SIM card doesn't know it, a message with only one recipient counts as a chat with one person.
 
 ### Fetching attachment bytes
 

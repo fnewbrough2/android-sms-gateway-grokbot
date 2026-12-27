@@ -12,6 +12,7 @@ import org.koin.dsl.module
 
 val gbConfigModule = module {
     factoryOf(::ConfigImporter)
+    factoryOf(::GbConfigWriter)
     factory { ConfigSyncSettings(PreferencesStorage(get(), "config_sync"), get()) }
     factoryOf(::ConfigFolder)
     singleOf(::StandardFolder)

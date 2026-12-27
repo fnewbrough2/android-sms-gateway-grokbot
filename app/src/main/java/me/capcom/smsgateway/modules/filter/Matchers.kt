@@ -1,5 +1,7 @@
 package me.capcom.smsgateway.modules.filter
 
+import me.capcom.smsgateway.modules.routing.LinkedConversation
+
 /** What rules can look at. [text] is null when a message has none, or it isn't known yet. */
 data class MessageFacts(
     val sender: String?,
@@ -10,6 +12,8 @@ data class MessageFacts(
     val isGroupConversation: Boolean = false,
     /** Stable id of the thread, used to reply and to match a group rule. */
     val conversationKey: String? = null,
+    /** The same MMS group as the messaging app names it. */
+    val linked: LinkedConversation? = null,
 )
 
 object SenderMatcher {

@@ -108,6 +108,30 @@ class ConfigImporterTest {
     }
 
     @Test
+    fun `rules of a bot are imported, kept and removed`() {
+        fun atlas(options: String) =
+            """{"id": "atlas", "name": "Atlas", "webhookUrl": "https://example.com/1"$options}"""
+
+        import(
+            atlas(
+                """, "prefix": "atlas:", "morePrefixes": ["A:"], "senders": ["Ada", ""], "keywords": ["urgent"],
+                "events": ["sms:sent"], "maxBodyBytes": 65536, "includeRecent": true"""
+            )
+        )
+        val atlas = named("Atlas")
+        assertEquals(listOf("atlas:", "A:"), atlas.prefixes)
+        assertEquals(listOf("Ada") to listOf("urgent"), atlas.senders to atlas.keywords)
+        assertEquals(listOf("sms:sent"), atlas.events)
+        assertEquals(65536 to true, atlas.maxBodyBytes to atlas.includeRecent)
+
+        import(atlas(""))
+        assertEquals(atlas, named("Atlas"))
+
+        import(atlas(""", "morePrefixes": [], "senders": [], "keywords": []"""))
+        assertEquals(atlas.copy(prefixes = listOf("atlas:"), senders = emptyList(), keywords = emptyList()), named("Atlas"))
+    }
+
+    @Test
     fun `limits of a bot are imported and kept`() {
         fun atlas(option: String) =
             """{"id": "atlas", "name": "Atlas", "webhookUrl": "https://example.com/1"$option}"""

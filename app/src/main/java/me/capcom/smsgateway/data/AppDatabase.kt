@@ -48,7 +48,7 @@ import me.capcom.smsgateway.modules.gateway.inbox.InboxUploadEntity
         RoutingRule::class,
         WebhookFilterRule::class,
     ],
-    version = 33,
+    version = 34,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -82,6 +82,7 @@ import me.capcom.smsgateway.modules.gateway.inbox.InboxUploadEntity
         AutoMigration(from = 30, to = 31),
         AutoMigration(from = 31, to = 32),
         AutoMigration(from = 32, to = 33),
+        AutoMigration(from = 33, to = 34),
     ]
 )
 

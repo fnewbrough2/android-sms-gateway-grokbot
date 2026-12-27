@@ -44,7 +44,7 @@ class TargetEditFragmentTest {
         val target = gateway.addTarget {
             copy(
                 autoReplyEnabled = true, prefixes = listOf("Atlas:"),
-                maxDeliveriesPerHour = 180, coalesceWindowSeconds = 10,
+                maxDeliveriesPerHour = 180, coalesceWindowSeconds = 10, includeRecent = true,
             )
         }
         open(target).save()
@@ -61,6 +61,16 @@ class TargetEditFragmentTest {
         screen.save()
 
         assertTrue(saved(target).autoReplyEnabled)
+    }
+
+    @Test
+    fun `earlier messages are only sent after the switch was turned on`() {
+        val target = gateway.addTarget()
+        val screen = open(target)
+        assertFalse(screen.switch(R.id.switchIncludeRecent).isChecked)
+        screen.switch(R.id.switchIncludeRecent).isChecked = true
+        screen.save()
+        assertTrue(saved(target).includeRecent)
     }
 
     @Test

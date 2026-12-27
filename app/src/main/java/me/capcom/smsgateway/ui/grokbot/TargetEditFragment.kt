@@ -44,11 +44,11 @@ class TargetEditFragment : Fragment() {
 
         form = ConnectionForm(binding.connection)
         eventBoxes.clear()
-        EVENTS.forEach { (event, label) ->
+        WebhookTargetsService.EVENTS.forEach { event ->
             val box = MaterialCheckBox(requireContext()).apply {
                 // A fixed id lets the box restore its state after rotation.
                 id = event.ordinal + 1
-                setText(label)
+                setText(EVENT_LABELS.getValue(event))
                 minHeight = resources.getDimensionPixelSize(R.dimen.min_touch_target)
             }
             binding.layoutEvents.addView(box)
@@ -91,6 +91,7 @@ class TargetEditFragment : Fragment() {
         editMaxBody.setText((target.maxBodyBytes / 1024).toString())
         eventBoxes.forEach { (event, box) -> box.isChecked = event.value in target.events }
         switchAutoReply.isChecked = target.autoReplyEnabled
+        switchIncludeRecent.isChecked = target.includeRecent
         editMaxPerHour.setText(target.maxDeliveriesPerHour.toString())
         editCoalesceWindow.setText(target.coalesceWindowSeconds.toString())
     }
@@ -123,6 +124,7 @@ class TargetEditFragment : Fragment() {
                     autoReplyEnabled = binding.switchAutoReply.isChecked,
                     maxDeliveriesPerHour = maxPerHour,
                     coalesceWindowSeconds = coalesceWindow,
+                    includeRecent = binding.switchIncludeRecent.isChecked,
                 ),
                 form.secret
             )
@@ -180,9 +182,10 @@ class TargetEditFragment : Fragment() {
 
     companion object {
         private const val ARG_ID = "id"
-        private val MAX_BODY_RANGE_KB = 16..51_200
+        private val MAX_BODY_RANGE_KB =
+            WebhookTarget.MAX_BODY_BYTES_RANGE.run { first / 1024..last / 1024 }
 
-        private val EVENTS: List<Pair<WebHookEvent, Int>> = listOf(
+        private val EVENT_LABELS = mapOf(
             WebHookEvent.SmsReceived to R.string.event_sms_received,
             WebHookEvent.MmsDownloaded to R.string.event_mms_downloaded,
             WebHookEvent.MmsReceived to R.string.event_mms_received,

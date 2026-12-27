@@ -31,6 +31,11 @@ _ROUTE_FIELDS = {
 }
 _FILTER_FIELDS = {
     "allowedSenders": "allowed_senders",
+    "blockedSenders": "blocked_senders",
+    "blockedKeywords": "blocked_keywords",
+    "requiredPrefixes": "required_prefixes",
+    "requiredKeywords": "required_keywords",
+    "dropShortCodes": "drop_short_codes",
     "dropOtp": "drop_otp",
     "dedupWindowSeconds": "dedup_window_seconds",
     "unmatchedPolicy": "unmatched_policy",

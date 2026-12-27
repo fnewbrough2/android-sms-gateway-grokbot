@@ -2,6 +2,8 @@ package me.capcom.smsgateway.ui
 
 import android.app.Dialog
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextUtils
 import android.view.Window
 import android.view.WindowManager
 import androidx.preference.EditTextPreference
@@ -13,6 +15,9 @@ import androidx.preference.PreferenceFragmentCompat
 
 /** Keeps the window out of screenshots, screen recordings and the list of recent apps. */
 fun Window.hideFromCapture() = addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+
+/** The text without a copy in a String, which nobody could wipe. */
+fun Editable.toCharArray() = CharArray(length).also { TextUtils.getChars(this, 0, length, it, 0) }
 
 /** Lets a preference edit a value that isn't in the shared preferences. */
 fun EditTextPreference.edits(read: () -> String?, write: (String?) -> Unit) {

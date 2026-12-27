@@ -3,6 +3,9 @@ package me.capcom.smsgateway.modules.webhooks.payload
 import me.capcom.smsgateway.modules.targets.RoutedBy
 import java.util.Date
 
+/** A message that was forwarded before. [text] is shortened. */
+class RecentMessage(val sender: String, val text: String, val receivedAt: Date)
+
 sealed class SmsEventPayload(
     messageId: String,
     sender: String?,
@@ -61,8 +64,15 @@ sealed class SmsEventPayload(
         val replyCapable: Boolean? = null,
         /** [RoutedBy.id]. Only bots get it, a registered webhook gets every message. */
         val routedBy: String? = null,
+        /** Earlier messages of the conversation, oldest first. Only for bots that asked for it. */
+        val recent: List<RecentMessage>? = null,
     ) : SmsEventPayload(messageId, sender, recipient, simNumber, sender) {
-        fun forBot(routedBy: RoutedBy?) = SmsReceived(
+        fun forBot(routedBy: RoutedBy?, recent: List<RecentMessage>) =
+            copy(routedBy = routedBy?.id, recent = recent.ifEmpty { null })
+
+        fun withoutOldestRecent() = copy(routedBy, recent?.drop(1)?.ifEmpty { null })
+
+        private fun copy(routedBy: String?, recent: List<RecentMessage>?) = SmsReceived(
             messageId = messageId,
             sender = sender.orEmpty(),
             recipient = recipient,
@@ -78,7 +88,8 @@ sealed class SmsEventPayload(
             isGroupConversation = isGroupConversation,
             conversationKey = conversationKey,
             replyCapable = replyCapable,
-            routedBy = routedBy?.id,
+            routedBy = routedBy,
+            recent = recent,
         )
     }
 

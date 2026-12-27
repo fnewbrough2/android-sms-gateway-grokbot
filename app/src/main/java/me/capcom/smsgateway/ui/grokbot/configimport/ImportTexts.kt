@@ -1,6 +1,7 @@
 package me.capcom.smsgateway.ui.grokbot.configimport
 
 import android.content.Context
+import androidx.annotation.StringRes
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.modules.filter.UnmatchedPolicy
 import me.capcom.smsgateway.modules.gbconfig.ImportPlan
@@ -41,7 +42,14 @@ class ImportTexts(private val context: Context) {
             }
         ),
         context.getString(R.string.import_off).takeIf { !bot.result.enabled },
+        list(R.string.import_bot_senders, bot.result.senders),
+        list(R.string.import_bot_keywords, bot.result.keywords),
+        context.getString(R.string.import_bot_replies).takeIf { bot.result.autoReplyEnabled },
+        context.getString(R.string.import_bot_recent).takeIf { bot.result.includeRecent },
     ).joinToString(" · ")
+
+    private fun list(@StringRes text: Int, values: List<String>?): String? =
+        values?.takeIf { it.isNotEmpty() }?.let { context.getString(text, it.joinToString()) }
 
     fun url(bot: PlannedBot): String = WebhookUrls.redact(bot.result.url)
 
@@ -67,6 +75,12 @@ class ImportTexts(private val context: Context) {
                 if (it.isEmpty()) context.getString(R.string.import_all_senders)
                 else context.getString(R.string.import_allowed_senders, it.joinToString())
             },
+            list(R.string.import_blocked_senders, filters?.blockedSenders),
+            list(R.string.import_blocked_keywords, filters?.blockedKeywords),
+            list(R.string.import_required, filters?.run {
+                requiredPrefixes.orEmpty() + requiredKeywords.orEmpty()
+            }),
+            context.getString(R.string.import_short_codes_dropped).takeIf { filters?.dropShortCodes == true },
             filters?.dropOneTimeCodes?.let {
                 context.getString(if (it) R.string.import_otp_dropped else R.string.import_otp_forwarded)
             },

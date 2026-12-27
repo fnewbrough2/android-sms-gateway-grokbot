@@ -10,6 +10,7 @@ import me.capcom.smsgateway.modules.routing.ConversationReplyRegistry.Match
 class DirectReplyService(
     private val replies: ConversationReplyRegistry,
     private val echoGuard: OutboundEchoGuard,
+    private val threads: MmsThreadLinks? = null,
     private val sendSms: (phone: String, text: String) -> Unit,
 ) {
     data class Result(
@@ -37,7 +38,7 @@ class DirectReplyService(
             return invalid("Provide a conversationKey, a conversationTitle, or a phoneNumber")
         }
 
-        val match = replies.find(key, title)
+        val match = replies.find(threads?.find(key)?.key ?: key, title)
         if (match is Match.Ambiguous) {
             return Result(
                 httpStatus = 409,
@@ -56,7 +57,7 @@ class DirectReplyService(
                 status = STATUS_SENT,
                 via = VIA_REMOTE_INPUT,
                 message = "Sent into the open conversation.",
-                conversationKey = handle.conversationKey,
+                conversationKey = key ?: handle.conversationKey,
             )
         }
 

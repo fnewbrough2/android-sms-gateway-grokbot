@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "bots": [
+    {
+      "id": "iris",
+      "name": "Iris",
+      "prefix": "",
+      "morePrefixes": [],
+      "webhookUrl": "https://example.com/hooks/iris",
+      "authMode": "hmac-sha256",
+      "enabled": true,
+      "isDefault": true,
+      "secret": "",
+      "senders": [],
+      "keywords": [],
+      "events": [
+        "sms:received",
+        "mms:downloaded"
+      ],
+      "maxBodyBytes": 1048576,
+      "autoReplyEnabled": false,
+      "maxDeliveriesPerHour": 0,
+      "coalesceWindowSeconds": 0,
+      "includeRecent": false
+    },
+    {
+      "id": "atlas",
+      "name": "Atlas",
+      "prefix": "Atlas:",
+      "morePrefixes": [
+        "A:",
+        "🚀"
+      ],
+      "webhookUrl": "https://example.com/hooks/atlas?a=1&b=2",
+      "authMode": "bearer",
+      "enabled": true,
+      "isDefault": false,
+      "secret": "",
+      "senders": [
+        "+1-555-555-0100",
+        "Example*"
+      ],
+      "keywords": [
+        "urgent"
+      ],
+      "events": [
+        "sms:received",
+        "sms:sent"
+      ],
+      "maxBodyBytes": 65536,
+      "autoReplyEnabled": true,
+      "maxDeliveriesPerHour": 180,
+      "coalesceWindowSeconds": 10,
+      "includeRecent": true
+    },
+    {
+      "id": "juno",
+      "name": "Juno",
+      "prefix": "",
+      "morePrefixes": [
+        "atlas"
+      ],
+      "webhookUrl": "https://example.com/hooks/juno",
+      "authMode": "legacy-smsgate",
+      "enabled": false,
+      "isDefault": false,
+      "secret": "",
+      "senders": [],
+      "keywords": [],
+      "events": [],
+      "maxBodyBytes": 52428800,
+      "autoReplyEnabled": false,
+      "maxDeliveriesPerHour": 3600,
+      "coalesceWindowSeconds": 60,
+      "includeRecent": false
+    }
+  ],
+  "filters": {
+    "allowedSenders": [
+      "+1-555-555-0100"
+    ],
+    "blockedSenders": [
+      "55501"
+    ],
+    "blockedKeywords": [
+      "sale"
+    ],
+    "requiredPrefixes": [
+      "Atlas:"
+    ],
+    "requiredKeywords": [
+      "urgent"
+    ],
+    "dropShortCodes": true,
+    "dropOtp": true,
+    "dedupWindowSeconds": 45,
+    "unmatchedPolicy": "drop_unmatched",
+    "ignoreSelfEcho": true,
+    "rules": [
+      {
+        "action": "block",
+        "match": "keyword",
+        "value": "promo",
+        "label": "Ads",
+        "enabled": true
+      },
+      {
+        "action": "allow",
+        "match": "sender",
+        "value": "+1-555-555-0102",
+        "enabled": false
+      }
+    ]
+  },
+  "routes": [
+    {
+      "type": "contact",
+      "bot": "atlas",
+      "phone": "+1-555-555-0100",
+      "label": "Example",
+      "enabled": true
+    },
+    {
+      "type": "group",
+      "bot": "juno",
+      "title": "Example Group",
+      "conversationKey": "mms-thread:7",
+      "enabled": false
+    }
+  ]
+}

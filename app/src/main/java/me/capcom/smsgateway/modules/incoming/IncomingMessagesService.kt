@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import me.capcom.smsgateway.helpers.SubscriptionsHelper
 import me.capcom.smsgateway.modules.filter.DropReason
+import me.capcom.smsgateway.modules.filter.MessageFacts
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessage
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessageType
 import me.capcom.smsgateway.modules.incoming.repositories.IncomingMessagesRepository
@@ -12,6 +13,7 @@ import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
 import me.capcom.smsgateway.modules.mms.MmsAttachmentStorage
 import me.capcom.smsgateway.modules.receiver.data.InboxMessage
+import me.capcom.smsgateway.modules.webhooks.payload.RecentMessage
 
 class IncomingMessagesService(
     private val context: Context,
@@ -20,11 +22,15 @@ class IncomingMessagesService(
     private val attachmentStorage: MmsAttachmentStorage,
     private val logsService: LogsService,
 ) {
-    /** @param preview shown on the phone instead of the message text */
+    /**
+     * @param preview shown on the phone instead of the message text
+     * @param linkedTitle the name of an MMS group in the messaging app, when it is known
+     */
     fun save(
         message: InboxMessage,
         preview: String? = null,
         dropReason: DropReason? = null,
+        linkedTitle: String? = null,
     ): IncomingMessage {
         val simSlotIndex = message.subscriptionId?.let {
             SubscriptionsHelper.getSimSlotIndex(context, it)
@@ -51,8 +57,16 @@ class IncomingMessagesService(
             subscriptionId = message.subscriptionId,
             contentPreview = preview ?: message.toPreview(),
             createdAt = message.date.time,
-            conversationKey = (message as? InboxMessage.Notification)?.conversationKey,
-            conversationTitle = (message as? InboxMessage.Notification)?.conversationTitle,
+            conversationKey = when (message) {
+                is InboxMessage.Notification -> message.conversationKey
+                is InboxMessage.MMS -> message.group?.key
+                else -> null
+            },
+            conversationTitle = when (message) {
+                is InboxMessage.Notification -> message.conversationTitle
+                is InboxMessage.MMS -> message.group?.let { linkedTitle ?: it.title }
+                else -> null
+            },
             dropReason = dropReason,
         ).also {
             try {
@@ -172,6 +186,10 @@ class IncomingMessagesService(
 
     fun selectPeriod(from: Long, to: Long): List<IncomingMessage> =
         repository.selectPeriod(from, to)
+
+    /** The messages before the one with this [id] in the same conversation, oldest first. */
+    fun recentBefore(id: String, date: Long, facts: MessageFacts): List<RecentMessage> =
+        RecentMessages.of(facts, selectPeriod(date - RecentMessages.WINDOW_MS, date).filter { it.id != id })
 
     fun isMessageProcessed(message: InboxMessage): Boolean {
         return getById(buildId(message)) != null

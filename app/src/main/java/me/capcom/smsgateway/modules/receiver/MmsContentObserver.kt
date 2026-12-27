@@ -10,7 +10,6 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.runBlocking
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
-import me.capcom.smsgateway.modules.receiver.data.InboxMessage
 import me.capcom.smsgateway.modules.receiver.dedup.MessageChannel
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -21,6 +20,7 @@ class MmsContentObserver : KoinComponent {
     private val receiverSvc: ReceiverService by inject()
     private val logsService: LogsService by inject()
     private val receiverSettings: ReceiverSettings by inject()
+    private val inbox: MmsInbox by inject()
 
     private var handlerThread: HandlerThread? = null
     private var handler: Handler? = null
@@ -215,25 +215,7 @@ class MmsContentObserver : KoinComponent {
         message?.let { msg ->
             logOmittedParts(msg)
 
-            val inboxMessage = InboxMessage.MMS(
-                mmsId.toString(),
-                msg.body,
-                msg.subject,
-                msg.attachments.map {
-                    InboxMessage.MMS.Attachment(
-                        it.partId,
-                        it.contentType,
-                        it.name,
-                        it.size,
-                        it.data,
-                        it.omitted,
-                    )
-                },
-                msg.sender,
-                msg.date,
-                msg.subscriptionId
-            )
-            runBlocking { receiverSvc.process(context, inboxMessage, MessageChannel.Mms) }
+            runBlocking { receiverSvc.process(context, inbox.toInboxMessage(msg), MessageChannel.Mms) }
         }
     }
 

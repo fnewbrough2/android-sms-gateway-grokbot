@@ -101,12 +101,22 @@ Both are off until you set them in the bot's **Options** or in the config file.
 
 A receiver that only knows `sms:received` ignores the batch, so change it before you turn this on.
 
+### Earlier messages
+
+With **Send earlier messages along** in the bot's **Options**, `sms:received` gets a list `recent` with up to 5 earlier messages of the same conversation from the 24 hours before, oldest first:
+
+```json
+"recent": [{ "sender": "+15555550100", "text": "Are you free at 7?", "receivedAt": "2026-12-27T17:31:00.000+00:00" }]
+```
+
+It is off by default, because the bot then also sees messages that went to another bot. Messages that a filter dropped are never in it. Each text is cut to 300 characters. SMS and RCS messages of the same person are two conversations unless both came without a conversation key. When the request would exceed the bot's *Largest request*, the oldest entries are left out. `recent` is missing when there is nothing to send.
+
 ### Routing rules
 
 Grok Bot > **Routing rules** maps a person or a group thread to one bot. The phone decides in this order, for every inbound SMS, MMS and RCS message:
 
 1. **A prefix wins.** `Juno: hi` goes to Juno even when that contact, or that group, is mapped to Atlas.
-2. **A contact or group rule.** The message goes straight to the bot on the rule, with no prefix. A phone number matches however it is written: `+15555550100`, `555-555-0100` and `15555550100` are the same number. A group title matches ignoring case and surrounding spaces. A conversation key, when you set one, matches that thread even if the title changes. In a group, the thread rule wins over a contact rule for someone in the group.
+2. **A contact or group rule.** The message goes straight to the bot on the rule, with no prefix. A phone number matches however it is written: `+15555550100`, `555-555-0100` and `15555550100` are the same number. A group title matches ignoring case and surrounding spaces. A conversation key, when you set one, matches that thread even if the title changes. In a group, the thread rule wins over a contact rule for someone in the group. MMS groups work too, see [MMS groups](docs/MMS.md#mms-groups) for their title and key.
 3. **The default bot** gets what matched neither, unless Webhook filters is set to drop unmatched messages.
 
 A rule can be turned off without deleting it. Off rules are ignored. Deleting a bot deletes its rules.
@@ -142,6 +152,15 @@ A preview shows which bots are new or updated before anything changes. Every imp
 - A bot without a `secret` in the file keeps the key that is stored on the phone. If its address changes at the same time, the preview says so, because the stored key will be sent to, or used for, the new address.
 - Bots and settings that the file doesn't mention stay as they are. Only the default moves when the file names another default bot.
 - A new bot without a key is marked **Needs secret**. Tap **Set secret** to enter it.
+
+### Export
+
+**Export bots, routes and filters** on the Grok Bot tab writes a config with everything that this phone has. You choose the place in Android's file dialog, for example Google Drive. The app never exports by itself, and never into `Documents/GrokBot`.
+
+- **Without keys** writes `grok-bots.gbconfig`. Every `secret` in it is empty. The file is still private: it has the webhook addresses, phone numbers, group names and filters in readable form.
+- **With keys, encrypted** writes `grok-bots.gbconfig.enc` with the passphrase you type twice, at least 12 characters. Use it as a backup or to move to a new phone. The file has the format described under [Make a config file](#make-a-config-file), so `tools/gbconfig_gen.py verify` reads it too.
+
+Imported on the same phone, an export updates the bots it came from. App versions before 1.3 import it as well, but ignore the fields that are new, and refuse a bot with the auth mode `legacy-smsgate`.
 
 ### Config Sync
 
@@ -214,7 +233,7 @@ For a download address, the same limits apply, and only `https://` is allowed, a
 }
 ```
 
-`authMode` is `hmac-sha256` or `bearer`. An empty `allowedSenders` allows everyone. `routes` and `filters.rules` are optional. `bot` is the bot's `id`. Leave `routes` or `filters` out and an older file still imports. The keys go into a second file, `{"atlas": "whk_…"}`.
+`authMode` is `hmac-sha256`, `bearer` or `legacy-smsgate`. An empty `allowedSenders` allows everyone. `routes` and `filters.rules` are optional. `bot` is the bot's `id`. Leave `routes` or `filters` out and an older file still imports. The keys go into a second file, `{"atlas": "whk_…"}`.
 
 A bot can have these optional fields. Without them, a new bot gets the default and a bot on the phone keeps its setting:
 
@@ -223,6 +242,13 @@ A bot can have these optional fields. Without them, a new bot gets the default a
 | `autoReplyEnabled` | `false` | [Types the reply in the bot's answer into the conversation](docs/MMS.md#in-the-bots-answer) |
 | `maxDeliveriesPerHour` | `0`, no limit | [Requests in any 60 minutes](#limits-per-bot), up to 3600 |
 | `coalesceWindowSeconds` | `0`, off | [Collects texts into one request](#limits-per-bot), up to 60 seconds |
+| `includeRecent` | `false` | [Adds the last messages of the conversation](#earlier-messages) |
+| `maxBodyBytes` | `1048576` | Largest request in bytes, 16384 to 52428800 |
+| `events` | `sms:received`, `mms:downloaded` | What the bot gets. The [schema](schemas/gbconfig.v1.schema.json) lists all of them |
+| `senders`, `keywords` | empty | The bot's [rules](#bots-rules-and-filters). `[]` removes the ones on the phone |
+| `morePrefixes` | empty | Prefixes beside `prefix`. With this list, the bot has exactly these |
+
+`filters` can also have the lists `blockedSenders`, `blockedKeywords`, `requiredPrefixes` and `requiredKeywords`, and `dropShortCodes`. They are the ones under Grok Bot > Filters. A list in the file replaces the one on the phone.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt

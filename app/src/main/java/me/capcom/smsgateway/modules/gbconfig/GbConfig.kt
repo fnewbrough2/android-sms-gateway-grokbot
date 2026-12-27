@@ -43,6 +43,14 @@ data class ConfigBot(
     val autoReplyEnabled: Boolean? = null,
     val maxDeliveriesPerHour: Int? = null,
     val coalesceWindowSeconds: Int? = null,
+    val includeRecent: Boolean? = null,
+    val maxBodyBytes: Int? = null,
+    val senders: List<String>? = null,
+    val keywords: List<String>? = null,
+    /** With it, the bot has exactly [prefix] and these. */
+    val morePrefixes: List<String>? = null,
+    /** Values of [me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent]. */
+    val events: List<String>? = null,
 )
 
 /** @property value null when the bot has to have no prefix */
@@ -66,6 +74,11 @@ data class ConfigFilters(
      * An empty list adds nothing and still deletes nothing.
      */
     val rules: List<ConfigFilterRule>? = null,
+    val blockedSenders: List<String>? = null,
+    val blockedKeywords: List<String>? = null,
+    val requiredPrefixes: List<String>? = null,
+    val requiredKeywords: List<String>? = null,
+    val dropShortCodes: Boolean? = null,
 )
 
 /** One blocklist or allowlist entry. [action] and [match] use the webhook filter constants. */

@@ -20,6 +20,10 @@ object MmsContentReader {
         val attachments: List<MmsAttachment>,
         val subscriptionId: Int?,
         val textOmitted: Boolean = false,
+        /** The other addresses in the message. One of them is usually this phone. */
+        val recipients: List<String> = emptyList(),
+        /** Id of the conversation in the message store of Android. */
+        val threadId: Long? = null,
     )
 
     data class MmsAttachment(
@@ -41,6 +45,12 @@ object MmsContentReader {
         val omitted: Boolean,
     )
 
+    private const val ADDRESS_TO = 151
+    private const val ADDRESS_CC = 130
+
+    /** Stands for "this phone" in some messages. */
+    private const val ADDRESS_PLACEHOLDER = "insert-address-token"
+
     /**
      * Bound for reading a `text/plain` part stored in `_data`. Deliberately
      * independent of the attachment inline limit so that setting the
@@ -57,7 +67,7 @@ object MmsContentReader {
 
         // 1. Message-level fields
         val mmsUri = Uri.parse("content://mms/$mmsId")
-        val projection = mutableListOf("sub", "date")
+        val projection = mutableListOf("sub", "date", "thread_id")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
             projection += "sub_id"
         }
@@ -71,13 +81,15 @@ object MmsContentReader {
         val subject: String?
         val date: Date
         val subscriptionId: Int?
+        val threadId: Long?
         mmsCursor.use { c ->
             if (!c.moveToFirst()) return null
             subject = recoverSubjectEncoding(c.getString(0))
             // MMS dates are in seconds, not milliseconds
             date = Date(c.getLong(1) * 1000)
+            threadId = c.getLong(2).takeIf { it > 0 }
             subscriptionId = when {
-                projection.size > 2 -> c.getInt(2).takeIf { it >= 0 }
+                projection.size > 3 -> c.getInt(3).takeIf { it >= 0 }
                 else -> null
             }
         }
@@ -92,6 +104,19 @@ object MmsContentReader {
         )?.use { c ->
             if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
         } ?: "unknown"
+
+        val recipients = resolver.query(
+            addrUri,
+            arrayOf("address"),
+            "type IN ($ADDRESS_TO, $ADDRESS_CC)",
+            null, null
+        )?.use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    c.getString(0)?.trim()?.takeIf { it.isNotEmpty() && it != ADDRESS_PLACEHOLDER }?.let(::add)
+                }
+            }
+        }.orEmpty()
 
         // 3. Parts (body text + attachment metadata)
         val partUri = Uri.parse("content://mms/$mmsId/part")
@@ -172,6 +197,8 @@ object MmsContentReader {
             attachments = attachments,
             subscriptionId = subscriptionId,
             textOmitted = textOmitted,
+            recipients = recipients,
+            threadId = threadId,
         )
     }
 

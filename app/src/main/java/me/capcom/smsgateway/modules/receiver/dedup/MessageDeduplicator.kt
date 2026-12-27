@@ -1,6 +1,7 @@
 package me.capcom.smsgateway.modules.receiver.dedup
 
 import me.capcom.smsgateway.modules.filter.SenderMatcher
+import me.capcom.smsgateway.modules.routing.LinkedConversation
 import java.text.Normalizer
 
 /** The ways one and the same message can reach the app. */
@@ -16,6 +17,8 @@ data class MessageFingerprint(
     val senderName: String?,
     val text: String?,
     val hasMedia: Boolean = false,
+    /** The group it was written in, as this channel names it. */
+    val group: LinkedConversation? = null,
 )
 
 /**
@@ -39,14 +42,22 @@ class MessageDeduplicator(
         val hasMedia: Boolean,
         val firstChannel: MessageChannel,
         val seenAt: Long,
+        val group: LinkedConversation? = null,
     ) {
         val channels = mutableSetOf(firstChannel)
     }
 
     private val entries = ArrayDeque<Entry>()
 
-    /** @property seenOn the channels that delivered the same message before */
-    data class Verdict(val isDuplicate: Boolean, val seenOn: Set<MessageChannel>)
+    /**
+     * @property seenOn the channels that delivered the same message before
+     * @property group the group of the other copy, only when it is the only message with this number and text
+     */
+    data class Verdict(
+        val isDuplicate: Boolean,
+        val seenOn: Set<MessageChannel>,
+        val group: LinkedConversation? = null,
+    )
 
     /** @return true when the message was already seen on another channel */
     fun isDuplicate(channel: MessageChannel, message: MessageFingerprint): Boolean =
@@ -67,7 +78,11 @@ class MessageDeduplicator(
             // The notification only showed that there is a photo, the MMS has the photo itself.
             val addsMedia = channel == MessageChannel.Mms && message.hasMedia &&
                     match.firstChannel == MessageChannel.Notification
-            return Verdict(!addsMedia, seenOn)
+            // Someone may send the same words to two groups. Which of them this is can't be told then.
+            val equal = entries.filter {
+                SenderMatcher.samePhone(it.sender, message.sender) && textMatches(it.text, text)
+            }
+            return Verdict(!addsMedia, seenOn, equal.singleOrNull()?.takeIf { it === match }?.group)
         }
 
         remember(channel, message, now)
@@ -89,7 +104,8 @@ class MessageDeduplicator(
             normalize(message.text),
             message.hasMedia,
             channel,
-            seenAt
+            seenAt,
+            message.group,
         )
     }
 

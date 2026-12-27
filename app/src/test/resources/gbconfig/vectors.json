@@ -28,5 +28,20 @@
       "iv": "H7Eup1xZ3YFWYQqR",
       "ciphertext": "5ngU9NFsZqW6oIc0IqxV38IO4cWWvFhfA+a4hjNQ9KuHQfezlNeaaW34M/KhAuCA1s5DAKtRqQPhk1S//Q1NwicunuilQqXttf8acAb3KJMjJwQCceJWRpC86kZXlmDRwVIzsEAotZjpKmRNHU3ngTTVP9ZEV22my3sqBC6ZaTrLwZWLGKdlpMBdklmO2QVLd5X4iY/++ucgW3GqAhn7Wd42sAhZjWkmDBe/f216Q76ceww60tjfoIGG9zVcIZzH/0JKcS1DCIO6nfmg3pCLmNBE1YKWmczS58ZyeZ3+hRvqlOgHKQnVTQNujWby1OYaejoSm5hJxLHFAzfqephzHlKZKGOHBpsOR6jAmrxdNa+vS5vEtLMvdyAoJGB0eB0PX9oxdfTvbWdOjutTdvQggY5R060VfNYXjNnMys7lNgqK1QB1jrK3+UEXXsBMZ2ReVmGUfOPqu7PJJlBIQi/v/7TT5YwiL6iYU+DlsAAlBESTY4h73+atKTZ5LKgkEYLFI77dh+LaF8hl9O2x8ycfEt8aGsBLQZ9KD4dwL4RGXEM///Qv2mGo7zm13CI7g03idh5QAyK/SdU28Y9rJ2CGtJIXffsTqlbK9iNsHKn7T/VlcceaI7r5W7/Tql9uN6V842LMXs5Me0cF4Umc0hLeww4sQa/DF9okHkWY8owKStSXjbED8oHGtgw5fKxY7sKW7LjAKYGYw7lPPtaMTHLYuKADGCQWQ0rKUNfh/BJDAGfsWvQ5iqBvREyx1sP52ytRnemRBHD/4Vndyeelxl/5/v44KI3IBa4jL+ADYf8Ar5yGTUOCS2sqFiqsq+JijC0I4kUOFYw6sOMuNgGc9SeDM2I/EJcNpbBQN90zi8esZWsiXNDKcyVFLMgCg6Mt0THpAMgoEYQWMNOsqQGMY+uSWEU="
     }
+  },
+  {
+    "name": "options of app 1.3",
+    "passphrase": "correct horse battery staple",
+    "plaintext": "{\"version\":1,\"bots\":[{\"id\":\"atlas\",\"name\":\"Atlas\",\"prefix\":\"atlas:\",\"webhookUrl\":\"https://example.com/hooks/atlas\",\"authMode\":\"bearer\",\"enabled\":true,\"isDefault\":false,\"secret\":\"whk_vector_atlas\",\"senders\":[\"+15555550100\"],\"keywords\":[\"urgent\"],\"morePrefixes\":[\"A:\"],\"events\":[\"sms:received\"],\"maxBodyBytes\":65536,\"autoReplyEnabled\":true,\"maxDeliveriesPerHour\":180,\"coalesceWindowSeconds\":10,\"includeRecent\":true},{\"id\":\"juno\",\"name\":\"Juno\",\"prefix\":\"juno:\",\"webhookUrl\":\"https://example.com/hooks/juno\",\"authMode\":\"legacy-smsgate\",\"enabled\":true,\"isDefault\":false,\"secret\":\"whk_vector_juno\",\"morePrefixes\":[],\"events\":[]},{\"id\":\"hermes\",\"name\":\"Hermes\",\"prefix\":\"\",\"webhookUrl\":\"https://example.com/hooks/hermes\",\"authMode\":\"bearer\",\"enabled\":true,\"isDefault\":true}],\"filters\":{\"blockedSenders\":[\"55501\"],\"requiredKeywords\":[\"urgent\"],\"dropShortCodes\":true}}",
+    "envelope": {
+      "format": "gbconfig-enc",
+      "version": 1,
+      "kdf": "PBKDF2WithHmacSHA256",
+      "iterations": 600000,
+      "salt": "6Wgb0as2ywSKRg7BOOFoBg==",
+      "cipher": "AES/GCM/NoPadding",
+      "iv": "iNhMCDdmbE613AC+",
+      "ciphertext": "v7wwysOSmBZXkq7mEk7DYiw4kP3O0m0ou48RZQEsStCWLKX5SPR3R5RqQfbnfzxCBYBwaim4CNHpSV2Kb8/w50mKUw90A3IgyYA2UOzcvjpAxkrhQIRawxFADCC3e5Db01lwk1y7vM5kYmd5AjCCxjNlFZ5QWyIUU6MsSzvrjI3WYcunIz58kvChRI7nzmVd10yPhqi+TdS6Vrcxd4PsRU3fL+PhtwXhfCPT5jPvBHsj7rPTOXobPW1aVYhF2cWS/1qkOq3F8tu5IYJ8F2nuesWhzPlYv+gLAjcISzxh6DdemkjlFEGZQ8gGVTVLHi+N/gpGtxpcCfb8SV2Rz9gYoH87kO3FDgJeo3NbQD/rPgBLBT3xVKonJI1kPJs2s1ZMhMXiZjGBkkh86LNa8vENzB7MQ2N2Dn9adoR3Boe6ssJQ8QfP7NX2n7m+ZiK/MOtPxLVUfsisB63pqXUk9B9av7DD+cK+7VtBv4sLBpN9X6F+O+4e2HXJFWw16kP2EmxxjO5FPG+7n4E9VrMWbYkDxH7wyvX+vh0ef00oGH8G9rw9Q99SSxsB59wyLkTJYxGwSUaIRgOgvbBWxfxbaUt7tGqEHeBgIpwqJPTezBfiZaOQoXnQd/pbiNtLzHabB0ExZC0P8/S5GTQ6ZchIPOYfPaUi1QgXo7JUhKoroedeLakzTbx85gGDJxqZCihoW48b03kCb0YdxQYY3Tvzct45BTWXM4cunH9XNwcx1P8FPSVYImVS1U1YI2CLOCNDtnYN03OyA4aFe3V6LhsbCqBMWSNigIuxgP9xZP/Jo4C6M4ix5vLsmNd/uW75O8Ggs09+6HgUJdsZyhjXzUfIGGW4m36kReYnQxUWGb918MddiefvXL52yP1/yFUndQB6hS3YvY7ncl+6jHUEDhtwtk0pU21FeQ3J1wZHgbzInvLfIMBxebHXR5D0p3E9aA5LOobk6eeiesC4PUlNnAXvMIZxQ0CeJEHHTao9hweufOR6G3cjB+k/MDQiBx+IfLya0EE3Gk4Ptgq5cowUNFVNmWB8EBa5+jja3jTHGpmG40rJxv7L0lG0lAf0F31oaYadvQMzlDUjH3kuCCs+ZCPdWZu2c5GgiP5II+a7BL5MRMTAhwC0LcM7uv/5vRoTiXtaWDaCBx3esPpiww2fsuo="
+    }
   }
 ]

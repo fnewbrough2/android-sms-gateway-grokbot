@@ -142,6 +142,19 @@
             android:text="@string/target_auto_reply_hint"
             android:textAppearance="?attr/textAppearanceCaption" />
 
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switchIncludeRecent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/target_include_recent" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/target_include_recent_hint"
+            android:textAppearance="?attr/textAppearanceCaption" />
+
         <com.google.android.material.textfield.TextInputLayout
             style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
             android:layout_width="match_parent"

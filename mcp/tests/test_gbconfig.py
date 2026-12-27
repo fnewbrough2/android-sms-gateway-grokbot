@@ -61,6 +61,11 @@ class ListBotsTest(unittest.TestCase):
             result["filters"],
             {
                 "allowed_senders": [],
+                "blocked_senders": None,
+                "blocked_keywords": None,
+                "required_prefixes": None,
+                "required_keywords": None,
+                "drop_short_codes": None,
                 "drop_otp": True,
                 "dedup_window_seconds": 30,
                 "unmatched_policy": None,

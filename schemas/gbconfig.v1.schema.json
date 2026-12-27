@@ -72,8 +72,8 @@
           "description": "https URL, or http://127.0.0.1 for loopback. No spaces."
         },
         "authMode": {
-          "description": "Null keeps the phone's current mode.",
-          "enum": ["hmac-sha256", "bearer", null]
+          "description": "Null keeps the phone's current mode. legacy-smsgate is the signature of the original SMSGate app; app versions before 1.3 refuse it.",
+          "enum": ["hmac-sha256", "bearer", "legacy-smsgate", null]
         },
         "enabled": { "type": ["boolean", "null"] },
         "isDefault": {
@@ -99,6 +99,41 @@
           "minimum": 0,
           "maximum": 60,
           "description": "Text messages that arrive within this time are sent as one sms:batch:received event. 0 sends each as sms:received, which is what a new bot starts with. Null or absent keeps the phone's setting."
+        },
+        "includeRecent": {
+          "type": ["boolean", "null"],
+          "description": "When true, each sms:received carries up to 5 earlier messages of the conversation in recent. Null or absent keeps the phone's setting. A new bot starts with false."
+        },
+        "maxBodyBytes": {
+          "type": ["integer", "null"],
+          "minimum": 16384,
+          "maximum": 52428800,
+          "description": "Larger requests are sent without their biggest attachments. Null or absent keeps the phone's setting. A new bot starts with 1048576."
+        },
+        "senders": {
+          "type": ["array", "null"],
+          "items": { "type": "string" },
+          "description": "Phone numbers, short codes, or names that this bot listens to. [] removes the limit. Null or absent keeps the list on the phone."
+        },
+        "keywords": {
+          "type": ["array", "null"],
+          "items": { "type": "string" },
+          "description": "Whole words that send a message to this bot. [] removes them. Null or absent keeps the list on the phone."
+        },
+        "morePrefixes": {
+          "type": ["array", "null"],
+          "items": { "type": "string" },
+          "description": "Prefixes beside prefix. With this list, the bot has exactly prefix and these. Null or absent keeps the prefixes that were added on the phone. Several bots may share one."
+        },
+        "events": {
+          "type": ["array", "null"],
+          "items": {
+            "enum": [
+              "sms:received", "mms:downloaded", "mms:received", "sms:sent", "sms:delivered",
+              "sms:failed", "sms:cancelled", "sms:data-received", "system:ping", "app:started"
+            ]
+          },
+          "description": "What this bot gets. Null or absent keeps the phone's setting. A new bot starts with sms:received and mms:downloaded."
         }
       }
     },
@@ -111,6 +146,27 @@
           "type": ["array", "null"],
           "items": { "type": "string" }
         },
+        "blockedSenders": {
+          "type": ["array", "null"],
+          "items": { "type": "string" },
+          "description": "Nothing from these leaves the phone."
+        },
+        "blockedKeywords": {
+          "type": ["array", "null"],
+          "items": { "type": "string" },
+          "description": "Messages with one of these words stay on the phone."
+        },
+        "requiredPrefixes": {
+          "type": ["array", "null"],
+          "items": { "type": "string" },
+          "description": "When this or requiredKeywords is not empty, only messages that match one of them leave the phone."
+        },
+        "requiredKeywords": {
+          "type": ["array", "null"],
+          "items": { "type": "string" },
+          "description": "See requiredPrefixes."
+        },
+        "dropShortCodes": { "type": ["boolean", "null"] },
         "dropOtp": { "type": ["boolean", "null"] },
         "dedupWindowSeconds": {
           "type": ["integer", "null"],

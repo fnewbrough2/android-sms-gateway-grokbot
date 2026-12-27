@@ -32,6 +32,7 @@ import me.capcom.smsgateway.modules.webhooks.delivery.WebhookUrls
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookDTO
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEventDTO
+import me.capcom.smsgateway.modules.webhooks.payload.RecentMessage
 import me.capcom.smsgateway.modules.webhooks.payload.SmsEventPayload
 import me.capcom.smsgateway.modules.webhooks.workers.ReviewWebhooksWorker
 import me.capcom.smsgateway.modules.webhooks.workers.WebhookQueueProcessorWorker
@@ -201,6 +202,7 @@ class WebHooksService(
      * Queues an event for every registered webhook and bot target that wants it.
      *
      * @param facts what bot targets route on
+     * @param recent reads the earlier messages of the conversation, if a bot wants them
      * @return who gets it. If anybody does, there is something for [sendQueued] to send.
      */
     suspend fun queue(
@@ -208,6 +210,7 @@ class WebHooksService(
         event: WebHookEvent,
         payload: Any,
         facts: MessageFacts = MessageFacts(sender = null),
+        recent: () -> List<RecentMessage> = { emptyList() },
     ): MessageTrace {
         val routes = mutableListOf<MessageRoute>()
         val filters = filterRules.getAll()
@@ -255,9 +258,12 @@ class WebHooksService(
             }
         }
 
+        val recentMessages by lazy(LazyThreadSafetyMode.NONE, recent)
         dispatch.routes.forEach { (target, routedBy) ->
             routes += MessageRoute(target.name, routedBy)
-            val forBot = if (payload is SmsEventPayload.SmsReceived) payload.forBot(routedBy) else payload
+            val forBot = if (payload is SmsEventPayload.SmsReceived) {
+                payload.forBot(routedBy, if (target.includeRecent) recentMessages else emptyList())
+            } else payload
             val holdsBack = event == WebHookEvent.SmsReceived && target.coalesceWindowSeconds > 0
             val delayMs = if (holdsBack) target.coalesceWindowSeconds * 1000L else 0
             enqueue(context, target.destination, event, delayMs) {

@@ -37,6 +37,9 @@ data class WebhookTarget(
     /** Text messages that arrive within this time go out as one `sms:batch:received`. 0 is off. */
     @ColumnInfo(defaultValue = "0")
     val coalesceWindowSeconds: Int = 0,
+    /** Adds the last few messages of the conversation to each text message. */
+    @ColumnInfo(defaultValue = "0")
+    val includeRecent: Boolean = false,
 ) {
     /** A bot without rules only gets messages when it is the default. */
     val hasRules: Boolean
@@ -48,6 +51,7 @@ data class WebhookTarget(
     companion object {
         const val DEFAULT_MAX_BODY_BYTES = 1024 * 1024
         val DELIVERIES_PER_HOUR_RANGE = 0..3600
+        val MAX_BODY_BYTES_RANGE = 16 * 1024..50 * 1024 * 1024
         val COALESCE_WINDOW_RANGE = 0..60
     }
 }

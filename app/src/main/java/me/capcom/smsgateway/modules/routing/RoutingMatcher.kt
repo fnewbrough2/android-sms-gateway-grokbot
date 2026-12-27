@@ -36,9 +36,11 @@ object RoutingMatcher {
         return when (rule.kind) {
             RoutingRule.KIND_GROUP -> {
                 val key = rule.conversationKey?.trim().orEmpty()
-                val keyHit = key.isNotEmpty() && key == facts.conversationKey?.trim()
+                val keyHit = key.isNotEmpty() &&
+                        (key == facts.conversationKey?.trim() || key == facts.linked?.key?.trim())
                 val titleHit = facts.isGroupConversation &&
-                        GroupNames.same(rule.conversationTitle, facts.conversationTitle)
+                        (GroupNames.same(rule.conversationTitle, facts.conversationTitle) ||
+                                GroupNames.same(rule.conversationTitle, facts.linked?.title))
                 when {
                     keyHit -> 0
                     titleHit -> 1

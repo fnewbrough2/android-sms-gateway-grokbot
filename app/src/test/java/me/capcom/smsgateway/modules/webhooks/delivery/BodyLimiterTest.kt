@@ -1,6 +1,9 @@
 package me.capcom.smsgateway.modules.webhooks.delivery
 
+import com.google.gson.JsonParser
 import me.capcom.smsgateway.modules.webhooks.payload.MmsDownloadedPayload
+import me.capcom.smsgateway.modules.webhooks.payload.RecentMessage
+import me.capcom.smsgateway.modules.webhooks.payload.SmsEventPayload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -54,6 +57,20 @@ class BodyLimiterTest {
             val json = fit(mms(9_000, 7_000, 5_000, 3_000), limit)
             assertTrue("limit $limit", json.toByteArray().size <= limit)
         }
+    }
+
+    @Test
+    fun `earlier messages are dropped oldest first, and the text stays`() {
+        val payload = SmsEventPayload.SmsReceived("1", "+15555550100", null, 1, "Now", Date(0))
+            .forBot(null, (1..5).map { RecentMessage("+15555550100", "$it".repeat(100), Date(0)) })
+        fun recent(limit: Int) = JsonParser.parseString(fit(payload, limit)).asJsonObject.let {
+            assertEquals("Now", it["message"].asString)
+            it["recent"]?.asJsonArray?.map { entry -> entry.asJsonObject["text"].asString.take(1) }
+        }
+
+        assertEquals(listOf("1", "2", "3", "4", "5"), recent(10_000))
+        assertEquals(listOf("4", "5"), recent(600))
+        assertNull(recent(10))
     }
 
     @Test
