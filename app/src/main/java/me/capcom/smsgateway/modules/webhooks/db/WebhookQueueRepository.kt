@@ -46,6 +46,8 @@ class WebhookQueueRepository(
 
     suspend fun getDepth(since: Long): WebhookQueueDepth = dao.getDepth(since)
 
+    suspend fun getBotActivity(since: Long): List<BotActivity> = dao.getBotActivity(since)
+
     /**
      * Enqueue a new webhook event for processing.
      *

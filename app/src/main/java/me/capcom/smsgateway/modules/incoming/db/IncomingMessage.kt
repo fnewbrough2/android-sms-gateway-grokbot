@@ -44,6 +44,17 @@ data class IncomingMessage(
         get() = forwardedTo.orEmpty().map(MessageRoute::decode)
 }
 
+/** Where a message came from and went to, for places that must not see its content. */
+data class IncomingTrace(
+    val sender: String,
+    val createdAt: Long,
+    val dropReason: DropReason?,
+    val forwardedTo: List<String>?,
+) {
+    val routes: List<MessageRoute>
+        get() = forwardedTo.orEmpty().map(MessageRoute::decode)
+}
+
 /**
  * @property bot null for a webhook that was registered through the API
  * @property by null when the event is not routed by its text or sender

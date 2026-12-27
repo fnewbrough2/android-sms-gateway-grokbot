@@ -8,6 +8,7 @@ Text your Grok Bots. This Android app sends the SMS, MMS and RCS messages your p
 - **Keys stay encrypted**, with a key in the Android Keystore. Requests are signed with HMAC-SHA256 or carry a Bearer token.
 - **Filters** on the phone for senders, keywords, short codes and one-time codes.
 - **Retries and a log.** Failed deliveries are repeated, and the log shows each request.
+- **Android Auto.** The car shows the gateway, your bots and the latest messages, and reads a line aloud when you tap it.
 
 It is a modified version of **[SMS Gateway for Android](https://github.com/capcom6/android-sms-gateway)** by Aleksandr Soloshenko (capcom6) and contributors, used under the [Apache License 2.0](LICENSE). It keeps the original's Cloud and Local Server modes for sending messages. This is an independent project, not affiliated with the original's authors, xAI, Google or Samsung.
 
@@ -33,6 +34,7 @@ The bot's part is also available as [a skill you can install in Grok Bot](docs/G
 - [Webhook authentication](#webhook-authentication)
 - [What a webhook receives](#what-a-webhook-receives)
 - [Delivery log and retries](#delivery-log-and-retries)
+- [Android Auto](#android-auto)
 - [Limits you should know](#limits-you-should-know)
 - [Sending messages: Cloud and Local Server](#sending-messages-cloud-and-local-server)
 - [Moving from a Cloudflare relay and MacroDroid](#moving-from-a-cloudflare-relay-and-macrodroid)
@@ -324,6 +326,34 @@ The list of incoming messages shows under each message which bots it was forward
 Grok Bot > Deliveries lists each request with its time, bot, event, HTTP code, duration and error. Entries are kept for 7 days.
 
 A failed delivery is repeated after 5 s, 10 s, 20 s and so on, up to 6 hours apart and 15 times by default (Settings > Webhooks). Status codes that a repeat can't fix, such as 400 or 413, stop at once. When a bot answers 429 or 5xx, or not at all, its other events wait as well, and other bots go on. **Send again now** and **Retry all failed** start over by hand. The queue survives restarts of the app and the phone.
+
+## Android Auto
+
+The app appears in Android Auto as **Grok Bot Status**, with three lists:
+
+| List | What it shows |
+| --- | --- |
+| **Status** | The Cloud Server connection, the RCS listener, how many deliveries are pending or failed, and when the last message was forwarded |
+| **Bots** | Each bot, whether it is on, its deliveries in the last 24 hours and when it was last active |
+| **Recent** | The last 10 messages that were forwarded or dropped: the sender's name, the bot or the reason, and how long ago |
+
+Tap a line and the phone reads it aloud in one sentence. Music gets quieter meanwhile, or pauses if its app prefers that.
+
+Android Auto hides apps that don't come from the Play Store until you allow them once:
+
+1. On the phone, open the Android Auto settings: Settings > Connected devices > Android Auto. The place differs between phones, so search the settings for "Android Auto".
+2. Scroll to **Version** and tap it. Tap **Version and permission info** 10 times, and confirm that you want the developer settings.
+3. Open the menu at the top right and choose **Developer settings**.
+4. Turn on **Unknown sources**.
+5. Disconnect the phone from the car and connect it again. If the app is still missing, look under **Customize launcher** in the Android Auto settings.
+
+**What it never shows or says:** message texts, one-time codes, phone numbers, webhook addresses, keys, and the login or address of the server. A sender appears by the name in your contacts, if the app may read them, or by the name that came with the message. Otherwise it is "Unknown sender". A name that contains four or more digits, a web address or something like a key is replaced too, and such a bot is called "Bot 1", "Bot 2" and so on. Names are still visible and audible to everybody in the car.
+
+**Battery and background.** The part for the car only runs while Android Auto is connected. It reads what is already on the phone and sends nothing anywhere. While a sentence is spoken, the phone shows a short notification, because Android 15 and newer let only a visible app or a foreground service speak. Only Android Auto and Android itself can connect to it.
+
+Turn it off with **Settings > Android Auto Status**. The app then disappears from the car.
+
+This part has only been tested with automated tests so far, not in a car.
 
 ## Limits you should know
 

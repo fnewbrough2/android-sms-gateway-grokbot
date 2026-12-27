@@ -225,6 +225,19 @@ interface WebhookQueueDao {
     )
     fun observeLastDeliveries(): Flow<List<LastDelivery>>
 
+    /** Successful requests of every bot that had one. Test pings count as activity only. */
+    @Query(
+        """
+        SELECT target_id,
+            SUM(event IS NOT 'system:ping' AND last_attempt_at >= :since) AS delivered,
+            MAX(last_attempt_at) AS last_active_at
+        FROM webhook_queue
+        WHERE target_id IS NOT NULL AND last_attempt_at IS NOT NULL AND status = 'completed'
+        GROUP BY target_id
+    """
+    )
+    suspend fun getBotActivity(since: Long): List<BotActivity>
+
     /**
      * Get queue statistics.
      */
@@ -293,6 +306,12 @@ data class LastDelivery(
     @ColumnInfo(name = "latency_ms") val latencyMs: Long?,
     @ColumnInfo(name = "last_error") val error: String?,
     @ColumnInfo(name = "last_attempt_at") val attemptedAt: Long,
+)
+
+data class BotActivity(
+    @ColumnInfo(name = "target_id") val targetId: String,
+    val delivered: Int,
+    @ColumnInfo(name = "last_active_at") val lastActiveAt: Long,
 )
 
 data class WebhookQueueDepth(val waiting: Int, val retrying: Int, val givenUp: Int)

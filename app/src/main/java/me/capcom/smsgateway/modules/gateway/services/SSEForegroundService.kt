@@ -14,6 +14,7 @@ import me.capcom.smsgateway.helpers.ShortWakeLock
 import me.capcom.smsgateway.helpers.WakeUpTimer
 import me.capcom.smsgateway.modules.events.ExternalEvent
 import me.capcom.smsgateway.modules.events.ExternalEventType
+import me.capcom.smsgateway.modules.gateway.CloudMonitor
 import me.capcom.smsgateway.modules.gateway.GatewaySettings
 import me.capcom.smsgateway.modules.gateway.workers.PullMessagesWorker
 import me.capcom.smsgateway.modules.logs.LogsService
@@ -39,6 +40,7 @@ class SSEForegroundService : Service() {
     private val notificationsSvc: NotificationsService by inject()
     private val logsService: LogsService by inject()
     private val foregroundServices: ForegroundServices by inject()
+    private val monitor: CloudMonitor by inject()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val wakeLock by lazy { ShortWakeLock(this, "events") }
@@ -60,7 +62,10 @@ class SSEForegroundService : Service() {
             tokenProvider = { settings.registrationInfo?.token }
         )
             .apply {
+                onError = { monitor.onDisconnected() }
+                onClosed = { monitor.onDisconnected() }
                 onConnected = {
+                    monitor.onConnected()
                     wakeLock.hold()
                     timer.schedule(CHECK_MILLIS)
                     Log.d("SSEForegroundService", "SSE connected, pulling pending messages")
@@ -78,6 +83,7 @@ class SSEForegroundService : Service() {
                 }
                 onRetryScheduled = { timer.schedule(it) }
                 onRefused = { status ->
+                    monitor.onRefused()
                     logsService.insert(
                         LogEntry.Priority.WARN,
                         "SSEForegroundService",
@@ -175,6 +181,7 @@ class SSEForegroundService : Service() {
         connectivity.unregisterNetworkCallback(networkCallback)
         scope.cancel()
         sseManager.disconnect()
+        monitor.onStopped()
         timer.close()
         wakeLock.release()
 

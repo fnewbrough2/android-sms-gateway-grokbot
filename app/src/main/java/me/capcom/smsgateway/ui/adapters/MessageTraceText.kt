@@ -37,7 +37,7 @@ object MessageTraceText {
     }
 
     @StringRes
-    private fun text(reason: DropReason): Int = when (reason) {
+    fun text(reason: DropReason): Int = when (reason) {
         DropReason.BlockedSender -> R.string.trace_blocked_sender
         DropReason.ShortCode -> R.string.trace_short_code
         DropReason.OneTimeCode -> R.string.trace_one_time_code
