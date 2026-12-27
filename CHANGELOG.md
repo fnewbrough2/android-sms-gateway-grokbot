@@ -2,6 +2,17 @@
 
 The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) at commit `7c56ca2` (after v1.80.3). Upstream's own history is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
 
+## 1.4.0
+
+There is no new server, account or webhook event. `.gbconfig` files, routing and deliveries work as before.
+
+### Added
+
+- **Android Auto Status.** The app appears in Android Auto with the lists Status, Bots and Recent. Tapping a line reads it aloud in one sentence while music gets quieter. Because the app is not from the Play Store, it needs *Unknown sources* in the developer settings of Android Auto once. See [README](README.md#android-auto).
+  - It never shows or says message texts, one-time codes, phone numbers, webhook addresses, keys or logins. Names that look like one of these are replaced.
+  - It is on by default. Settings > Android Auto Status turns it off and hides the app from the car.
+  - Only Android Auto and Android itself can connect. The service runs only while a car is connected, and as a foreground service only while it speaks. That needs the new permission `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, which Android grants without asking.
+
 ## 1.3.0
 
 Replies, limits, collected texts and earlier messages are off until you turn them on for a bot. Older `.gbconfig` and `.gbconfig.enc` files import as before, and an update keeps all settings.
