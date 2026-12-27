@@ -1,5 +1,6 @@
 package me.capcom.smsgateway.modules.filter
 
+/** Why a message was not forwarded. The names are stored with the message. */
 enum class DropReason(val description: String) {
     BlockedSender("sender is on the blocklist"),
     ShortCode("sender is a short code"),
@@ -7,6 +8,11 @@ enum class DropReason(val description: String) {
     SenderNotAllowed("sender is not on the allowlist"),
     BlockedKeyword("message contains a blocked keyword"),
     NoRequiredMatch("message has none of the required prefixes or keywords"),
+    Duplicate("it was already received another way"),
+    BlockedByRule("it matches a blocklist rule"),
+    Echo("it repeats a message this phone just sent"),
+    Unmatched("it matched no bot, route, or allowlist"),
+    NoBot("no bot or webhook wants it"),
 }
 
 data class FilterRules(

@@ -109,9 +109,9 @@ class ReceiverService : KoinComponent {
                     .flatMap { it.chunked(BATCH_SIZE) }
                     .forEach { chunk ->
                         saveAndQueue(context) {
-                            val payloads = chunk.mapNotNull { accept(context, it, channel = null) }
-                            emitBatchWebhooks(context, payloads)
-                            payloads.isNotEmpty()
+                            val accepted = chunk.mapNotNull { accept(context, it, channel = null) }
+                            emitBatchWebhooks(context, accepted)
+                            accepted.isNotEmpty()
                         }
                     }
             }
@@ -155,14 +155,15 @@ class ReceiverService : KoinComponent {
             )
         )
 
-        val payload = accept(context, message, channel)
-        val forward = payload != null && triggerWebhooks
+        val accepted = accept(context, message, channel)
+        val forward = accepted != null && triggerWebhooks
 
-        if (payload != null && forward) {
-            webHooksService.queue(context, payload.first, payload.second, message.facts())
+        if (accepted != null && forward) {
+            val trace = webHooksService.queue(context, accepted.event, accepted.payload, message.facts())
+            incomingMessagesService.setTrace(listOf(accepted.id), trace)
         }
 
-        if (payload != null) {
+        if (accepted != null) {
             logsService.insert(
                 LogEntry.Priority.DEBUG,
                 MODULE_NAME,
@@ -193,12 +194,15 @@ class ReceiverService : KoinComponent {
         if (queued) webHooksService.sendQueued(context)
     }
 
+    /** @property id of the message in the list of incoming messages */
+    private class Accepted(val id: String, val event: WebHookEvent, val payload: Any)
+
     /** Filters, deduplicates and saves a message. Returns null when it must not be forwarded. */
     private fun accept(
         context: Context,
         message: InboxMessage,
         channel: MessageChannel?,
-    ): Pair<WebHookEvent, Any>? {
+    ): Accepted? {
         val dropReason = MessageFilter.check(filterSettings.rules, message.facts())
 
         val simSlotIndex = message.subscriptionId?.let {
@@ -247,6 +251,7 @@ class ReceiverService : KoinComponent {
             message,
             preview = context.getString(R.string.one_time_code_hidden)
                 .takeIf { dropReason == DropReason.OneTimeCode },
+            dropReason = dropReason ?: DropReason.Duplicate.takeIf { isDuplicate },
         )
 
         if (dropReason != null) {
@@ -254,11 +259,11 @@ class ReceiverService : KoinComponent {
             return null
         }
         if (isDuplicate) {
-            logDropped(message, "it was already received another way")
+            logDropped(message, DropReason.Duplicate.description)
             return null
         }
 
-        return when (message) {
+        val (event, payload) = when (message) {
             is InboxMessage.Text -> WebHookEvent.SmsReceived to SmsEventPayload.SmsReceived(
                 messageId = message.hashCode().toUInt().toString(16),
                 message = message.text,
@@ -326,6 +331,7 @@ class ReceiverService : KoinComponent {
                 receivedAt = message.date,
             )
         }
+        return Accepted(incoming.id, event, payload)
     }
 
     private fun uploadToInbox(
@@ -413,14 +419,13 @@ class ReceiverService : KoinComponent {
 
     private suspend fun emitBatchWebhooks(
         context: Context,
-        payloads: List<Pair<WebHookEvent, Any>>,
+        accepted: List<Accepted>,
     ) {
-        val grouped = payloads.groupBy { it.first }
+        val grouped = accepted.groupBy { it.event }
 
         grouped.forEach { (eventType, items) ->
-            val batchPayloads = items.map { it.second }
-
-            batchPayloads.chunked(BATCH_SIZE).forEach { chunk ->
+            items.chunked(BATCH_SIZE).forEach { batch ->
+                val chunk = batch.map { it.payload }
                 @Suppress("UNCHECKED_CAST")
                 val batchPayload = when (eventType) {
                     WebHookEvent.SmsReceived -> SmsBatchReceivedPayload(
@@ -450,7 +455,8 @@ class ReceiverService : KoinComponent {
                     }
                 }
 
-                webHooksService.queue(context, eventType.batchEvent(), batchPayload)
+                val trace = webHooksService.queue(context, eventType.batchEvent(), batchPayload)
+                incomingMessagesService.setTrace(batch.map { it.id }, trace)
             }
         }
     }

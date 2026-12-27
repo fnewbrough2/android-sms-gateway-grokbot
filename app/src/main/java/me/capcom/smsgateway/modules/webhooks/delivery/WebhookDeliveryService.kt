@@ -14,6 +14,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import me.capcom.smsgateway.modules.health.domain.CheckResult
+import me.capcom.smsgateway.modules.health.domain.Status
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
@@ -288,6 +290,24 @@ class WebhookDeliveryService(
             start(context)
         }
         return count
+    }
+
+    suspend fun healthCheck(): Map<String, CheckResult> {
+        val depth = repository.getDepth(since = repository.now() - DeliveryBudget.WINDOW_MS)
+        fun warnIfAny(count: Int) = if (count > 0) Status.WARN else Status.PASS
+        return mapOf(
+            "pending" to CheckResult(
+                Status.PASS, depth.waiting.toLong(), "deliveries", "Webhook deliveries waiting to be sent"
+            ),
+            "failed" to CheckResult(
+                warnIfAny(depth.retrying), depth.retrying.toLong(), "deliveries",
+                "Webhook deliveries that failed and will be sent again"
+            ),
+            "permanentlyFailed" to CheckResult(
+                warnIfAny(depth.givenUp), depth.givenUp.toLong(), "deliveries",
+                "Webhook deliveries given up in the last hour"
+            ),
+        )
     }
 
     private fun logResult(item: WebhookQueueEntity, result: DeliveryResult, nextAttempt: Long?) {

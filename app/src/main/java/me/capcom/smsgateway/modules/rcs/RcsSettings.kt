@@ -19,6 +19,11 @@ class RcsSettings(
         get() = storage.get<Long>(IGNORE_BEFORE) ?: 0
         set(value) = storage.set(IGNORE_BEFORE, value)
 
+    /** 0 when there was none yet. */
+    var lastNotificationAt: Long
+        get() = storage.get<Long>(LAST_NOTIFICATION_AT) ?: 0
+        set(value) = storage.set(LAST_NOTIFICATION_AT, value)
+
     /** Hashes of the latest forwarded messages, oldest first. They contain no message text. */
     var processed: List<String>
         get() = storage.get<Array<String>>(PROCESSED)?.toList().orEmpty()
@@ -27,6 +32,7 @@ class RcsSettings(
     companion object {
         const val ENABLED = "enabled"
         private const val IGNORE_BEFORE = "ignore_before"
+        private const val LAST_NOTIFICATION_AT = "last_notification_at"
         private const val PROCESSED = "processed"
     }
 }

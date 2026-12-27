@@ -12,8 +12,10 @@ import org.koin.android.ext.android.inject
 /** Bound by the system once the user grants Notification Access. Looks at Google and Samsung Messages. */
 class MessagesNotificationListener : NotificationListenerService() {
     private val service: RcsMessagesService by inject()
+    private val monitor: RcsMonitor by inject()
 
     override fun onListenerConnected() {
+        monitor.isBound = true
         // Messages that arrived while the listener was not connected.
         val active = try {
             activeNotifications
@@ -37,13 +39,20 @@ class MessagesNotificationListener : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        monitor.isBound = false
         requestRebind(component(this))
+    }
+
+    override fun onDestroy() {
+        monitor.isBound = false
+        super.onDestroy()
     }
 
     private fun handle(sbn: StatusBarNotification) {
         if (!accepts(sbn)) return
 
         try {
+            monitor.onNotification(sbn.postTime)
             val notification = sbn.notification
             val key = notification.shortcutId?.takeIf { it.isNotBlank() } ?: sbn.key
             service.onNotification(

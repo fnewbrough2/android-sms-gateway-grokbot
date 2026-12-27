@@ -273,13 +273,15 @@ The signature covers the exact bytes of the request body. Redirects are not foll
     "recipient": "+15557654321",
     "simNumber": 1,
     "receivedAt": "2026-12-22T19:07:03.000Z",
-    "source": "sms_received"
+    "source": "sms_received",
+    "routedBy": "prefix"
   }
 }
 ```
 
 - `deviceId` is the phone model, or the ID from Cloud or Local Server mode once you have used one of them.
 - `source` is `sms_received` for SMS and `rcs_notification` for messages read from Google Messages or Samsung Messages.
+- `routedBy` is why this bot got the message: `prefix`, `keyword_rule`, `sender_rule`, `contact_rule`, `group_rule`, `allowlist` or `default`. Webhooks registered through the API don't have it.
 - RCS messages can also have `senderName`, `isGroup`, `groupName` and `hasMedia`. `sender` is the contact's name when no number is known.
 - Group and RCS notifications add `conversationTitle`, `isGroupConversation`, `conversationKey` and `replyCapable`. They are omitted when the message has none of that. The signature is still HMAC-SHA256 over the bytes that are sent, including these fields when they are present. `conversationKey` is what you send to [reply into the thread](docs/MMS.md#replying-into-an-rcs-or-mms-group).
 - `mms:downloaded` contains the text and the attachments as Base64. Two limits apply, and you can change both:
@@ -290,6 +292,8 @@ The signature covers the exact bytes of the request body. Redirects are not foll
 **No doubles.** A plain SMS reaches the app as an SMS and as a Google Messages notification. The app compares sender and text over 30 seconds (Grok Bot > Filters) and forwards it once. The notification waits 3 to 8 seconds so that the SMS or MMS, which contains more, goes first. RCS messages therefore arrive a few seconds late.
 
 ## Delivery log and retries
+
+The list of incoming messages shows under each message which bots it was forwarded to and by which rule, or why it was not forwarded: for example a filter, an echo, a second copy, or no bot that listens for it.
 
 Grok Bot > Deliveries lists each request with its time, bot, event, HTTP code, duration and error. Entries are kept for 7 days.
 
@@ -317,6 +321,14 @@ A failed delivery is repeated after 5 s, 10 s, 20 s and so on, up to 6 hours apa
 **Replies in the bot's answer.** A bot with **Let this bot reply** turned on can answer a webhook with `{"reply": "text"}`. The phone types the text into the conversation that the message came from, also in Cloud mode and in RCS and MMS groups. It is off by default. See [MMS](docs/MMS.md#in-the-bots-answer).
 
 `POST /messages/reply` (and `POST /message/reply`) types a reply into the RCS or MMS notification that is still on screen, using the `conversationKey` or `conversationTitle` from the webhook. The scope is `messages:send`. If that notification is gone, a `phoneNumber` on the request is sent as a normal SMS. A group with no open reply and no number returns HTTP 410. A title that fits several open conversations returns HTTP 409. See [MMS](docs/MMS.md#replying-into-an-rcs-or-mms-group).
+
+`GET /health` reports the battery, the connection and failed messages. It also reports:
+
+- `rcs:notificationAccess` and `rcs:listener`: whether notification access is allowed and Android has connected the listener. With RCS on, a problem is a `warn` with the steps to fix it, including *Allow restricted settings* on Android 17.
+- `rcs:lastNotificationAt`: the time of the latest notification from a messaging app, in milliseconds since 1970.
+- `webhooks:pending`, `webhooks:failed` and `webhooks:permanentlyFailed`: deliveries that wait, that will be repeated, and that were given up in the last hour.
+
+It needs no login, like in the original app, and contains no messages, numbers or addresses.
 
 For Tailscale, install Tailscale on the phone and use the phone's Tailscale address with port 8080. Only devices in your tailnet can reach that address. This setup has not been tested yet.
 

@@ -242,6 +242,18 @@ interface WebhookQueueDao {
     )
     suspend fun getQueueStatistics(): WebhookQueueStatistics
 
+    /** @param since only later attempts count as given up */
+    @Query(
+        """
+        SELECT
+            COALESCE(SUM(status IN ('pending', 'processing')), 0) AS waiting,
+            COALESCE(SUM(status = 'failed'), 0) AS retrying,
+            COALESCE(SUM(status = 'permanently_failed' AND last_attempt_at >= :since), 0) AS givenUp
+        FROM webhook_queue
+    """
+    )
+    suspend fun getDepth(since: Long): WebhookQueueDepth
+
     /**
      * Get IDs of old completed/permanently failed webhook entries
      */
@@ -282,6 +294,8 @@ data class LastDelivery(
     @ColumnInfo(name = "last_error") val error: String?,
     @ColumnInfo(name = "last_attempt_at") val attemptedAt: Long,
 )
+
+data class WebhookQueueDepth(val waiting: Int, val retrying: Int, val givenUp: Int)
 
 /**
  * Data class for queue statistics.

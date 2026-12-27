@@ -2,6 +2,7 @@ package me.capcom.smsgateway.modules.incoming.repositories
 
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.distinctUntilChanged
+import me.capcom.smsgateway.modules.filter.DropReason
 import me.capcom.smsgateway.modules.filter.SenderMatcher
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessage
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessageTotals
@@ -44,6 +45,9 @@ class IncomingMessagesRepository(private val dao: IncomingMessagesDao) {
     fun selectById(id: String): IncomingMessage? = dao.selectById(id)
 
     val totals: LiveData<IncomingMessageTotals> = dao.getStats().distinctUntilChanged()
+
+    fun setTrace(ids: List<String>, dropReason: DropReason?, forwardedTo: List<String>?) =
+        dao.setTrace(ids, dropReason, forwardedTo)
 
     fun insert(message: IncomingMessage) = dao.insert(message)
 

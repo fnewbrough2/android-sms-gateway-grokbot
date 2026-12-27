@@ -81,6 +81,7 @@ class WebhookQueueRepositoryTest {
         ) = TODO()
 
         override suspend fun postpone(destination: String, until: Long) = TODO()
+        override suspend fun getDepth(since: Long): WebhookQueueDepth = TODO()
         override suspend fun getUnsentMessages(targetId: String, limit: Int): List<WebhookQueueEntity> = TODO()
         override suspend fun getNextUnsentMessageTime(): Long? = TODO()
         override suspend fun deletePending(ids: List<String>): Int = TODO()

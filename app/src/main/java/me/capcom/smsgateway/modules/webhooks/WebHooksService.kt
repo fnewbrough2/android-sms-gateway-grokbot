@@ -10,6 +10,8 @@ import me.capcom.smsgateway.modules.filter.MessageFacts
 import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
 import me.capcom.smsgateway.modules.filter.WebhookFilterRulesService
 import me.capcom.smsgateway.modules.gateway.GatewaySettings
+import me.capcom.smsgateway.modules.incoming.MessageTrace
+import me.capcom.smsgateway.modules.incoming.db.MessageRoute
 import me.capcom.smsgateway.modules.localserver.LocalServerSettings
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
@@ -30,6 +32,7 @@ import me.capcom.smsgateway.modules.webhooks.delivery.WebhookUrls
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookDTO
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEventDTO
+import me.capcom.smsgateway.modules.webhooks.payload.SmsEventPayload
 import me.capcom.smsgateway.modules.webhooks.workers.ReviewWebhooksWorker
 import me.capcom.smsgateway.modules.webhooks.workers.WebhookQueueProcessorWorker
 import org.koin.core.component.KoinComponent
@@ -188,7 +191,7 @@ class WebHooksService(
         payload: Any,
         facts: MessageFacts = MessageFacts(sender = null),
     ) {
-        if (queue(context, event, payload, facts)) sendQueued(context)
+        if (queue(context, event, payload, facts).isQueued) sendQueued(context)
     }
 
     /** Starts the worker. Not to be called in a transaction, which it could not see into. */
@@ -198,15 +201,15 @@ class WebHooksService(
      * Queues an event for every registered webhook and bot target that wants it.
      *
      * @param facts what bot targets route on
-     * @return whether there is something for [sendQueued] to send
+     * @return who gets it. If anybody does, there is something for [sendQueued] to send.
      */
     suspend fun queue(
         context: Context,
         event: WebHookEvent,
         payload: Any,
         facts: MessageFacts = MessageFacts(sender = null),
-    ): Boolean {
-        var queued = false
+    ): MessageTrace {
+        val routes = mutableListOf<MessageRoute>()
         val filters = filterRules.getAll()
         val dispatch = InboundWebhookGate.evaluate(
             event = event,
@@ -222,9 +225,9 @@ class WebHooksService(
                 LogEntry.Priority.INFO,
                 NAME,
                 "Inbound message not sent to webhooks",
-                mapOf("reason" to dispatch.reason),
+                mapOf("reason" to dispatch.reason?.description),
             )
-            return false
+            return MessageTrace.dropped(dispatch.reason)
         }
 
         webHooksDao.selectByEvent(event).forEach { webhook ->
@@ -237,7 +240,7 @@ class WebHooksService(
                     gatewaySettings.deviceId.takeIf { gatewaySettings.enabled }
             } ?: return@forEach
 
-            queued = true
+            routes += MessageRoute(bot = null, by = null)
             enqueue(
                 context,
                 WebhookDestination(
@@ -252,17 +255,18 @@ class WebHooksService(
             }
         }
 
-        dispatch.targets.forEach { target ->
-            queued = true
+        dispatch.routes.forEach { (target, routedBy) ->
+            routes += MessageRoute(target.name, routedBy)
+            val forBot = if (payload is SmsEventPayload.SmsReceived) payload.forBot(routedBy) else payload
             val holdsBack = event == WebHookEvent.SmsReceived && target.coalesceWindowSeconds > 0
             val delayMs = if (holdsBack) target.coalesceWindowSeconds * 1000L else 0
             enqueue(context, target.destination, event, delayMs) {
-                BodyLimiter.fit(payload, target.maxBodyBytes) {
+                BodyLimiter.fit(forBot, target.maxBodyBytes) {
                     toJson(target.id, targetsService.deviceId, event, it)
                 }
             }
         }
-        return queued
+        return MessageTrace.forwarded(routes.distinct())
     }
 
     /** One destination that can't be queued must not cost the others the event. */

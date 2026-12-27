@@ -61,7 +61,7 @@ class ConfigImporterTest {
 
     private fun route(text: String) = MessageRouter
         .route(WebHookEvent.SmsReceived, MessageFacts("+15550000000", null, text), targets.getAll())
-        .map { it.name }
+        .map { it.bot.name }
 
     @Test
     fun `an update keeps the stored secret and everything the file doesn't mention`() {
@@ -355,7 +355,7 @@ class ConfigImporterTest {
             MessageFacts(sender, text = text),
             targets.getAll(),
             routing.getAll(),
-        ).map { it.name }
+        ).map { it.bot.name }
         assertEquals(listOf("Juno"), routed("hello", "+15555550100"))
         assertEquals(listOf("Atlas"), routed("atlas: hello", "+15555550100"))
     }
@@ -395,7 +395,7 @@ class ConfigImporterTest {
             targetsNow,
             filters = saved.getAll(),
             policy = filters.unmatchedPolicy,
-        ).map { it.name }
+        ).map { it.bot.name }
         assertEquals(emptyList<String>(), routed("+15555550199", "hello"))
         assertEquals(listOf("Atlas"), routed("555-555-0102", "hello"))
         assertEquals(emptyList<String>(), routed("555-555-0102", "promo code"))

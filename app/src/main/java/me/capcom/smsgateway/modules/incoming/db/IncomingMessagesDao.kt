@@ -5,11 +5,15 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import me.capcom.smsgateway.modules.filter.DropReason
 
 @Dao
 interface IncomingMessagesDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(message: IncomingMessage)
+
+    @Query("UPDATE incoming_messages SET dropReason = :dropReason, forwardedTo = :forwardedTo WHERE id IN (:ids)")
+    fun setTrace(ids: List<String>, dropReason: DropReason?, forwardedTo: List<String>?)
 
     @Query("SELECT * FROM incoming_messages ORDER BY createdAt DESC, id DESC LIMIT :limit")
     fun selectLast(limit: Int): LiveData<List<IncomingMessage>>

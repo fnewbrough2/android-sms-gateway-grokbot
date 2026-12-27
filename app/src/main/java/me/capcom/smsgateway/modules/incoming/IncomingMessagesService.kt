@@ -3,6 +3,7 @@ package me.capcom.smsgateway.modules.incoming
 import android.content.Context
 import android.net.Uri
 import me.capcom.smsgateway.helpers.SubscriptionsHelper
+import me.capcom.smsgateway.modules.filter.DropReason
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessage
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessageType
 import me.capcom.smsgateway.modules.incoming.repositories.IncomingMessagesRepository
@@ -20,7 +21,11 @@ class IncomingMessagesService(
     private val logsService: LogsService,
 ) {
     /** @param preview shown on the phone instead of the message text */
-    fun save(message: InboxMessage, preview: String? = null): IncomingMessage {
+    fun save(
+        message: InboxMessage,
+        preview: String? = null,
+        dropReason: DropReason? = null,
+    ): IncomingMessage {
         val simSlotIndex = message.subscriptionId?.let {
             SubscriptionsHelper.getSimSlotIndex(context, it)
         }
@@ -48,6 +53,7 @@ class IncomingMessagesService(
             createdAt = message.date.time,
             conversationKey = (message as? InboxMessage.Notification)?.conversationKey,
             conversationTitle = (message as? InboxMessage.Notification)?.conversationTitle,
+            dropReason = dropReason,
         ).also {
             try {
                 repository.insert(it)
@@ -67,6 +73,10 @@ class IncomingMessagesService(
             }
         }
     }
+
+    /** Remembers for the user what became of the messages. */
+    fun setTrace(ids: List<String>, trace: MessageTrace) =
+        repository.setTrace(ids, trace.dropReason, trace.routes.map { it.encode() }.ifEmpty { null })
 
     private fun persistMmsAttachments(messageId: String, message: InboxMessage.MMS) {
         message.attachments.forEach { att ->

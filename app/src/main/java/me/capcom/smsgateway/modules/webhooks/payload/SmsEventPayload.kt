@@ -1,5 +1,6 @@
 package me.capcom.smsgateway.modules.webhooks.payload
 
+import me.capcom.smsgateway.modules.targets.RoutedBy
 import java.util.Date
 
 sealed class SmsEventPayload(
@@ -58,7 +59,28 @@ sealed class SmsEventPayload(
         val conversationKey: String? = null,
         /** True when a direct reply into that notification is cached. */
         val replyCapable: Boolean? = null,
-    ) : SmsEventPayload(messageId, sender, recipient, simNumber, sender)
+        /** [RoutedBy.id]. Only bots get it, a registered webhook gets every message. */
+        val routedBy: String? = null,
+    ) : SmsEventPayload(messageId, sender, recipient, simNumber, sender) {
+        fun forBot(routedBy: RoutedBy?) = SmsReceived(
+            messageId = messageId,
+            sender = sender.orEmpty(),
+            recipient = recipient,
+            simNumber = simNumber,
+            message = message,
+            receivedAt = receivedAt,
+            source = source,
+            senderName = senderName,
+            isGroup = isGroup,
+            groupName = groupName,
+            hasMedia = hasMedia,
+            conversationTitle = conversationTitle,
+            isGroupConversation = isGroupConversation,
+            conversationKey = conversationKey,
+            replyCapable = replyCapable,
+            routedBy = routedBy?.id,
+        )
+    }
 
     class SmsDataReceived(
         messageId: String,

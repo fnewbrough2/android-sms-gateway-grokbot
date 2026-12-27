@@ -2,6 +2,7 @@ package me.capcom.smsgateway.ui.adapters
 
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -44,6 +45,9 @@ class IncomingMessagesAdapter :
             binding.textViewDate.text =
                 DateFormat.getDateTimeInstance().format(Date(item.createdAt))
             binding.textViewPreview.text = item.contentPreview
+            val trace = MessageTraceText.of(binding.root.context, item)
+            binding.textViewTrace.text = trace
+            binding.textViewTrace.isVisible = trace != null
         }
     }
 

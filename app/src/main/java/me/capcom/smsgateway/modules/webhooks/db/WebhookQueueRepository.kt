@@ -44,6 +44,8 @@ class WebhookQueueRepository(
 
     fun now(): Long = clock()
 
+    suspend fun getDepth(since: Long): WebhookQueueDepth = dao.getDepth(since)
+
     /**
      * Enqueue a new webhook event for processing.
      *
