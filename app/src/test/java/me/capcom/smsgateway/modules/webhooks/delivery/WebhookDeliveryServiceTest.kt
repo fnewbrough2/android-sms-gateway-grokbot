@@ -37,7 +37,7 @@ class WebhookDeliveryServiceTest {
     private val json = """{"message":"café 👋 it's"}"""
 
     private suspend fun enqueue(destination: WebhookDestination, body: String = json) {
-        deliveries.enqueue(gateway.context, destination, "sms:received", body)
+        deliveries.queue(gateway.context, destination, "sms:received", body)
     }
 
     private suspend fun log(): List<WebhookQueueEntity> =

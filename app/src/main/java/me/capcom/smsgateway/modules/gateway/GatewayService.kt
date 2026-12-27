@@ -97,6 +97,9 @@ class GatewayService(
         return api.getUserCode(username to password)
     }
 
+    val isRegistered: Boolean
+        get() = settings.registrationInfo != null
+
     /** Null until the device is registered. */
     val registration: DeviceRegisteredEvent.Success?
         get() = settings.registrationInfo
@@ -363,8 +366,7 @@ class GatewayService(
     }
 
     internal suspend fun uploadInbox(messages: List<GatewayApi.InboxMessage>) {
-        val token = settings.registrationInfo?.token
-            ?: return
+        val token = checkNotNull(settings.registrationInfo?.token) { "The device is not registered" }
 
         api.postInbox(token, messages)
     }

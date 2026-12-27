@@ -120,6 +120,33 @@ class RcsMessagesServiceTest {
     }
 
     @Test
+    fun `a message that failed counts again when its notification comes back`() {
+        val service = service()
+        gateway.breakRouting(true)
+        service.onNotification(notification("one" to 10), 0)
+        awaitWork()
+        assertEquals(emptyList<String>(), settings.processed)
+
+        gateway.breakRouting(false)
+        service.onNotification(notification("one" to 10), 0)
+
+        assertEquals(listOf("one"), sent())
+        assertEquals(1, settings.processed.size)
+    }
+
+    @Test
+    fun `a cancelled message stays unknown`() {
+        val service = service()
+        service.onNotification(notification("one" to 10), 0)
+        scheduler.runCurrent()
+
+        work.children.forEach { it.cancel() }
+        awaitWork()
+
+        assertEquals(emptyList<String>(), settings.processed)
+    }
+
+    @Test
     fun `messages from before the start are ignored`() {
         service().onNotification(notification("old" to -1_000), 0)
 

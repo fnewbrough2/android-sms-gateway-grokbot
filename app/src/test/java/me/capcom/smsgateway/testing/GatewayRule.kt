@@ -62,6 +62,12 @@ class GatewayRule : ExternalResource() {
         return targets.save(targets.newTarget().copy(name = path, url = url(path)).change(), secret)
     }
 
+    /** Makes every message fail after it was saved, like a full or damaged database. */
+    fun breakRouting(broken: Boolean) {
+        val (from, to) = if (broken) "routing_rule" to "gone" else "gone" to "routing_rule"
+        get<AppDatabase>().openHelper.writableDatabase.execSQL("ALTER TABLE $from RENAME TO $to")
+    }
+
     fun takeRequest(): RecordedRequest = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS)) {
         "No request arrived"
     }

@@ -142,17 +142,32 @@ class WebHooksService(
         secrets.remove(SecretStore.webhook(id))
     }
 
-    /**
-     * Queues an event for every registered webhook and bot target that wants it.
-     *
-     * @param facts what bot targets route on
-     */
+    /** Queues an event and starts sending it. */
     suspend fun emit(
         context: Context,
         event: WebHookEvent,
         payload: Any,
         facts: MessageFacts = MessageFacts(sender = null),
     ) {
+        if (queue(context, event, payload, facts)) sendQueued(context)
+    }
+
+    /** Starts the worker. Not to be called in a transaction, which it could not see into. */
+    fun sendQueued(context: Context) = deliveries.start(context)
+
+    /**
+     * Queues an event for every registered webhook and bot target that wants it.
+     *
+     * @param facts what bot targets route on
+     * @return whether there is something for [sendQueued] to send
+     */
+    suspend fun queue(
+        context: Context,
+        event: WebHookEvent,
+        payload: Any,
+        facts: MessageFacts = MessageFacts(sender = null),
+    ): Boolean {
+        var queued = false
         val filters = filterRules.getAll()
         val dispatch = InboundWebhookGate.evaluate(
             event = event,
@@ -170,7 +185,7 @@ class WebHooksService(
                 "Inbound message not sent to webhooks",
                 mapOf("reason" to dispatch.reason),
             )
-            return
+            return false
         }
 
         webHooksDao.selectByEvent(event).forEach { webhook ->
@@ -183,6 +198,7 @@ class WebHooksService(
                     gatewaySettings.deviceId.takeIf { gatewaySettings.enabled }
             } ?: return@forEach
 
+            queued = true
             enqueue(
                 context,
                 WebhookDestination(
@@ -198,12 +214,14 @@ class WebHooksService(
         }
 
         dispatch.targets.forEach { target ->
+            queued = true
             enqueue(context, target.destination, event) {
                 BodyLimiter.fit(payload, target.maxBodyBytes) {
                     toJson(target.id, targetsService.deviceId, event, it)
                 }
             }
         }
+        return queued
     }
 
     /** One destination that can't be queued must not cost the others the event. */
@@ -214,7 +232,7 @@ class WebHooksService(
         buildJson: () -> String,
     ) {
         try {
-            deliveries.enqueue(context, destination, event.value, buildJson())
+            deliveries.queue(context, destination, event.value, buildJson())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

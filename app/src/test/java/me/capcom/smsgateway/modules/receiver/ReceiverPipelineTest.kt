@@ -22,6 +22,7 @@ import me.capcom.smsgateway.testing.GatewayRule
 import mockwebserver3.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -144,6 +145,20 @@ class ReceiverPipelineTest {
         assertEquals(0, sent().size)
         assertEquals(1, saved().size)
         assertFalse(saved().toString().contains("482913"))
+    }
+
+    @Test
+    fun `a message whose webhooks can't be queued isn't saved either`() = runBlocking {
+        gateway.addTarget()
+        gateway.breakRouting(true)
+        assertTrue(runCatching { receive(MessageChannel.SmsBroadcast, sms("hi")) }.isFailure)
+        assertEquals("nothing says that it was handled", 0, saved().size)
+
+        gateway.breakRouting(false)
+        receive(MessageChannel.SmsProvider, sms("hi"))
+
+        assertEquals("hi", sent().single().second["payload"].asJsonObject["message"].asString)
+        assertEquals(1, saved().size)
     }
 
     private fun turnOnCloudInbox() {

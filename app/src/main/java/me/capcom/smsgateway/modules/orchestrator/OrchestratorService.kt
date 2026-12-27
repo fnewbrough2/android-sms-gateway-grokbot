@@ -61,7 +61,10 @@ class OrchestratorService(
             return
         }
 
-        if (!autostart) rcsSettings.ignoreBefore = System.currentTimeMillis()
+        // A process that was killed catches up on what it missed. A gateway the user had stopped
+        // must not forward what arrived in the meantime.
+        val wasStopped = !settings.active
+        if (wasStopped) rcsSettings.ignoreBefore = System.currentTimeMillis()
         settings.active = true
         setRunning(true)
 
@@ -76,6 +79,7 @@ class OrchestratorService(
         pingSvc.start(context)
 
         try {
+            if (wasStopped) receiverService.skipStored()
             receiverService.start(context)
         } catch (e: Throwable) {
             logsSvc.insert(

@@ -33,7 +33,8 @@ class WebhookDeliveryService(
 ) {
     private val processing = Mutex()
 
-    suspend fun enqueue(
+    /** Stores a delivery. [start] sends it. */
+    suspend fun queue(
         context: Context,
         destination: WebhookDestination,
         event: String,
@@ -49,10 +50,11 @@ class WebhookDeliveryService(
                 "error" to e.toString()
             )
             SendWebhookWorker.start(context, destination, json, settings.internetRequired)
-            return
         }
-        WebhookQueueProcessorWorker.start(context, settings.internetRequired)
     }
+
+    fun start(context: Context) =
+        WebhookQueueProcessorWorker.start(context, settings.internetRequired)
 
     /**
      * Sends everything that is due and returns when the next retry is due, or null.

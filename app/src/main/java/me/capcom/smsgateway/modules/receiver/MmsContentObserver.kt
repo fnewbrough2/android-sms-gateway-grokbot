@@ -23,7 +23,14 @@ class MmsContentObserver : KoinComponent {
     private val receiverSettings: ReceiverSettings by inject()
 
     private var handlerThread: HandlerThread? = null
+    private var handler: Handler? = null
     private var observer: ContentObserver? = null
+    private val cursor = RowCursor({ storage.mmsLastProcessedID = it })
+
+    /** Leaves out what arrived while the gateway was stopped. */
+    fun skipStored() {
+        storage.mmsLastProcessedID = queryMaxMmsId()
+    }
 
     fun start() {
         if (observer != null) {
@@ -47,6 +54,7 @@ class MmsContentObserver : KoinComponent {
         val thread = HandlerThread("MmsContentObserver").apply { start() }
         handlerThread = thread
         val handler = Handler(thread.looper)
+        this.handler = handler
 
         val obs = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) {
@@ -71,6 +79,8 @@ class MmsContentObserver : KoinComponent {
     fun stop() {
         observer?.let { context.contentResolver.unregisterContentObserver(it) }
         observer = null
+        handler?.removeCallbacksAndMessages(null)
+        handler = null
         handlerThread?.quitSafely()
         handlerThread = null
     }
@@ -117,6 +127,7 @@ class MmsContentObserver : KoinComponent {
     }
 
     private fun processNewMessagesInternal() {
+        if (cursor.isWaiting) return
         if (!canReadSms()) {
             logsService.insert(
                 LogEntry.Priority.WARN,
@@ -128,7 +139,7 @@ class MmsContentObserver : KoinComponent {
 
         val mark = storage.mmsLastProcessedID
         // msg_type 132 = retrieve-conf (fully downloaded), msg_box 1 = inbox
-        val cursor = try {
+        val rows = try {
             context.contentResolver.query(
                 Uri.parse("content://mms"),
                 arrayOf("_id"),
@@ -146,15 +157,17 @@ class MmsContentObserver : KoinComponent {
             return
         } ?: return
 
-        cursor.use { c ->
+        rows.use { c ->
             while (c.moveToNext()) {
                 val mmsId = c.getLong(0)
                 try {
                     processMmsDownloaded(mmsId)
+                    cursor.done(mmsId)
                 } catch (e: InterruptedException) {
                     Thread.currentThread().interrupt()
                     break
                 } catch (e: Throwable) {
+                    val retryIn = cursor.failed(mmsId)
                     logsService.insert(
                         LogEntry.Priority.ERROR,
                         MODULE_NAME,
@@ -163,12 +176,13 @@ class MmsContentObserver : KoinComponent {
                             "mmsId" to mmsId,
                             "error" to (e.message ?: e.toString()),
                             "stackTrace" to e.stackTraceToString(),
+                            "retryInMs" to retryIn,
                         ),
                     )
-                } finally {
-                    // Always advance the mark, even when the row failed, so a single
-                    // broken MMS can not be reprocessed on every start
-                    storage.mmsLastProcessedID = mmsId
+                    if (retryIn != null) {
+                        handler?.postDelayed(::processNewMessages, retryIn)
+                        return
+                    }
                 }
             }
         }

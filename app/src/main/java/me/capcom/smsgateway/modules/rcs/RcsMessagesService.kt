@@ -2,6 +2,7 @@ package me.capcom.smsgateway.modules.rcs
 
 import android.app.Notification
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -105,30 +106,14 @@ class RcsMessagesService(
         )
     }
 
+    /** A message that failed or was cancelled stays unknown, so its next notification counts again. */
     private suspend fun handle(key: String, message: NotificationMessage) {
+        var done = false
         try {
-            // SMS and MMS contain more than the notification does, so give them time to be first.
-            delay(holdMs(message))
-
-            val sender = senders.resolve(message)
-            if (wasReceivedEarlier(sender, message)) return
-
-            receiver.process(
-                context,
-                InboxMessage.Notification(
-                    text = message.text,
-                    senderName = message.senderName.takeIf { it != sender },
-                    isGroup = message.isGroup,
-                    groupName = message.groupName,
-                    hasMedia = message.hasMedia,
-                    address = sender,
-                    date = Date(message.timestamp),
-                    conversationTitle = message.conversationTitle,
-                    conversationKey = message.conversationKey,
-                    replyCapable = message.replyCapable,
-                ),
-                MessageChannel.Notification,
-            )
+            forward(message)
+            done = true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logs.insert(
                 LogEntry.Priority.ERROR,
@@ -137,8 +122,33 @@ class RcsMessagesService(
                 mapOf("error" to e.toString())
             )
         } finally {
-            markProcessed(key)
+            release(key, done)
         }
+    }
+
+    private suspend fun forward(message: NotificationMessage) {
+        // SMS and MMS contain more than the notification does, so give them time to be first.
+        delay(holdMs(message))
+
+        val sender = senders.resolve(message)
+        if (wasReceivedEarlier(sender, message)) return
+
+        receiver.process(
+            context,
+            InboxMessage.Notification(
+                text = message.text,
+                senderName = message.senderName.takeIf { it != sender },
+                isGroup = message.isGroup,
+                groupName = message.groupName,
+                hasMedia = message.hasMedia,
+                address = sender,
+                date = Date(message.timestamp),
+                conversationTitle = message.conversationTitle,
+                conversationKey = message.conversationKey,
+                replyCapable = message.replyCapable,
+            ),
+            MessageChannel.Notification,
+        )
     }
 
     /**
@@ -173,8 +183,8 @@ class RcsMessagesService(
         key !in settings.processed && inProgress.add(key)
 
     @Synchronized
-    private fun markProcessed(key: String) {
-        settings.processed = (settings.processed + key).takeLast(MAX_PROCESSED)
+    private fun release(key: String, done: Boolean) {
+        if (done) settings.processed = (settings.processed + key).takeLast(MAX_PROCESSED)
         inProgress -= key
     }
 
