@@ -1,13 +1,11 @@
 package me.capcom.smsgateway.modules.ping.services
 
 import android.app.Service
-import android.content.Context
 import android.content.Intent
-import android.net.wifi.WifiManager
 import android.os.IBinder
-import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,6 +13,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.domain.HealthResponse
+import me.capcom.smsgateway.helpers.ShortWakeLock
+import me.capcom.smsgateway.helpers.WakeUpTimer
 import me.capcom.smsgateway.modules.events.EventBus
 import me.capcom.smsgateway.modules.health.HealthService
 import me.capcom.smsgateway.modules.notifications.NotificationsService
@@ -25,7 +25,6 @@ import org.koin.android.ext.android.get
 import org.koin.android.ext.android.inject
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
-import kotlin.concurrent.thread
 
 class PingForegroundService : Service() {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -38,43 +37,31 @@ class PingForegroundService : Service() {
     private val healthService: HealthService by inject()
     private val foregroundServices: ForegroundServices by inject()
 
-    private val wakeLock: PowerManager.WakeLock by lazy {
-        (getSystemService(Context.POWER_SERVICE) as PowerManager).run {
-            newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, this.javaClass.name)
-        }
-    }
-    private val wifiLock: WifiManager.WifiLock by lazy {
-        (getSystemService(Context.WIFI_SERVICE) as WifiManager).createWifiLock(
-            WifiManager.WIFI_MODE_FULL_HIGH_PERF,
-            this.javaClass.name
-        )
-    }
+    private val wakeLock by lazy { ShortWakeLock(this, "ping") }
 
-    @Volatile
-    private var stopRequested = false
-
-    private val workingThread = thread(start = false, priority = Thread.MIN_PRIORITY) {
-        val interval = settings.intervalSeconds ?: return@thread
-        while (!stopRequested) {
-            try {
-                Log.d(this.javaClass.name, "Sending ping")
-                scope.launch {
-                    eventBus.emit(PingEvent(HealthResponse(healthService.healthCheck())))
-                }
-
-                Thread.sleep(interval * 1000L)
-            } catch (_: Throwable) {
-
-            }
-        }
-    }
+    private val timer by lazy { WakeUpTimer(this, "ping", ::ping) }
 
     override fun onCreate() {
         super.onCreate()
 
-        wakeLock.acquire()
-        wifiLock.acquire()
-        workingThread.start()
+        ping()
+    }
+
+    private fun ping() {
+        val interval = settings.intervalSeconds ?: return
+        wakeLock.hold()
+        timer.schedule(interval * 1000L)
+
+        Log.d(this.javaClass.name, "Sending ping")
+        scope.launch {
+            try {
+                eventBus.emit(PingEvent(HealthResponse(healthService.healthCheck())))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("PingForegroundService", "Can't send a ping", e)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -105,11 +92,8 @@ class PingForegroundService : Service() {
     }
 
     override fun onDestroy() {
-        stopRequested = true
+        timer.close()
         scope.cancel()
-        workingThread.interrupt()
-        workingThread.join()
-        wifiLock.release()
         wakeLock.release()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
 

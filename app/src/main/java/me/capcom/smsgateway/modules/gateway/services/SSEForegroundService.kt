@@ -3,13 +3,15 @@ package me.capcom.smsgateway.modules.gateway.services
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.net.wifi.WifiManager
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.IBinder
-import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.helpers.SSEManager
+import me.capcom.smsgateway.helpers.ShortWakeLock
+import me.capcom.smsgateway.helpers.WakeUpTimer
 import me.capcom.smsgateway.modules.events.ExternalEvent
 import me.capcom.smsgateway.modules.events.ExternalEventType
 import me.capcom.smsgateway.modules.gateway.GatewaySettings
@@ -19,6 +21,12 @@ import me.capcom.smsgateway.modules.logs.db.LogEntry
 import me.capcom.smsgateway.modules.notifications.NotificationsService
 import me.capcom.smsgateway.modules.orchestrator.EventsRouter
 import me.capcom.smsgateway.modules.services.ForegroundServices
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
@@ -32,16 +40,14 @@ class SSEForegroundService : Service() {
     private val logsService: LogsService by inject()
     private val foregroundServices: ForegroundServices by inject()
 
-    private val wakeLock: PowerManager.WakeLock by lazy {
-        (getSystemService(Context.POWER_SERVICE) as PowerManager).run {
-            newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, this.javaClass.name)
-        }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val wakeLock by lazy { ShortWakeLock(this, "events") }
+    private val timer by lazy { WakeUpTimer(this, "events", ::onWake) }
+    private val connectivity by lazy {
+        getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     }
-    private val wifiLock: WifiManager.WifiLock by lazy {
-        (getSystemService(Context.WIFI_SERVICE) as WifiManager).createWifiLock(
-            WifiManager.WIFI_MODE_FULL_HIGH_PERF,
-            this.javaClass.name
-        )
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = sseManager.retryNow()
     }
 
     private val sseManager by lazy {
@@ -55,6 +61,8 @@ class SSEForegroundService : Service() {
         )
             .apply {
                 onConnected = {
+                    wakeLock.hold()
+                    timer.schedule(CHECK_MILLIS)
                     Log.d("SSEForegroundService", "SSE connected, pulling pending messages")
                     try {
                         // T7: reconnect bursts coalesce to <=1 pull per cooldown window
@@ -68,7 +76,17 @@ class SSEForegroundService : Service() {
                         )
                     }
                 }
+                onRetryScheduled = { timer.schedule(it) }
+                onRefused = { status ->
+                    logsService.insert(
+                        LogEntry.Priority.WARN,
+                        "SSEForegroundService",
+                        "The server refused this device's login, the next attempts are far apart",
+                        mapOf("status" to status)
+                    )
+                }
                 onEvent = { event, data ->
+                    wakeLock.hold()
                     Log.d("SSEForegroundService", "$event: $data")
 
                     try {
@@ -90,12 +108,18 @@ class SSEForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
 
-        if (!wakeLock.isHeld) {
-            wakeLock.acquire()
+        connectivity.registerDefaultNetworkCallback(networkCallback)
+    }
+
+    private fun onWake() {
+        wakeLock.hold()
+        timer.schedule(CHECK_MILLIS)
+        scope.launch {
+            // Data that came in during sleep is read first.
+            delay(SETTLE_MILLIS)
+            sseManager.reconnectIfSilent()
         }
-        if (!wifiLock.isHeld) {
-            wifiLock.acquire()
-        }
+        sseManager.connect()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -113,6 +137,7 @@ class SSEForegroundService : Service() {
         )
         if (!promoted) return START_NOT_STICKY
 
+        wakeLock.hold()
         sseManager.connect()
 
         return START_STICKY
@@ -147,13 +172,11 @@ class SSEForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        connectivity.unregisterNetworkCallback(networkCallback)
+        scope.cancel()
         sseManager.disconnect()
-        if (wifiLock.isHeld) {
-            wifiLock.release()
-        }
-        if (wakeLock.isHeld) {
-            wakeLock.release()
-        }
+        timer.close()
+        wakeLock.release()
 
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
 
@@ -161,6 +184,9 @@ class SSEForegroundService : Service() {
     }
 
     companion object : KoinComponent {
+        private const val CHECK_MILLIS = 10 * 60_000L
+        private const val SETTLE_MILLIS = 5_000L
+
         fun start() {
             get<ForegroundServices>().start(SSEForegroundService::class.java)
         }

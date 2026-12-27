@@ -1,12 +1,9 @@
 package me.capcom.smsgateway.modules.localserver
 
 import android.app.Service
-import android.content.Context
 import android.content.Intent
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
@@ -37,6 +34,7 @@ import io.ktor.util.date.GMTDate
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.domain.HealthResponse
 import me.capcom.smsgateway.extensions.configure
+import me.capcom.smsgateway.helpers.ShortWakeLock
 import me.capcom.smsgateway.modules.health.HealthService
 import me.capcom.smsgateway.modules.health.domain.Status
 import me.capcom.smsgateway.modules.localserver.auth.JwtService
@@ -67,17 +65,7 @@ class WebService : Service() {
     private val foregroundServices: ForegroundServices by inject()
     private val jwtService: JwtService by lazy { JwtService(get(), get(), get(), get()) }
 
-    private val wakeLock: PowerManager.WakeLock by lazy {
-        (getSystemService(Context.POWER_SERVICE) as PowerManager).run {
-            newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, this.javaClass.name)
-        }
-    }
-    private val wifiLock: WifiManager.WifiLock by lazy {
-        (getSystemService(Context.WIFI_SERVICE) as WifiManager).createWifiLock(
-            WifiManager.WIFI_MODE_FULL_HIGH_PERF,
-            this.javaClass.name
-        )
-    }
+    private val wakeLock by lazy { ShortWakeLock(this, "localserver") }
 
     private val server by lazy {
         embeddedServer(
@@ -129,8 +117,9 @@ class WebService : Service() {
                     )
                 }
             }
-            install(createApplicationPlugin(name = "DateHeader") {
+            install(createApplicationPlugin(name = "EveryCall") {
                 onCall { call ->
+                    wakeLock.hold()
                     call.response.header(
                         "Date",
                         GMTDate(null).toHttpDate()
@@ -209,9 +198,6 @@ class WebService : Service() {
     override fun onCreate() {
         super.onCreate()
 
-        wakeLock.acquire()
-        wifiLock.acquire()
-
         try {
             server.start()
             status.postValue(true)
@@ -260,9 +246,10 @@ class WebService : Service() {
     }
 
     override fun onDestroy() {
-        wifiLock.release()
-        wakeLock.release()
-        thread { server.stop() }
+        thread {
+            server.stop()
+            wakeLock.release()
+        }
 
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
 
