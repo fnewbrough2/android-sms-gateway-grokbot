@@ -27,6 +27,7 @@ import me.capcom.smsgateway.databinding.SheetConfigImportBinding
 import me.capcom.smsgateway.modules.gbconfig.ImportPlan
 import me.capcom.smsgateway.modules.gbconfig.PlannedBot
 import me.capcom.smsgateway.ui.grokbot.configimport.ConfigImportViewModel.State
+import me.capcom.smsgateway.ui.hideFromCapture
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
 /**
@@ -47,6 +48,7 @@ class ConfigImportSheet : BottomSheetDialogFragment() {
             // A swipe is too easy to do by accident while scrolling or typing.
             behavior.isDraggable = false
             setCanceledOnTouchOutside(false)
+            window?.hideFromCapture()
         }
 
     override fun onCreateView(

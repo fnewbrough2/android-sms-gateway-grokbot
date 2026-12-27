@@ -15,7 +15,9 @@ import kotlinx.coroutines.launch
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.modules.gateway.GatewayService
 import me.capcom.smsgateway.modules.gateway.GatewaySettings
+import me.capcom.smsgateway.ui.SecretPreferenceDialogFragment
 import me.capcom.smsgateway.ui.dialogs.PasswordPromptDialogFragment
+import me.capcom.smsgateway.ui.edits
 import org.koin.android.ext.android.inject
 import java.net.URL
 import java.text.DateFormat
@@ -60,6 +62,9 @@ class CloudServerSettingsFragment : BasePreferenceFragment() {
             true
         }
 
+        findPreference<EditTextPreference>("gateway.private_token")
+            ?.edits(settings::privateToken, settings::privateToken::set)
+
         findPreference<EditTextPreference>("gateway.username")?.setSummaryProvider {
             settings.username ?: getString(R.string.not_set)
         }
@@ -91,7 +96,8 @@ class CloudServerSettingsFragment : BasePreferenceFragment() {
                     )
                 }
 
-                true
+                // The new password is saved with the registration once the server accepted it.
+                false
             }
         }
 
@@ -295,6 +301,10 @@ class CloudServerSettingsFragment : BasePreferenceFragment() {
                 it.inputType = InputType.TYPE_CLASS_TEXT
                 it.text = null
             }
+        }
+
+        if (preference.key == "gateway.private_token" || preference.key == "gateway.password") {
+            return SecretPreferenceDialogFragment.show(this, preference)
         }
 
         super.onDisplayPreferenceDialog(preference)

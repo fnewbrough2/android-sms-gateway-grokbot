@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import me.capcom.smsgateway.MainActivity
 import me.capcom.smsgateway.helpers.LocaleHelper
+import me.capcom.smsgateway.ui.hideFromCapture
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 /**
@@ -24,6 +25,7 @@ class ConfigImportActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        window.hideFromCapture()
 
         supportFragmentManager.setFragmentResultListener(ConfigImportSheet.RESULT, this) { _, result ->
             if (result.getBoolean(ConfigImportSheet.IS_IMPORTED)) showBots()

@@ -3,7 +3,6 @@ package me.capcom.smsgateway.modules.encryption.providers
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
-import me.capcom.smsgateway.modules.encryption.EncryptionSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -13,7 +12,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LegacyPassphraseEncryptionProviderTest {
     private fun provider(passphrase: String): LegacyPassphraseEncryptionProvider {
-        return LegacyPassphraseEncryptionProvider(EncryptionSettings(FakeStorage(passphrase)))
+        return LegacyPassphraseEncryptionProvider(encryptionSettings(passphrase))
     }
 
     @Test
@@ -56,7 +55,7 @@ class LegacyPassphraseEncryptionProviderTest {
     fun legacyCannotDecryptHardenedOutput() {
         val passphrase = "s3cret"
         val legacy = provider(passphrase)
-        val hardened = HardenedPassphraseEncryptionProvider(EncryptionSettings(FakeStorage(passphrase)))
+        val hardened = HardenedPassphraseEncryptionProvider(encryptionSettings(passphrase))
 
         runBlocking {
             val hardenedOutput = hardened.encrypt("payload")

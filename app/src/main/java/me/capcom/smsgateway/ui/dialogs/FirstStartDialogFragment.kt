@@ -9,6 +9,7 @@ import androidx.fragment.app.setFragmentResult
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayout.OnTabSelectedListener
 import me.capcom.smsgateway.databinding.DialogFirstStartBinding
+import me.capcom.smsgateway.ui.hideFromCapture
 
 class FirstStartDialogFragment : DialogFragment() {
 
@@ -69,6 +70,7 @@ class FirstStartDialogFragment : DialogFragment() {
                 setCancelable(false)
             }
             .create()
+            .apply { window?.hideFromCapture() }
     }
 
     override fun onDestroyView() {

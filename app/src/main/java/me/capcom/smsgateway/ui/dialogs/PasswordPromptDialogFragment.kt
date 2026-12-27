@@ -8,6 +8,7 @@ import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.setFragmentResult
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.databinding.DialogPasswordPromptBinding
+import me.capcom.smsgateway.ui.hideFromCapture
 
 class PasswordPromptDialogFragment : DialogFragment() {
 
@@ -30,6 +31,7 @@ class PasswordPromptDialogFragment : DialogFragment() {
                 }
             }
             .create()
+        dialog.window?.hideFromCapture()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val password = binding.editPassword.text?.toString().orEmpty()

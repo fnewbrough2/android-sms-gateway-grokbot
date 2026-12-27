@@ -24,12 +24,14 @@ val settingsModule = module {
 
     factory {
         EncryptionSettings(
-            PreferencesStorage(get(), "encryption")
+            PreferencesStorage(get(), "encryption"),
+            get(),
         )
     }
     factory {
         GatewaySettings(
-            PreferencesStorage(get(), "gateway")
+            PreferencesStorage(get(), "gateway"),
+            get(),
         )
     }
     factory {
@@ -39,7 +41,8 @@ val settingsModule = module {
     }
     factory {
         LocalServerSettings(
-            PreferencesStorage(get(), "localserver")
+            PreferencesStorage(get(), "localserver"),
+            get(),
         )
     }
     factory {

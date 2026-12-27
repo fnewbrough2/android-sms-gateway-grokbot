@@ -1,6 +1,9 @@
 package me.capcom.smsgateway.modules.localserver
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import kotlinx.coroutines.runBlocking
+import me.capcom.smsgateway.data.AppDatabase
 import me.capcom.smsgateway.modules.secrets.SecretStore
 import me.capcom.smsgateway.modules.settings.PreferencesStorage
 import me.capcom.smsgateway.modules.webhooks.WebHooksService
@@ -78,6 +81,67 @@ class WebServiceTest {
         assertNull(webhook["secret"])
         assertEquals("whk_from_api", gateway.get<SecretStore>().get(SecretStore.webhook("hook")))
         assertEquals(true, gateway.get<WebHooksService>().hasOwnSecret("hook"))
+    }
+
+    private fun postToken(scopes: List<String>, token: String? = null): Pair<Int, JsonObject> {
+        val body = """{"scopes": [${scopes.joinToString { "\"$it\"" }}], "ttl": 60}"""
+        val request = request("/auth/token", login = token == null)
+            .post(body.toRequestBody("application/json".toMediaType()))
+        token?.let { request.header("Authorization", "Bearer $it") }
+        return client.newCall(request.build()).execute().use {
+            it.code to JsonParser.parseString(it.body.string()).asJsonObject
+        }
+    }
+
+    private fun newToken(vararg scopes: String): JsonObject {
+        val (code, token) = postToken(scopes.toList())
+        assertEquals(201, code)
+        return token
+    }
+
+    private fun statusOf(path: String, token: String): Int = client.newCall(
+        request(path, login = false).header("Authorization", "Bearer $token").build()
+    ).execute().use { it.code }
+
+    @Test
+    fun `a token can only create tokens with its own scopes`() {
+        val manager = newToken("tokens:manage", "webhooks:list")["access_token"].asString
+
+        assertEquals(201, postToken(listOf("webhooks:list"), manager).first)
+        assertEquals(403, postToken(listOf("all:any"), manager).first)
+        assertEquals(403, postToken(listOf("webhooks:list", " messages:send "), manager).first)
+
+        val admin = newToken("all:any")["access_token"].asString
+        assertEquals(201, postToken(listOf("messages:send"), admin).first)
+    }
+
+    @Test
+    fun `a token that is revoked or not known any more is refused`() {
+        val known = newToken("webhooks:list")
+        val token = known["access_token"].asString
+        assertEquals(200, statusOf("/webhooks", token))
+
+        gateway.get<AppDatabase>().openHelper.writableDatabase
+            .execSQL("DELETE FROM tokens WHERE id = '${known["id"].asString}'")
+        assertEquals(401, statusOf("/webhooks", token))
+
+        val revoked = newToken("webhooks:list")
+        runBlocking { gateway.get<AppDatabase>().tokensDao().revokeWithChildren(revoked["id"].asString) }
+        assertEquals(401, statusOf("/webhooks", revoked["access_token"].asString))
+    }
+
+    @Test
+    fun `a wrong name or password is refused`() {
+        val settings = gateway.get<LocalServerSettings>()
+        listOf(
+            settings.username to "wrong",
+            "wrong" to settings.password,
+            settings.username to settings.password + "x",
+        ).forEach { (name, password) ->
+            val request = request("/webhooks", login = false)
+                .header("Authorization", Credentials.basic(name, password)).build()
+            assertEquals(401, client.newCall(request).execute().use { it.code })
+        }
     }
 
     private fun request(path: String, login: Boolean = true): Request.Builder {

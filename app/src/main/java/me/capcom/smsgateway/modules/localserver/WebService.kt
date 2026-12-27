@@ -55,6 +55,7 @@ import org.koin.android.ext.android.get
 import org.koin.android.ext.android.inject
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
+import java.security.MessageDigest
 import kotlin.concurrent.thread
 
 class WebService : Service() {
@@ -88,14 +89,10 @@ class WebService : Service() {
                 basic("auth-basic") {
                     realm = "Access to SMS Gateway"
                     validate { credentials ->
-                        when {
-                            credentials.name == username
-                                    && credentials.password == password -> UserIdPrincipal(
-                                credentials.name
-                            )
-
-                            else -> null
-                        }
+                        // Both are always compared, so the time tells nothing about either.
+                        val isValid = isSame(credentials.name, username) and
+                                isSame(credentials.password, password)
+                        if (isValid) UserIdPrincipal(credentials.name) else null
                     }
                 }
                 jwt("auth-jwt") {
@@ -287,6 +284,8 @@ class WebService : Service() {
         }
     }
 }
+
+private fun isSame(a: String, b: String) = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
 
 private val Throwable.description: String
     get() {

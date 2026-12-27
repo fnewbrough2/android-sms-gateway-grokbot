@@ -10,6 +10,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.databinding.DialogAuthBinding
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
+import me.capcom.smsgateway.ui.hideFromCapture
 
 /** Auth mode and secret of a registered webhook, or of the default for all of them. */
 object AuthDialog {
@@ -64,7 +65,9 @@ object AuthDialog {
                     onCopyId != null -> setNeutralButton(R.string.copy_id) { _, _ -> onCopyId() }
                 }
             }
-            .show()
+            .create()
+        dialog.window?.hideFromCapture()
+        dialog.show()
 
         // Set after show(), so that a rejected secret doesn't close the dialog.
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {

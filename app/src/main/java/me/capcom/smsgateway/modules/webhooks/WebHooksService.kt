@@ -77,21 +77,56 @@ class WebHooksService(
             notifyUser()
         }
 
-        val synced = webHooks.map {
+        val synced = webHooks.mapNotNull {
             val id = requireNotNull(it.id) { "ID is required for sync" }
             WebHook(
                 id = id,
-                url = it.url,
+                url = validUrl(id, it.url) ?: return@mapNotNull null,
                 event = it.event,
                 source = source,
                 // The server doesn't know the auth mode, it is set on the phone.
                 authMode = it.authMode ?: existing[id]?.authMode,
             )
         }
+        synced.forEach(::dropSecretUnlessSafe)
         webHooksDao.replaceAll(source, synced)
 
         val removed = existing.keys - synced.map { it.id }.toSet()
         removed.forEach { secrets.remove(SecretStore.webhook(it)) }
+    }
+
+    private fun validUrl(id: String, url: String): String? = try {
+        WebhookUrls.requireValid(url)
+    } catch (e: IllegalArgumentException) {
+        logsService.insert(
+            LogEntry.Priority.WARN,
+            NAME,
+            "A webhook from the server was ignored",
+            mapOf("id" to id, "url" to WebhookUrls.redact(url), "error" to e.message)
+        )
+        null
+    }
+
+    /**
+     * A webhook that was changed without a new secret must not take the old one to another address,
+     * or send a signing secret as it is. It fails until it gets a secret of its own.
+     */
+    private fun dropSecretUnlessSafe(webhook: WebHook) {
+        if (!secrets.has(SecretStore.webhook(webhook.id))) return
+        fun isBearer(it: WebHook) =
+            (it.authMode ?: webhooksSettings.authMode) == WebhookAuthMode.BEARER
+
+        val old = webHooksDao.get(webhook.id)
+        val isSafe = old != null && old.url == webhook.url && (isBearer(old) || !isBearer(webhook))
+        if (isSafe) return
+
+        secrets.remove(SecretStore.webhook(webhook.id))
+        logsService.insert(
+            LogEntry.Priority.WARN,
+            NAME,
+            "A webhook was changed without a new secret, its old one was removed",
+            mapOf("id" to webhook.id, "url" to WebhookUrls.redact(webhook.url))
+        )
     }
 
     fun replace(source: EntitySource, webHook: WebHookDTO): WebHookDTO {
@@ -111,7 +146,11 @@ class WebHooksService(
         val secret = webHook.secret?.let(WebhookSecret::normalize)
 
         val exists = webHooksDao.exists(source, webHookEntity.id)
-        secret?.let { secrets.set(SecretStore.webhook(webHookEntity.id), it) }
+        if (secret == null) {
+            dropSecretUnlessSafe(webHookEntity)
+        } else {
+            secrets.set(SecretStore.webhook(webHookEntity.id), secret)
+        }
         webHooksDao.upsert(webHookEntity)
 
         // Show notification if this is an sms:received webhook
