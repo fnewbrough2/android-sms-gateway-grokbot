@@ -238,7 +238,7 @@ Each bot and each registered webhook has its own mode. The default for webhooks 
 
 > **Grok Bot documents only the Bearer header.** [Its page on routine triggers](https://docs.grok.com/grok-bot/routine-triggers) (as of December 8, 2026) does not mention `X-Hub-Signature-256`. The test ping shows which one your routine takes: if the signature is refused with 401 or 403, choose **Bearer token** and send the ping again.
 
-The signature covers the exact bytes of the request body. Redirects are not followed, so a key is never passed on to another address. Keys are encrypted with AES-256-GCM. The encryption key is in the Android Keystore and can't be copied off the phone, so backups don't contain usable secrets, and a new phone needs them entered or imported again.
+The signature covers the exact bytes of the request body. Redirects are not followed, so a key is never passed on to another address. Keys are encrypted with AES-256-GCM. The encryption key is in the Android Keystore and can't be copied off the phone, so backups don't contain usable secrets, and a new phone needs them entered or imported again. The encryption passphrase and the logins for the Cloud and Local Server are stored the same way.
 
 ## What a webhook receives
 
@@ -276,7 +276,7 @@ The signature covers the exact bytes of the request body. Redirects are not foll
 
 Grok Bot > Deliveries lists each request with its time, bot, event, HTTP code, duration and error. Entries are kept for 7 days.
 
-A failed delivery is repeated after 5 s, 10 s, 20 s and so on, up to 6 hours apart and 15 times by default (Settings > Webhooks). Status codes that a repeat can't fix, such as 400 or 413, stop at once. **Send again now** and **Retry all failed** start over by hand. The queue survives restarts of the app and the phone.
+A failed delivery is repeated after 5 s, 10 s, 20 s and so on, up to 6 hours apart and 15 times by default (Settings > Webhooks). Status codes that a repeat can't fix, such as 400 or 413, stop at once. When a bot answers 429 or 5xx, or not at all, its other events wait as well, and other bots go on. **Send again now** and **Retry all failed** start over by hand. The queue survives restarts of the app and the phone.
 
 ## Limits you should know
 
@@ -293,11 +293,11 @@ A failed delivery is repeated after 5 s, 10 s, 20 s and so on, up to 6 hours apa
 
 **Cloud server** works as in the original app and is on by default after a new install. Send through `api.sms-gate.app` with the login shown on the Home tab. An update from a version that had it off leaves it off. Push notifications need a Firebase project. This repository has none, so the app keeps a connection to the server open instead and also checks for new messages regularly.
 
-**Local server** offers the same API on port 8080 of the phone. It is off by default. Turn it on in **Settings > Advanced**. The addresses and the login are under "Local Server…" there. Android 17 needs a permission for that and asks for it when the gateway starts. It is worded as access to "nearby devices". The API is described in the app's own `/docs` page. New fields for webhooks are `authMode` and `secret`, which is never returned.
+**Local server** offers the same API on port 8080 of the phone. It is off by default. While the phone sleeps, it may answer late. Turn it on in **Settings > Advanced**. The addresses and the login are under "Local Server…" there. Android 17 needs a permission for that and asks for it when the gateway starts. It is worded as access to "nearby devices". The API is described in the app's own `/docs` page. New fields for webhooks are `authMode` and `secret`, which is never returned.
 
 **MCP.** [mcp/README.md](mcp/README.md) is a Python server for Cursor, Claude Desktop, Claude Code, and other MCP clients. It sends SMS and MMS through the Cloud Server or the Local Server and reads delivery status. The login stays in environment variables.
 
-`POST /messages/reply` (and `POST /message/reply`) types a reply into the RCS or MMS notification that is still on screen, using the `conversationKey` or `conversationTitle` from the webhook. The scope is `messages:send`. If that notification is gone, a `phoneNumber` on the request is sent as a normal SMS. A group with no open reply and no number returns HTTP 410. See [MMS](docs/MMS.md#replying-into-an-rcs-or-mms-group).
+`POST /messages/reply` (and `POST /message/reply`) types a reply into the RCS or MMS notification that is still on screen, using the `conversationKey` or `conversationTitle` from the webhook. The scope is `messages:send`. If that notification is gone, a `phoneNumber` on the request is sent as a normal SMS. A group with no open reply and no number returns HTTP 410. A title that fits several open conversations returns HTTP 409. See [MMS](docs/MMS.md#replying-into-an-rcs-or-mms-group).
 
 For Tailscale, install Tailscale on the phone and use the phone's Tailscale address with port 8080. Only devices in your tailnet can reach that address. This setup has not been tested yet.
 
