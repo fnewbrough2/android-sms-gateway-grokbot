@@ -20,6 +20,20 @@ class OutboundEchoGuardTest {
     }
 
     @Test
+    fun `a notification reply is matched by its conversation`() {
+        val guard = OutboundEchoGuard()
+        guard.recordReply("conv-1", "Ada", "On my way", at)
+
+        fun isEcho(sender: String, key: String?) =
+            guard.isEcho(MessageFacts(sender, conversationKey = key, text = "on my way"), at + 1_000)
+
+        assertTrue(isEcho("+15555550100", "conv-1"))
+        assertFalse("another chat with the same name", isEcho("Ada", "conv-2"))
+        assertTrue("an SMS has no key", isEcho("ada", null))
+        assertFalse(isEcho("+15555550100", null))
+    }
+
+    @Test
     fun `a blank outbound is not remembered`() {
         val guard = OutboundEchoGuard()
         guard.record(listOf("+15555550100"), "   ", at)

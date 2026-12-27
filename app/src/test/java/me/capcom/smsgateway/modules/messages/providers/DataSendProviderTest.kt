@@ -3,6 +3,7 @@ package me.capcom.smsgateway.modules.messages.providers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import me.capcom.smsgateway.domain.MessageContent
+import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
 import me.capcom.smsgateway.modules.messages.FakeMessagesDao
 import me.capcom.smsgateway.modules.messages.data.StoredSendRequest
 import org.junit.Assert.assertEquals
@@ -22,6 +23,7 @@ class DataSendProviderTest {
         fakeSimSelector(),
         fakePhoneNormalizer(),
         fakeEncryptionService(),
+        OutboundEchoGuard(),
     ) {
         suspend fun partsCount(request: StoredSendRequest): Int =
             buildPayload(request, fakeSmsManager()).partsCount

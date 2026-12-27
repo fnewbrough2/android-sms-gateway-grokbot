@@ -22,6 +22,14 @@ class ConversationReplyRegistry(
         val send: (String) -> Boolean,
     )
 
+    sealed interface Match {
+        data class Found(val handle: Handle) : Match
+        data object None : Match
+
+        /** Several open conversations have this title. */
+        data object Ambiguous : Match
+    }
+
     private val lock = Any()
     private val entries = LinkedHashMap<String, Handle>()
 
@@ -44,18 +52,32 @@ class ConversationReplyRegistry(
         }
     }
 
+    /** Drops a handle that no longer works, unless a newer one took its place. */
+    fun remove(handle: Handle) {
+        synchronized(lock) {
+            if (entries[handle.conversationKey] === handle) entries.remove(handle.conversationKey)
+        }
+    }
+
     /**
-     * The conversation key wins. Otherwise the newest entry whose title matches, ignoring case
-     * and surrounding spaces.
+     * With a conversation key, only that conversation counts: two groups can both be called
+     * "Family". Without one, the title has to match exactly one entry, ignoring case and
+     * surrounding spaces.
      */
-    fun find(conversationKey: String?, conversationTitle: String?): Handle? {
+    fun find(conversationKey: String?, conversationTitle: String?): Match {
         synchronized(lock) {
             evictExpired(clock())
             val key = conversationKey?.trim().orEmpty()
-            if (key.isNotEmpty()) entries[key]?.let { return it }
+            if (key.isNotEmpty()) return entries[key]?.let(Match::Found) ?: Match.None
+
             val title = GroupNames.key(conversationTitle)
-            if (title.isEmpty()) return null
-            return entries.values.lastOrNull { GroupNames.same(it.conversationTitle, title) }
+            if (title.isEmpty()) return Match.None
+            val matches = entries.values.filter { GroupNames.same(it.conversationTitle, title) }
+            return when (matches.size) {
+                0 -> Match.None
+                1 -> Match.Found(matches.single())
+                else -> Match.Ambiguous
+            }
         }
     }
 

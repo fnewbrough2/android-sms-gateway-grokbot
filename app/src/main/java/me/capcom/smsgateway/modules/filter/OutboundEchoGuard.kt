@@ -5,7 +5,8 @@ import java.util.ArrayDeque
 /**
  * Remembers texts this phone just sent, so a copy that comes back inbound can be ignored.
  *
- * The match needs the same number and the same text, ignoring case and surrounding space.
+ * The match needs the same text, ignoring case and surrounding space, and the same number or
+ * conversation. The time counts from when the text was really sent.
  * A reply that merely happens to use the same words, from someone else, is kept.
  */
 class OutboundEchoGuard {
@@ -13,26 +14,46 @@ class OutboundEchoGuard {
 
     fun record(phones: List<String>, text: String?, at: Long = System.currentTimeMillis()) {
         val body = normalize(text) ?: return
-        synchronized(recent) {
-            evict(at)
-            phones.forEach { phone ->
-                if (phone.isNotBlank()) recent.addLast(Echo(phone.trim(), body, at))
-            }
-            while (recent.size > MAX_ENTRIES) recent.removeFirst()
-        }
+        add(phones.filter { it.isNotBlank() }.map { Echo(it.trim(), null, body, at) }, at)
+    }
+
+    /**
+     * Remembers a reply typed into a notification.
+     *
+     * @param title names the other person in a chat with one person. An SMS copy has no key.
+     */
+    fun recordReply(
+        conversationKey: String,
+        title: String?,
+        text: String?,
+        at: Long = System.currentTimeMillis(),
+    ) {
+        val body = normalize(text) ?: return
+        add(listOf(Echo(title?.trim()?.ifEmpty { null }, conversationKey, body, at)), at)
     }
 
     fun isEcho(facts: MessageFacts, now: Long = System.currentTimeMillis()): Boolean {
         val body = normalize(facts.text) ?: return false
-        val sender = facts.sender?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         synchronized(recent) {
             return recent.any { echo ->
-                now - echo.at in 0..WINDOW_MS &&
-                    echo.text == body &&
-                    (SenderMatcher.samePhone(echo.phone, sender) ||
-                        echo.phone.equals(sender, ignoreCase = true))
+                now - echo.at in 0..WINDOW_MS && echo.text == body && isSameParty(echo, facts)
             }
         }
+    }
+
+    private fun isSameParty(echo: Echo, facts: MessageFacts): Boolean {
+        val key = facts.conversationKey?.trim()?.ifEmpty { null }
+        if (echo.conversationKey != null && key != null) return echo.conversationKey == key
+
+        val party = echo.party ?: return false
+        val sender = facts.sender?.trim()?.ifEmpty { null } ?: return false
+        return SenderMatcher.samePhone(party, sender) || party.equals(sender, ignoreCase = true)
+    }
+
+    private fun add(echoes: List<Echo>, at: Long) = synchronized(recent) {
+        evict(at)
+        echoes.forEach(recent::addLast)
+        while (recent.size > MAX_ENTRIES) recent.removeFirst()
     }
 
     private fun evict(now: Long) {
@@ -42,7 +63,13 @@ class OutboundEchoGuard {
 
     private fun normalize(text: String?): String? = text?.trim()?.lowercase()?.ifEmpty { null }
 
-    private data class Echo(val phone: String, val text: String, val at: Long)
+    private data class Echo(
+        /** Number or name of the other side. */
+        val party: String?,
+        val conversationKey: String?,
+        val text: String,
+        val at: Long,
+    )
 
     companion object {
         const val WINDOW_MS = 120_000L

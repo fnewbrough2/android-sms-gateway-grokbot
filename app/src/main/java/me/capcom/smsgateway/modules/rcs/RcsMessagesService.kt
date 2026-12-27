@@ -8,7 +8,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import me.capcom.smsgateway.modules.filter.FilterRules
 import me.capcom.smsgateway.modules.filter.FilterSettings
+import me.capcom.smsgateway.modules.filter.MessageFacts
+import me.capcom.smsgateway.modules.filter.MessageFilter
 import me.capcom.smsgateway.modules.routing.ConversationReplyRegistry
 import me.capcom.smsgateway.modules.incoming.IncomingMessagesService
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessageType
@@ -53,11 +56,9 @@ class RcsMessagesService(
         notificationKey: String? = null,
         reply: ((String) -> Boolean)? = null,
     ) {
-        val parsed = NotificationParser.parse(notification, postTime)
-        rememberReply(parsed, conversationKey, notificationKey, reply)
         if (!isActive) return
 
-        val messages = when (parsed) {
+        val messages = when (val parsed = NotificationParser.parse(notification, postTime)) {
             is ParseResult.Messages -> parsed.messages
             ParseResult.NotAMessage -> return
             ParseResult.Redacted -> {
@@ -66,9 +67,11 @@ class RcsMessagesService(
                     MODULE_NAME,
                     "Message not forwarded: Android hid it because it looks like a one-time code"
                 )
+                notificationKey?.let(replies::removeByNotificationKey)
                 return
             }
         }
+        rememberReply(messages, conversationKey, notificationKey, reply)
 
         messages
             .filter { it.timestamp >= settings.ignoreBefore }
@@ -86,24 +89,49 @@ class RcsMessagesService(
         replies.removeByNotificationKey(notificationKey)
     }
 
+    /** A bot can only reply into a conversation that the filter lets it see. */
     private fun rememberReply(
-        parsed: ParseResult,
+        messages: List<NotificationMessage>,
         conversationKey: String?,
         notificationKey: String?,
         reply: ((String) -> Boolean)?,
     ) {
-        if (reply == null || conversationKey.isNullOrBlank() || notificationKey.isNullOrBlank()) return
-        val sample = (parsed as? ParseResult.Messages)?.messages?.firstOrNull()
+        if (notificationKey.isNullOrBlank()) return
+        val sample = messages.firstOrNull { isLetThrough(it, conversationKey) }
+        if (sample == null) {
+            replies.removeByNotificationKey(notificationKey)
+            return
+        }
+        if (reply == null || conversationKey.isNullOrBlank()) return
+
         replies.put(
             ConversationReplyRegistry.Handle(
                 conversationKey = conversationKey,
-                conversationTitle = sample?.conversationTitle ?: sample?.groupName,
-                isGroupConversation = sample?.isGroup == true,
+                conversationTitle = sample.conversationTitle ?: sample.groupName,
+                isGroupConversation = sample.isGroup,
                 notificationKey = notificationKey,
                 cachedAt = clock(),
                 send = reply,
             )
         )
+    }
+
+    private fun isLetThrough(message: NotificationMessage, conversationKey: String?): Boolean {
+        val rules = filters.rules
+        if (rules == FilterRules()) return true
+
+        val sender = senders.resolve(message)
+        return MessageFilter.check(
+            rules,
+            MessageFacts(
+                sender = sender,
+                senderName = message.senderName.takeIf { it != sender },
+                conversationTitle = message.conversationTitle,
+                isGroupConversation = message.isGroup,
+                conversationKey = conversationKey ?: message.conversationKey,
+                text = message.text,
+            )
+        ) == null
     }
 
     /** A message that failed or was cancelled stays unknown, so its next notification counts again. */

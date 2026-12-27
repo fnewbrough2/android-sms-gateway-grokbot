@@ -11,6 +11,8 @@ import me.capcom.smsgateway.domain.MessageContent
 import me.capcom.smsgateway.domain.ProcessingState
 import me.capcom.smsgateway.modules.encryption.EncryptionService
 import me.capcom.smsgateway.modules.events.EventBus
+import me.capcom.smsgateway.modules.filter.MessageFacts
+import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
 import me.capcom.smsgateway.modules.messages.FakeMessagesDao
 import me.capcom.smsgateway.modules.messages.MessageStateService
 import me.capcom.smsgateway.modules.messages.MessagesSettings
@@ -49,6 +51,7 @@ internal class MmsSendProviderTest {
         phoneNormalizer: PhoneNormalizer,
         mmsSender: MmsSender,
         encryptionService: EncryptionService,
+        val echoGuard: OutboundEchoGuard = OutboundEchoGuard(),
     ) : MmsSendProvider(
         context,
         dao,
@@ -57,6 +60,7 @@ internal class MmsSendProviderTest {
         phoneNormalizer,
         mmsSender,
         encryptionService,
+        echoGuard,
     ) {
         val senderCalls = mutableListOf<SenderCall>()
 
@@ -166,6 +170,7 @@ internal class MmsSendProviderTest {
         assertEquals("m1", call.id)
         assertEquals(listOf("+79001234567", "+79001234568"), call.recipients)
         assertEquals(mmsContent(), call.content)
+        assertTrue(h.provider.echoGuard.isEcho(MessageFacts("+79001234568", text = "Subject\nBody")))
         // 1 + 1 attachment
         assertEquals(2, h.dao.storedMessage("m1")!!.partsCount)
         // RoundRobin: request id 1 over [0, 1] -> zero-based 1, persisted 1-based

@@ -24,25 +24,56 @@ class ConversationReplyRegistryTest {
         send = send,
     )
 
+    private fun find(key: String?, title: String?) =
+        (registry.find(key, title) as? ConversationReplyRegistry.Match.Found)?.handle
+
+    @Test
+    fun `a key that is gone never falls back to the title`() {
+        registry.put(handle("conv-other", "Family"))
+
+        assertNull(find("conv-family", "Family"))
+        assertEquals("conv-other", find(null, "Family")?.conversationKey)
+    }
+
+    @Test
+    fun `a title that two conversations share is ambiguous`() {
+        registry.put(handle("conv-1", "Family"))
+        registry.put(handle("conv-2", " family"))
+
+        assertEquals(ConversationReplyRegistry.Match.Ambiguous, registry.find(null, "Family"))
+        assertEquals("conv-1", find("conv-1", "Family")?.conversationKey)
+    }
+
+    @Test
+    fun `removing a dead handle keeps the one that replaced it`() {
+        val dead = handle("conv-family", "Family")
+        registry.put(dead)
+        registry.put(handle("conv-family", "Family"))
+
+        registry.remove(dead)
+
+        assertEquals(1, registry.size())
+    }
+
     @Test
     fun `a key finds the handle and a title matches ignoring case`() {
         registry.put(handle("conv-family", " Family "))
-        assertEquals("conv-family", registry.find("conv-family", null)?.conversationKey)
-        assertEquals("conv-family", registry.find(null, "family")?.conversationKey)
-        assertEquals("conv-family", registry.find("  conv-family  ", "Other")?.conversationKey)
-        assertNull(registry.find(null, "other"))
+        assertEquals("conv-family", find("conv-family", null)?.conversationKey)
+        assertEquals("conv-family", find(null, "family")?.conversationKey)
+        assertEquals("conv-family", find("  conv-family  ", "Other")?.conversationKey)
+        assertNull(find(null, "other"))
     }
 
     @Test
     fun `a removed notification and an expired handle are dropped`() {
         registry.put(handle("conv-family", "Family", notificationKey = "n-1"))
         registry.removeByNotificationKey("n-1")
-        assertNull(registry.find("conv-family", "Family"))
+        assertNull(find("conv-family", "Family"))
         assertEquals(0, registry.size())
 
         registry.put(handle("conv-trip", "Trip"))
         now += 1_001
-        assertNull(registry.find("conv-trip", "Trip"))
+        assertNull(find("conv-trip", "Trip"))
         assertEquals(0, registry.size())
     }
 
@@ -53,9 +84,9 @@ class ConversationReplyRegistryTest {
         registry.put(handle("b", "Two"))
         now += 10
         registry.put(handle("c", "Three"))
-        assertNull(registry.find("a", "One"))
-        assertEquals("b", registry.find("b", null)?.conversationKey)
-        assertEquals("c", registry.find(null, "three")?.conversationKey)
+        assertNull(find("a", "One"))
+        assertEquals("b", find("b", null)?.conversationKey)
+        assertEquals("c", find(null, "three")?.conversationKey)
         assertEquals(2, registry.size())
     }
 
@@ -67,7 +98,7 @@ class ConversationReplyRegistryTest {
             sent = text
             true
         })
-        val found = registry.find(null, "Family renamed")
+        val found = find(null, "Family renamed")
         assertTrue(found!!.send("On my way"))
         assertEquals("On my way", sent)
         assertEquals(1, registry.size())

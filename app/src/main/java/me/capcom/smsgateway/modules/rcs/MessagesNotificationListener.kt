@@ -51,7 +51,7 @@ class MessagesNotificationListener : NotificationListenerService() {
                 sbn.postTime,
                 key,
                 sbn.key,
-                NotificationReplies.sender(this, notification),
+                NotificationReplies.sender(applicationContext, notification),
             )
         } catch (e: Exception) {
             // An exception here would make Android disconnect the listener.

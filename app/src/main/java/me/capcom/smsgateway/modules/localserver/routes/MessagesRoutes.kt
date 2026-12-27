@@ -80,6 +80,7 @@ class MessagesRoutes(
             val status = when (result.httpStatus) {
                 200 -> HttpStatusCode.OK
                 400 -> HttpStatusCode.BadRequest
+                409 -> HttpStatusCode.Conflict
                 410 -> HttpStatusCode.Gone
                 else -> HttpStatusCode.InternalServerError
             }

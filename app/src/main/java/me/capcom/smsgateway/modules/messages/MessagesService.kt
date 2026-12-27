@@ -16,9 +16,7 @@ import me.capcom.smsgateway.data.dao.MessagesDao
 import me.capcom.smsgateway.data.entities.Message
 import me.capcom.smsgateway.data.entities.MessageWithRecipients
 import me.capcom.smsgateway.domain.EntitySource
-import me.capcom.smsgateway.domain.MessageContent
 import me.capcom.smsgateway.domain.ProcessingState
-import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
 import me.capcom.smsgateway.modules.health.domain.CheckResult
 import me.capcom.smsgateway.modules.health.domain.Status
 import me.capcom.smsgateway.modules.logs.LogsService
@@ -43,7 +41,6 @@ class MessagesService(
     private val machine: MessageStateService,
     private val logsService: LogsService,
     private val sendProviderFactory: SendMessageProviderFactory,
-    private val echoGuard: OutboundEchoGuard,
 ) {
     /**
      * Serializes the worker (KEEP/REPLACE) decisions made from the DB snapshot
@@ -120,7 +117,6 @@ class MessagesService(
             } catch (_: android.database.sqlite.SQLiteConstraintException) {
                 throw ConflictException()
             }
-            echoGuard.record(request.message.phoneNumbers, outboundText(request.message.content))
 
             val workHoursStart = if (priority < Message.PRIORITY_EXPEDITED) {
                 settings.nextWorkHoursStart()
@@ -150,15 +146,6 @@ class MessagesService(
 
             return message
         }
-    }
-
-    private fun outboundText(content: MessageContent): String? = when (content) {
-        is MessageContent.Text -> content.text
-        is MessageContent.Mms -> listOfNotNull(content.subject, content.text)
-            .joinToString("\n")
-            .ifBlank { null }
-
-        is MessageContent.Data -> null
     }
     //#endregion
 

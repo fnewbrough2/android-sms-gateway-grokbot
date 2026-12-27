@@ -5,6 +5,7 @@ import android.telephony.SmsManager
 import me.capcom.smsgateway.data.dao.MessagesDao
 import me.capcom.smsgateway.domain.MessageContent
 import me.capcom.smsgateway.modules.encryption.EncryptionService
+import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.messages.MessageStateService
 import me.capcom.smsgateway.modules.messages.data.StoredSendRequest
@@ -17,7 +18,8 @@ open class TextSendProvider(
     simSelector: SimSelector,
     phoneNormalizer: PhoneNormalizer,
     private val encryptionService: EncryptionService,
-) : BaseSmsSendProvider(context, dao, machine, logsService, simSelector, phoneNormalizer) {
+    echoGuard: OutboundEchoGuard,
+) : BaseSmsSendProvider(context, dao, machine, logsService, simSelector, phoneNormalizer, echoGuard) {
 
     override fun supports(content: MessageContent): Boolean = content is MessageContent.Text
 
@@ -33,7 +35,7 @@ open class TextSendProvider(
         val parts = smsManager.divideMessage(text)
 
         return if (parts.size > 1) {
-            SmsPayload(parts.size) { phoneNumber, sentIntent, deliveredIntent ->
+            SmsPayload(parts.size, text) { phoneNumber, sentIntent, deliveredIntent ->
                 smsManager.sendMultipartTextMessage(
                     phoneNumber,
                     null,
@@ -43,7 +45,7 @@ open class TextSendProvider(
                 )
             }
         } else {
-            SmsPayload(parts.size) { phoneNumber, sentIntent, deliveredIntent ->
+            SmsPayload(parts.size, text) { phoneNumber, sentIntent, deliveredIntent ->
                 smsManager.sendTextMessage(phoneNumber, null, text, sentIntent, deliveredIntent)
             }
         }

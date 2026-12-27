@@ -12,15 +12,18 @@ import me.capcom.smsgateway.data.dao.MessagesDao
 import me.capcom.smsgateway.domain.MessageContent
 import me.capcom.smsgateway.domain.ProcessingState
 import me.capcom.smsgateway.modules.events.EventBus
+import me.capcom.smsgateway.modules.filter.MessageFacts
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.LogsSettings
 import me.capcom.smsgateway.modules.logs.db.LogEntry
+import me.capcom.smsgateway.modules.filter.OutboundEchoGuard
 import me.capcom.smsgateway.modules.messages.FakeMessagesDao
 import me.capcom.smsgateway.modules.messages.MessageStateService
 import me.capcom.smsgateway.modules.messages.MessagesSettings
 import me.capcom.smsgateway.modules.messages.data.StoredSendRequest
 import me.capcom.smsgateway.modules.messages.events.MessageStateChangedEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -47,7 +50,8 @@ internal class BaseSmsSendProviderTest {
         logsService: LogsService,
         simSelector: SimSelector,
         phoneNormalizer: PhoneNormalizer,
-    ) : BaseSmsSendProvider(context, dao, machine, logsService, simSelector, phoneNormalizer) {
+        val echoGuard: OutboundEchoGuard = OutboundEchoGuard(),
+    ) : BaseSmsSendProvider(context, dao, machine, logsService, simSelector, phoneNormalizer, echoGuard) {
         val smsManagerCalls = mutableListOf<Int?>()
         val buildPayloadCalls = mutableListOf<StoredSendRequest>()
         val sendCalls = mutableListOf<String>()
@@ -68,7 +72,7 @@ internal class BaseSmsSendProviderTest {
 
         override suspend fun buildPayload(request: StoredSendRequest, smsManager: SmsManager): SmsPayload {
             buildPayloadCalls += request
-            return SmsPayload(2) { phoneNumber, _, _ -> sendCalls += phoneNumber }
+            return SmsPayload(2, "Decrypted text") { phoneNumber, _, _ -> sendCalls += phoneNumber }
         }
     }
 
@@ -116,6 +120,18 @@ internal class BaseSmsSendProviderTest {
                 "+79001234568" to ProcessingState.Pending,
             ),
         )
+    }
+
+    @Test
+    fun sentTextIsRememberedAsAnEchoFromThatMoment() = runTest {
+        val h = harness()
+        h.dao.seed("m1", seedRecipients = listOf("+79001234567" to ProcessingState.Pending))
+        val facts = MessageFacts("+79001234567", text = "decrypted text")
+        assertFalse(h.provider.echoGuard.isEcho(facts))
+
+        h.provider.send(h.request())
+
+        assertTrue(h.provider.echoGuard.isEcho(facts))
     }
 
     @Test
