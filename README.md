@@ -207,6 +207,12 @@ For a download address, the same limits apply, and only `https://` is allowed, a
 
 `authMode` is `hmac-sha256` or `bearer`. An empty `allowedSenders` allows everyone. `routes` and `filters.rules` are optional. `bot` is the bot's `id`. Leave `routes` or `filters` out and an older file still imports. The keys go into a second file, `{"atlas": "whk_…"}`.
 
+A bot can have these optional fields. Without them, a new bot gets the default and a bot on the phone keeps its setting:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `autoReplyEnabled` | `false` | [Types the reply in the bot's answer into the conversation](docs/MMS.md#in-the-bots-answer) |
+
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 
@@ -296,6 +302,8 @@ A failed delivery is repeated after 5 s, 10 s, 20 s and so on, up to 6 hours apa
 **Local server** offers the same API on port 8080 of the phone. It is off by default. While the phone sleeps, it may answer late. Turn it on in **Settings > Advanced**. The addresses and the login are under "Local Server…" there. Android 17 needs a permission for that and asks for it when the gateway starts. It is worded as access to "nearby devices". The API is described in the app's own `/docs` page. New fields for webhooks are `authMode` and `secret`, which is never returned.
 
 **MCP.** [mcp/README.md](mcp/README.md) is a Python server for Cursor, Claude Desktop, Claude Code, and other MCP clients. It sends SMS and MMS through the Cloud Server or the Local Server and reads delivery status. The login stays in environment variables.
+
+**Replies in the bot's answer.** A bot with **Let this bot reply** turned on can answer a webhook with `{"reply": "text"}`. The phone types the text into the conversation that the message came from, also in Cloud mode and in RCS and MMS groups. It is off by default. See [MMS](docs/MMS.md#in-the-bots-answer).
 
 `POST /messages/reply` (and `POST /message/reply`) types a reply into the RCS or MMS notification that is still on screen, using the `conversationKey` or `conversationTitle` from the webhook. The scope is `messages:send`. If that notification is gone, a `phoneNumber` on the request is sent as a normal SMS. A group with no open reply and no number returns HTTP 410. A title that fits several open conversations returns HTTP 409. See [MMS](docs/MMS.md#replying-into-an-rcs-or-mms-group).
 

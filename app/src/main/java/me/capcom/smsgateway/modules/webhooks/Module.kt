@@ -1,6 +1,7 @@
 package me.capcom.smsgateway.modules.webhooks
 
 import me.capcom.smsgateway.modules.webhooks.db.WebhookQueueRepository
+import me.capcom.smsgateway.modules.webhooks.delivery.AutoReplyService
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookCredentials
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookDeliveryService
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookSender
@@ -15,6 +16,7 @@ val webhooksModule = module {
     singleOf(::WebhookPayloadStorage)
     single { WebhookSender() }
     singleOf(::WebhookCredentials)
+    singleOf(::AutoReplyService)
     singleOf(::WebhookDeliveryService)
     viewModelOf(::WebhookQueueViewModel)
 }

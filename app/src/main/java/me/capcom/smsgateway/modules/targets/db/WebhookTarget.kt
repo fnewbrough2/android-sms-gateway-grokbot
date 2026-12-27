@@ -28,6 +28,9 @@ data class WebhookTarget(
     val createdAt: Long,
     /** Id of the bot in the config file it was imported from, so the next import finds it again. */
     val configId: String? = null,
+    /** A reply in the bot's 2xx answer is typed into the conversation. Off until the user turns it on. */
+    @ColumnInfo(defaultValue = "0")
+    val autoReplyEnabled: Boolean = false,
 ) {
     /** A bot without rules only gets messages when it is the default. */
     val hasRules: Boolean

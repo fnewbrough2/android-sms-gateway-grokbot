@@ -40,6 +40,7 @@ data class ConfigBot(
     val enabled: Boolean?,
     val isDefault: Boolean?,
     val secret: ConfigSecret?,
+    val autoReplyEnabled: Boolean? = null,
 )
 
 /** @property value null when the bot has to have no prefix */

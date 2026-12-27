@@ -33,6 +33,7 @@ class WebhookDeliveryService(
     private val sender: WebhookSender,
     private val settings: WebhooksSettings,
     private val logs: LogsService,
+    private val autoReplies: AutoReplyService,
 ) {
     private val processing = Mutex()
 
@@ -139,9 +140,10 @@ class WebhookDeliveryService(
             val isPaused = withContext(NonCancellable) {
                 if (!repository.startProcessing(item.id)) return@withContext false
 
-                val result = deliver(item)
+                val (json, result) = deliver(item)
                 val nextAttempt = repository.recordResult(item.id, result, settings.retryCount)
                 logResult(item, result, nextAttempt)
+                if (json != null) autoReplies.onDelivered(json, item.id, result)
                 pauseIfDown(destination, result)
             }
             if (isPaused) return
@@ -161,14 +163,15 @@ class WebhookDeliveryService(
         return true
     }
 
-    private fun deliver(item: WebhookQueueEntity): DeliveryResult {
+    /** @return the body, or null when it could not be read, and the outcome */
+    private fun deliver(item: WebhookQueueEntity): Pair<String?, DeliveryResult> {
         val body = try {
             payloads.read(item.payload)
         } catch (e: Exception) {
-            return DeliveryResult(null, 0, "The stored payload can't be read: $e")
-        } ?: return DeliveryResult(null, 0, "The stored payload is gone", retryable = false)
+            return null to DeliveryResult(null, 0, "The stored payload can't be read: $e")
+        } ?: return null to DeliveryResult(null, 0, "The stored payload is gone", retryable = false)
 
-        return send(
+        return body to send(
             WebhookDestination(item.targetId, item.webhookId, item.targetName, item.url),
             body,
             item.id
@@ -188,6 +191,7 @@ class WebhookDeliveryService(
                     secret = resolved.secret,
                     body = json.toByteArray(Charsets.UTF_8),
                     deliveryId = deliveryId,
+                    readsResponse = resolved.acceptsReply,
                 )
             )
         }

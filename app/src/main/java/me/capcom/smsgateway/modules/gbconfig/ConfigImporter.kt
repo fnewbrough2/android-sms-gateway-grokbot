@@ -45,6 +45,7 @@ class ConfigImporter(
                 authMode = bot.authMode ?: base.authMode,
                 enabled = bot.enabled ?: base.enabled,
                 isDefault = if (newDefault != null) bot === newDefault else bot.isDefault ?: base.isDefault,
+                autoReplyEnabled = bot.autoReplyEnabled ?: base.autoReplyEnabled,
             )
             PlannedBot(current, result, bot.secret, current != null && targets.hasSecret(current.id))
         }

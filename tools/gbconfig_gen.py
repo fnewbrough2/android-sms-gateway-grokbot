@@ -63,6 +63,7 @@ FILTER_LABEL_MAX = 80
 ITERATIONS_RANGE = (100_000, 2_000_000)
 DEDUP_WINDOW_RANGE = (10, 600)
 AUTH_MODES = ("hmac-sha256", "bearer")
+BOT_FLAGS = ("autoReplyEnabled",)
 
 MIN_PASSPHRASE = 12
 PASSPHRASE_ENV = "GBCONFIG_PASSPHRASE"
@@ -199,6 +200,8 @@ def _validate_bot(bot, path):
     secret = _text(bot, "secret", path)
     if secret and not re.fullmatch(r"[!-~]+", secret):
         raise ConfigError(f"{path}secret can only have printable ASCII characters without spaces")
+    for name in BOT_FLAGS:
+        _typed(bot, name, path, bool, "true or false")
 
 
 def _looks_like_phone(value):

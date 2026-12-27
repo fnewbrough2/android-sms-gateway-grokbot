@@ -93,6 +93,21 @@ class ConfigImporterTest {
     }
 
     @Test
+    fun `a bot replies only after the file or the user turned it on`() {
+        fun atlas(option: String) =
+            """{"id": "atlas", "name": "Atlas", "webhookUrl": "https://example.com/1"$option}"""
+
+        import(atlas(""))
+        assertFalse(named("Atlas").autoReplyEnabled)
+
+        import(atlas(""", "autoReplyEnabled": true"""))
+        assertTrue(named("Atlas").autoReplyEnabled)
+
+        import(atlas(""))
+        assertTrue("a file that doesn't mention it changes nothing", named("Atlas").autoReplyEnabled)
+    }
+
+    @Test
     fun `the id finds a bot again after its name and prefix changed`() {
         import("""{"id": "atlas", "name": "Atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/1", "secret": "whk_1"}""")
         val before = targets.getAll().single()

@@ -83,6 +83,10 @@
         "secret": {
           "type": ["string", "null"],
           "description": "Webhook key. Empty or null keeps the key already on the phone. The app strips a pasted Authorization/Bearer prefix, then requires printable ASCII without spaces (U+0021 through U+007E)."
+        },
+        "autoReplyEnabled": {
+          "type": ["boolean", "null"],
+          "description": "When true, a reply in the bot's 2xx JSON answer is typed into the conversation. Null or absent keeps the phone's setting. A new bot starts with false."
         }
       }
     },

@@ -332,6 +332,9 @@
     <string name="target_max_body">Largest request in KB</string>
     <string name="target_max_body_hint">Bigger MMS are sent without their largest attachments</string>
     <string name="target_max_body_error">Enter a number from 16 to 51200</string>
+    <string name="target_options">Options</string>
+    <string name="target_auto_reply">Let this bot reply</string>
+    <string name="target_auto_reply_hint">When the bot answers a message with {\"reply\": \"text\"}, the text is typed into the same conversation, also in RCS and MMS groups. It works while the notification is on screen, for up to 30 minutes. Nobody checks the text first.</string>
     <string name="target_delete">Delete bot</string>
     <string name="target_delete_confirm">Delete %1$s? Its key is removed from this phone.</string>
 

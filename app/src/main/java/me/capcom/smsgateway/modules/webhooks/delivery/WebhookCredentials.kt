@@ -16,8 +16,13 @@ data class WebhookDestination(
 )
 
 sealed class ResolvedDestination {
-    data class Ready(val url: String, val mode: WebhookAuthMode, val secret: String) :
-        ResolvedDestination()
+    data class Ready(
+        val url: String,
+        val mode: WebhookAuthMode,
+        val secret: String,
+        /** The user lets this bot answer into the conversation. */
+        val acceptsReply: Boolean = false,
+    ) : ResolvedDestination()
 
     /** @param retryable false when the destination is gone and only the user can bring it back. */
     data class Unavailable(val reason: String, val retryable: Boolean) : ResolvedDestination()
@@ -49,7 +54,7 @@ class WebhookCredentials(
         }
         val secret = secrets.get(SecretStore.target(target.id))
             ?: return ResolvedDestination.Unavailable(NO_SECRET, true)
-        return ResolvedDestination.Ready(target.url, target.authMode, secret)
+        return ResolvedDestination.Ready(target.url, target.authMode, secret, target.autoReplyEnabled)
     }
 
     private fun forWebhook(webhook: WebHook): ResolvedDestination {

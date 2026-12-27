@@ -171,6 +171,7 @@ object GbConfigReader {
                     fail("${path}secret can only have printable ASCII characters without spaces")
                 }
             },
+            autoReplyEnabled = json.flag("autoReplyEnabled", path),
         )
     }
 

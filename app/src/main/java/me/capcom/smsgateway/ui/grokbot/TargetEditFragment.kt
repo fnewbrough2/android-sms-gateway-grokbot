@@ -88,6 +88,7 @@ class TargetEditFragment : Fragment() {
         editSenders.showLines(target.senders)
         editMaxBody.setText((target.maxBodyBytes / 1024).toString())
         eventBoxes.forEach { (event, box) -> box.isChecked = event.value in target.events }
+        switchAutoReply.isChecked = target.autoReplyEnabled
     }
 
     private fun save(): Boolean {
@@ -107,6 +108,7 @@ class TargetEditFragment : Fragment() {
                     senders = binding.editSenders.lines(),
                     maxBodyBytes = maxBodyKb * 1024,
                     events = eventBoxes.filterValues { it.isChecked }.keys.map { it.value },
+                    autoReplyEnabled = binding.switchAutoReply.isChecked,
                 ),
                 form.secret
             )

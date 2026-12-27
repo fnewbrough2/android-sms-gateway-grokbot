@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
+import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.db.WebhookStatus
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
 import org.junit.Assert.assertEquals
@@ -94,7 +95,36 @@ class AppDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `bots of 1_2 are upgraded with every new option off`() {
+        createDatabase(V1_2) {
+            execSQL(
+                "INSERT INTO webhook_target (id, name, url, authMode, enabled, isDefault, senders, " +
+                        "prefixes, keywords, events, maxBodyBytes, createdAt, configId) VALUES " +
+                        "('iris', 'Iris', 'https://example.com', 'BEARER', 1, 1, '[]', '[\"Iris:\"]', " +
+                        "'[]', '[\"sms:received\"]', 65536, 1, 'iris')"
+            )
+        }
+
+        val database = AppDatabase.getDatabase(context)
+        try {
+            assertEquals(
+                WebhookTarget(
+                    id = "iris", name = "Iris", url = "https://example.com",
+                    authMode = WebhookAuthMode.BEARER, enabled = true, isDefault = true,
+                    senders = emptyList(), prefixes = listOf("Iris:"), keywords = emptyList(),
+                    events = listOf("sms:received"), maxBodyBytes = 65536, createdAt = 1,
+                    configId = "iris", autoReplyEnabled = false,
+                ),
+                database.webhookTargetsDao().getAll().single()
+            )
+        } finally {
+            database.close()
+        }
+    }
+
     private companion object {
+        const val V1_2 = 29
         const val UPSTREAM = 25
         const val FIRST_WITH_BOTS = 26
     }

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "bots": [
+    {
+      "id": "atlas",
+      "name": "Atlas",
+      "prefix": "atlas:",
+      "webhookUrl": "https://example.com/hooks/atlas",
+      "authMode": "hmac-sha256",
+      "autoReplyEnabled": true
+    },
+    {
+      "id": "juno",
+      "name": "Juno",
+      "webhookUrl": "https://example.com/hooks/juno",
+      "autoReplyEnabled": null
+    }
+  ]
+}

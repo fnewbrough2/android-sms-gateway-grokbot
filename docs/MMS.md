@@ -381,7 +381,29 @@ The inbound webhook for that message includes:
 
 These fields are added only when the app has them. Older fields (`sender`, `message`, `isGroup`, `groupName`, and the rest) stay as they are. The request is still signed with HMAC-SHA256 over the exact body.
 
-Reply with the local server (Settings > Advanced). Cloud mode does not carry this call, because the reply has to be typed into the notification on the phone.
+There are two ways to reply. In both, the reply is typed into the notification on the phone.
+
+### In the bot's answer
+
+This works in every mode, also with only the Cloud server on. Turn on **Let this bot reply** in the bot's settings, or set `"autoReplyEnabled": true` in the config file. It is off by default. The bot then answers the webhook request itself with a 2xx status and JSON:
+
+```json
+{ "reply": "On my way" }
+```
+
+```json
+{ "reply": { "text": "On my way", "smsFallback": true } }
+```
+
+- The text goes into the conversation that the message came from. The bot can't choose another conversation or number.
+- `smsFallback` is optional. With `true`, the text is sent as an SMS to the sender when the conversation has no open reply, for example because the message was a plain SMS. That never happens in a group, or for a sender without a phone number.
+- The answer can have up to 16 KB, and the text up to 4000 characters. Every other answer is ignored: another status, no JSON, an empty reply, or a larger body.
+- A reply is tried once. The log in the app says whether it was sent, without its text.
+- The bot has to answer the request it got, within its time limit of 30 seconds. An answer that comes later needs the Local Server call below.
+
+### With the Local Server
+
+Reply with the local server (Settings > Advanced). Cloud mode does not carry this call.
 
 ```sh
 curl -u "<user>:<pass>" -H 'Content-Type: application/json' \
