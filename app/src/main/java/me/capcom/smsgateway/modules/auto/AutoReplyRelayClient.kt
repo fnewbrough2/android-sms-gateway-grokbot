@@ -3,6 +3,7 @@ package me.capcom.smsgateway.modules.auto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -56,7 +57,7 @@ class AutoReplyRelayClient(
         secret: String,
         isCurrent: () -> Boolean = { true },
     ): RelayPollResult {
-        if (!CONVERSATION_ID.matches(conversationId)) return RelayPollResult.Failed(RelayFailure.Failed)
+        if (!isConversationId(conversationId)) return RelayPollResult.Failed(RelayFailure.Failed)
         val base = baseUrl.trim().trimEnd('/')
         val started = clock()
         var attempt = 0
@@ -81,13 +82,16 @@ class AutoReplyRelayClient(
     }
 
     private fun once(base: String, conversationId: String, secret: String): Attempt {
+        val url = "$base/v1/replies/$conversationId"
+        // The signature covers the path the server receives, including a prefix in front of /v1.
+        val path = url.toHttpUrlOrNull()?.encodedPath ?: return Attempt.Trouble
         val timestamp = (clock() / 1000).toString()
         val headers = mapOf(
             AutoReplyRelay.HEADER_TIMESTAMP to timestamp,
-            AutoReplyRelay.HEADER_SIGNATURE to AutoReplyRelay.signature(secret, timestamp, conversationId),
+            AutoReplyRelay.HEADER_SIGNATURE to AutoReplyRelay.signature(secret, timestamp, path),
         )
         val response = try {
-            transport.get("$base/v1/replies/$conversationId", headers)
+            transport.get(url, headers)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -139,8 +143,11 @@ class AutoReplyRelayClient(
         const val INTERVAL_MS = 2_000L
         const val TIMEOUT_MS = 60_000L
         const val MAX_ATTEMPTS = 30
-        private val CONVERSATION_ID = Regex("[A-Za-z0-9-]{1,80}")
+        /** Same shape the reply relay accepts. */
+        val CONVERSATION_ID = Regex("^[A-Za-z0-9_-]{8,64}$")
         const val MAX_BODY_BYTES = 128 * 1024
+
+        fun isConversationId(value: String): Boolean = CONVERSATION_ID.matches(value)
     }
 }
 

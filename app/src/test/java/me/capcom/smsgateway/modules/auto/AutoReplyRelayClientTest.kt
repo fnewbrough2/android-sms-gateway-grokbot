@@ -26,7 +26,8 @@ class AutoReplyRelayTest {
     fun `signature matches the golden vector`() {
         val timestamp = "1700000000"
         val conversationId = "11111111-1111-1111-1111-111111111111"
-        val canonical = AutoReplyRelay.canonical(timestamp, conversationId)
+        val path = "/v1/replies/$conversationId"
+        val canonical = AutoReplyRelay.canonical(timestamp, path)
         assertEquals(
             "1700000000.GET./v1/replies/11111111-1111-1111-1111-111111111111." +
                     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -37,8 +38,13 @@ class AutoReplyRelayTest {
             .doFinal(canonical.toByteArray())
             .joinToString("") { "%02x".format(it) }
         assertEquals("2f7f05e63f398555686d2c2f9cd0716019dfaf412657242e90bd0fe728472826", expected)
-        assertEquals("sha256=$expected", AutoReplyRelay.signature("relay-secret", timestamp, conversationId))
-        assertFalse(AutoReplyRelay.signature("relay-secret", timestamp, conversationId).contains("relay-secret"))
+        assertEquals("sha256=$expected", AutoReplyRelay.signature("relay-secret", timestamp, path))
+        val prefixed = "/relay/v1/replies/$conversationId"
+        assertFalse(
+            AutoReplyRelay.signature("relay-secret", timestamp, prefixed)
+                == AutoReplyRelay.signature("relay-secret", timestamp, path)
+        )
+        assertFalse(AutoReplyRelay.signature("relay-secret", timestamp, path).contains("relay-secret"))
     }
 }
 
@@ -77,7 +83,7 @@ class AutoReplyRelayClientTest {
         assertEquals("https://example.com/reply-relay/v1/replies/$conversationId", calls[0].first)
         assertEquals("1700000000", calls[0].second[AutoReplyRelay.HEADER_TIMESTAMP])
         assertEquals(
-            "sha256=2f7f05e63f398555686d2c2f9cd0716019dfaf412657242e90bd0fe728472826",
+            AutoReplyRelay.signature("relay-secret", "1700000000", "/reply-relay/v1/replies/$conversationId"),
             calls[0].second[AutoReplyRelay.HEADER_SIGNATURE],
         )
         assertFalse(calls[0].second.values.any { it.contains("relay-secret") })
@@ -143,6 +149,28 @@ class AutoReplyRelayClientTest {
     }
 
     @Test
+    fun `a root relay still signs the unprefixed path`() {
+        script += RelayHttpResponse(200, """{"text":"Hi","conversationId":"$conversationId","botId":"a","botName":"A"}""")
+        val result = runBlocking {
+            client.poll("https://example.com/", conversationId, "relay-secret")
+        }
+        assertTrue(result is RelayPollResult.Ready)
+        assertEquals(
+            "sha256=2f7f05e63f398555686d2c2f9cd0716019dfaf412657242e90bd0fe728472826",
+            calls.last().second[AutoReplyRelay.HEADER_SIGNATURE],
+        )
+    }
+
+    @Test
+    fun `a conversation id the relay would refuse is not requested`() {
+        val result = runBlocking { client.poll("https://example.com", "short", "relay-secret") }
+        assertEquals(RelayPollResult.Failed(RelayFailure.Failed), result)
+        assertTrue(calls.isEmpty())
+        assertFalse(AutoReplyRelayClient.isConversationId("has space"))
+        assertTrue(AutoReplyRelayClient.isConversationId(conversationId))
+    }
+
+    @Test
     fun `network errors are retried and then fail`() {
         repeat(AutoReplyRelayClient.MAX_ATTEMPTS) { script += RelayHttpResponse(null, null) }
         val result = poll() as RelayPollResult.Failed
@@ -181,7 +209,7 @@ class OkHttpRelayTransportTest {
         assertEquals("GET", request.method)
         assertEquals("1700000000", request.headers[AutoReplyRelay.HEADER_TIMESTAMP])
         assertEquals(
-            AutoReplyRelay.signature("relay-secret", "1700000000", conversationId),
+            AutoReplyRelay.signature("relay-secret", "1700000000", request.url.encodedPath),
             request.headers[AutoReplyRelay.HEADER_SIGNATURE],
         )
         assertEquals("Hello", result.reply.text)

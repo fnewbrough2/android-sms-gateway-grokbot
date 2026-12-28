@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
@@ -31,7 +33,7 @@ class AutoVoiceChat(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessions = ConcurrentHashMap<String, Session>()
-    private val jobs = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    private val jobs = ConcurrentHashMap<String, Job>()
     private val watcher = CarConnectionWatcher(context.applicationContext, ::onCarDisconnected)
 
     @Volatile
@@ -89,27 +91,39 @@ class AutoVoiceChat(
         }
     }
 
-    /** Shows the driver's words immediately and returns the generation the poll must match. */
-    fun appendUser(botId: String, conversationId: String, transcript: String): Long? {
-        val session = sessions[botId] ?: return null
-        if (session.conversationId != conversationId) return null
+    /**
+     * Shows the driver's words on the card at once, then sends the webhook and polls the relay
+     * on this chat's own scope. Each spoken turn gets a new conversation id. The card keeps the
+     * earlier lines. Returns before that work finishes, so a broadcast receiver must not wait for it.
+     */
+    fun submitReply(botId: String, transcript: String) {
+        val text = transcript.trim()
+        if (text.isEmpty() || !accepting) return
+        val session = sessions[botId] ?: return
+        val conversationId = newConversationId()
         val generation = synchronized(session) {
-            session.lines += AutoVoiceLine(false, transcript, System.currentTimeMillis())
+            session.conversationId = conversationId
+            session.lines += AutoVoiceLine(false, text, System.currentTimeMillis())
             session.generation += 1
             session.generation
         }
-        jobs[botId]?.cancel()
+        jobs.remove(botId)?.cancel()
         post(session, announce = false)
-        return generation
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val mine = coroutineContext[Job] ?: return@launch
+            try {
+                deliver(botId, conversationId, text, generation)
+            } finally {
+                jobs.remove(botId, mine)
+            }
+        }
+        jobs[botId] = job
+        job.start()
     }
 
-    suspend fun deliver(botId: String, conversationId: String, transcript: String, generation: Long) {
-        val job = coroutineContext[kotlinx.coroutines.Job] ?: return
+    private suspend fun deliver(botId: String, conversationId: String, transcript: String, generation: Long) {
         if (!current(botId, conversationId, generation)) return
-        val replaced = jobs.put(botId, job)
-        if (replaced != null && replaced !== job) replaced.cancel()
         try {
-            if (!current(botId, conversationId, generation)) return
             val bot = targets.get(botId) ?: return status(botId, conversationId, generation, RelayFailure.Failed)
             val sent = withContext(Dispatchers.IO) { webhook.send(bot, conversationId, transcript) }
             if (!current(botId, conversationId, generation)) return
@@ -128,8 +142,6 @@ class AutoVoiceChat(
             throw e
         } catch (e: Exception) {
             status(botId, conversationId, generation, RelayFailure.Failed)
-        } finally {
-            jobs.remove(botId, job)
         }
     }
 
@@ -143,8 +155,9 @@ class AutoVoiceChat(
 
     fun onCarDisconnected() {
         accepting = false
-        scope.coroutineContext.cancelChildren()
+        jobs.values.forEach { it.cancel() }
         jobs.clear()
+        scope.coroutineContext.cancelChildren()
         val ids = synchronized(sessions) { sessions.keys.toList().also { sessions.clear() } }
         val stored = settings.activeBotIds()
         settings.clearBots()
@@ -206,8 +219,16 @@ class AutoVoiceChat(
         )
     }
 
+    private fun newConversationId(): String {
+        repeat(4) {
+            val id = UUID.randomUUID().toString()
+            if (AutoReplyRelayClient.isConversationId(id)) return id
+        }
+        return UUID.randomUUID().toString().replace("-", "").take(32)
+    }
+
     private class Session(
-        val conversationId: String,
+        var conversationId: String,
         val botId: String,
         val displayName: String,
         val portrait: Bitmap?,

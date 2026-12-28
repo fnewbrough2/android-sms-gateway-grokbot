@@ -4,16 +4,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.RemoteInput
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
 /**
  * Receives the Reply and Mark-as-read actions from an Android Auto voice card.
  * Not exported: only this app's explicit PendingIntents can start it.
+ *
+ * It returns immediately. The webhook and the relay poll run on [AutoVoiceChat]'s own scope.
+ * Holding [goAsync] open for that poll would pass Android's broadcast limit and kill the app.
  */
 class AutoReplyReceiver : BroadcastReceiver(), KoinComponent {
     private val chat: AutoVoiceChat by inject()
@@ -29,18 +28,8 @@ class AutoReplyReceiver : BroadcastReceiver(), KoinComponent {
                     ?.trim()
                     .orEmpty()
                 val botId = intent.getStringExtra(EXTRA_BOT_ID) ?: return
-                val conversationId = intent.getStringExtra(EXTRA_CONVERSATION_ID) ?: return
                 if (transcript.isEmpty()) return
-                // The card has to show the words now, or Android Auto keeps its spinner.
-                val generation = chat.appendUser(botId, conversationId, transcript) ?: return
-                val pending = goAsync()
-                scope.launch {
-                    try {
-                        chat.deliver(botId, conversationId, transcript, generation)
-                    } finally {
-                        pending.finish()
-                    }
-                }
+                chat.submitReply(botId, transcript)
             }
         }
     }
@@ -50,7 +39,5 @@ class AutoReplyReceiver : BroadcastReceiver(), KoinComponent {
         const val ACTION_MARK_AS_READ = "me.capcom.smsgateway.action.AUTO_VOICE_READ"
         const val EXTRA_BOT_ID = "botId"
         const val EXTRA_CONVERSATION_ID = "conversationId"
-
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }
