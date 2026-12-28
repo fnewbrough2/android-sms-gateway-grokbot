@@ -6,10 +6,17 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
 import android.database.MatrixCursor
+import android.graphics.Color
 import android.net.Uri
 import android.provider.ContactsContract
 import android.provider.Settings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import me.capcom.smsgateway.modules.avatars.BotAvatars
 import me.capcom.smsgateway.modules.filter.FilterRules
 import me.capcom.smsgateway.modules.filter.FilterSettings
 import me.capcom.smsgateway.modules.gateway.CloudMonitor
@@ -25,6 +32,7 @@ import me.capcom.smsgateway.modules.receiver.dedup.MessageChannel
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookDeliveryService
 import me.capcom.smsgateway.testing.GatewayRule
+import me.capcom.smsgateway.testing.Pictures
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.RecordedRequest
@@ -33,6 +41,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -238,6 +247,52 @@ class AutoStatusLibraryTest {
         receive("two", sender = "+15555550101")
 
         assertEquals(setOf("Ada Example", "Unknown sender"), entries(AutoTab.Recent).map { it.title }.toSet())
+    }
+
+    @Test
+    fun `bots and their messages have a portrait, and nothing else does`() {
+        val avatars = gateway.get<BotAvatars>()
+        val atlas = gateway.addTarget("/atlas") { copy(name = "Atlas", prefixes = listOf("atlas:")) }
+        val number = gateway.addTarget("/x") { copy(name = "+1 555 555 0177", prefixes = listOf("x:")) }
+        avatars.set(atlas.id, Pictures.avatar(Color.RED))
+        gateway.get<FilterSettings>().rules = FilterRules(blockedKeywords = listOf("sale"))
+        val now = System.currentTimeMillis()
+        receive("atlas: hi", time = now - 1_000)
+        receive("x: hi", time = now - 2_000)
+        receive("atlas: sale", time = now - 3_000)
+
+        val picture = avatars.getAll().getValue(atlas.id)
+        // The number is not even shown as an initial.
+        val initials = avatars.initials("Bot 2", number.id)
+        assertEquals(listOf(picture, initials), entries(AutoTab.Bots).map { it.portrait })
+        assertEquals(listOf(picture, initials, null), entries(AutoTab.Recent).map { it.portrait })
+        assertTrue(entries(AutoTab.Status).all { it.portrait == null })
+        assertSame(picture, runBlocking { library.entry("bots/${atlas.id}") }!!.portrait)
+    }
+
+    @Test
+    fun `a message to a bot that is gone or not clear never gets the picture of another one`() {
+        val avatars = gateway.get<BotAvatars>()
+        val old = gateway.addTarget("/old") { copy(name = "Atlas") }
+        receive("hi")
+        gateway.get<WebhookTargetsService>().delete(old.id)
+        val initials = avatars.initials("Atlas", "Atlas")
+        assertSame(initials, entries(AutoTab.Recent).single().portrait)
+
+        repeat(2) { avatars.set(gateway.addTarget("/$it") { copy(name = "Atlas") }.id, Pictures.avatar(Color.RED)) }
+        assertSame(initials, entries(AutoTab.Recent).single().portrait)
+        assertEquals(1, entries(AutoTab.Recent).size)
+    }
+
+    @Test
+    fun `a new picture refreshes the car`() = runBlocking {
+        val atlas = gateway.addTarget("/atlas")
+        val change = async(Dispatchers.Default) { withTimeout(5_000) { library.changes.first() } }
+        while (!change.isCompleted) {
+            gateway.get<BotAvatars>().set(atlas.id, Pictures.avatar(Color.RED))
+            delay(20)
+        }
+        change.await()
     }
 
     @Test

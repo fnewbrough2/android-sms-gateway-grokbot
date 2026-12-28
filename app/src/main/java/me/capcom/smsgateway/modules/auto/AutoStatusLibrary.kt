@@ -1,6 +1,7 @@
 package me.capcom.smsgateway.modules.auto
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Build
 import android.text.format.DateUtils
 import androidx.annotation.PluralsRes
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.data.AppDatabase
+import me.capcom.smsgateway.modules.avatars.BotAvatars
 import me.capcom.smsgateway.modules.gateway.CloudMonitor
 import me.capcom.smsgateway.modules.gateway.CloudMonitor.Connection
 import me.capcom.smsgateway.modules.gateway.GatewaySettings
@@ -22,6 +24,7 @@ import me.capcom.smsgateway.modules.rcs.RcsMonitor
 import me.capcom.smsgateway.modules.rcs.RcsSettings
 import me.capcom.smsgateway.modules.rcs.SenderResolver
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
+import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.db.WebhookQueueRepository
 import me.capcom.smsgateway.modules.webhooks.delivery.DeliveryBudget
 import me.capcom.smsgateway.ui.adapters.MessageTraceText
@@ -30,8 +33,15 @@ import me.capcom.smsgateway.ui.adapters.MessageTraceText
  * One line in the car.
  *
  * @property speech one sentence that is read aloud when the line is tapped
+ * @property portrait of the bot that the line is about, or its initials
  */
-data class AutoEntry(val id: String, val title: String, val subtitle: String, val speech: String)
+data class AutoEntry(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val speech: String,
+    val portrait: Bitmap? = null,
+)
 
 enum class AutoTab(val id: String) {
     Status("status"),
@@ -55,12 +65,13 @@ class AutoStatusLibrary(
     private val queue: WebhookQueueRepository,
     private val incoming: IncomingMessagesRepository,
     private val contacts: SenderResolver,
+    private val avatars: BotAvatars,
 ) {
     /** Emits when an entry may look different. */
     val changes: Flow<Unit>
         get() = merge(
             database.invalidationTracker
-                .createFlow("webhook_target", "webhook_queue", "incoming_messages", emitInitialState = false)
+                .createFlow("webhook_target", "bot_avatar", "webhook_queue", "incoming_messages", emitInitialState = false)
                 .map { },
             cloud.connection.drop(1).map { },
         )
@@ -138,8 +149,10 @@ class AutoStatusLibrary(
 
     private suspend fun bots(now: Long): List<AutoEntry> {
         val activity = queue.getBotActivity(since = now - DateUtils.DAY_IN_MILLIS).associateBy { it.targetId }
+        val pictures = avatars.getAll()
         return targets.getAll().mapIndexed { index, bot ->
-            val name = SafeName.of(bot.name) ?: string(R.string.auto_bot_unnamed, index + 1)
+            val name = shownName(bot, index)
+            val portrait = pictures[bot.id] ?: avatars.initials(name, bot.id)
             val state = string(if (bot.enabled) R.string.auto_bot_on else R.string.auto_bot_off)
             val last = activity[bot.id]
             val id = "${AutoTab.Bots.id}/${bot.id}"
@@ -148,6 +161,7 @@ class AutoStatusLibrary(
                 name,
                 join(state, string(R.string.auto_bot_idle)),
                 string(if (bot.enabled) R.string.auto_say_bot_on_idle else R.string.auto_say_bot_off_idle, name),
+                portrait,
             )
 
             val deliveries = plural(R.plurals.auto_bot_deliveries, last.delivered)
@@ -160,20 +174,34 @@ class AutoStatusLibrary(
                     if (bot.enabled) R.string.auto_say_bot_on else R.string.auto_say_bot_off,
                     name, deliveries, time
                 ),
+                portrait,
             )
         }.ifEmpty { listOf(empty(AutoTab.Bots, R.string.auto_bots_none, R.string.auto_say_bots_none)) }
     }
 
+    private fun shownName(bot: WebhookTarget, index: Int) =
+        SafeName.of(bot.name) ?: string(R.string.auto_bot_unnamed, index + 1)
+
     private suspend fun recent(now: Long): List<AutoEntry> {
+        val portraits = portraitsByName()
         val sameTime = mutableMapOf<Long, Int>()
         return incoming.selectTraces(RECENT_LIMIT).map { trace ->
             // The id in the database is derived from the text of the message.
             val index = sameTime.merge(trace.createdAt, 1, Int::plus)
-            recent("${AutoTab.Recent.id}/${trace.createdAt}/$index", trace, now)
+            recent("${AutoTab.Recent.id}/${trace.createdAt}/$index", trace, now, portraits)
         }.ifEmpty { listOf(empty(AutoTab.Recent, R.string.auto_recent_none, R.string.auto_say_recent_none)) }
     }
 
-    private fun recent(id: String, trace: IncomingTrace, now: Long): AutoEntry {
+    /** A message only remembers what its bots were called. Names that two bots share are left out. */
+    private fun portraitsByName(): Map<String, Bitmap> {
+        val pictures = avatars.getAll()
+        return targets.getAll().withIndex().groupBy { it.value.name }.values.mapNotNull { it.singleOrNull() }
+            .associate { (index, bot) ->
+                bot.name to (pictures[bot.id] ?: avatars.initials(shownName(bot, index), bot.id))
+            }
+    }
+
+    private fun recent(id: String, trace: IncomingTrace, now: Long, portraits: Map<String, Bitmap>): AutoEntry {
         val sender = SafeName.of(contacts.nameOf(trace.sender) ?: trace.sender)
             ?: string(R.string.auto_unknown_sender)
         val time = ago(trace.createdAt, now)
@@ -195,6 +223,9 @@ class AutoStatusLibrary(
             sender,
             join(string(R.string.auto_forwarded, bots), time),
             string(R.string.auto_say_forwarded, sender, bots, time),
+            trace.routes.firstNotNullOfOrNull { it.bot }?.let { bot ->
+                portraits[bot] ?: SafeName.of(bot)?.let { avatars.initials(it, seed = bot) }
+            },
         )
     }
 
