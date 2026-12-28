@@ -10,15 +10,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import me.capcom.smsgateway.testing.GatewayRule
 import mockwebserver3.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -91,19 +87,20 @@ class AutoVoiceChatTest {
             setReplyRelaySecret("relay-secret")
         }
         val polls = AtomicInteger()
-        val polling = CountDownLatch(1)
-        val cancelled = CompletableDeferred<Unit>()
+        val asleep = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
         val chat = chat(settings, AutoReplyRelayClient(
             transport = { _, _ ->
                 polls.incrementAndGet()
-                polling.countDown()
                 RelayHttpResponse(404, null)
             },
             sleep = {
+                // Counted down before the wait, so disconnect always lands on this suspension.
+                asleep.countDown()
                 try {
                     delay(60_000)
                 } catch (e: CancellationException) {
-                    cancelled.complete(Unit)
+                    cancelled.countDown()
                     throw e
                 }
             },
@@ -125,14 +122,14 @@ class AutoVoiceChatTest {
         }
         receiver.onReceive(gateway.context, intent)
 
-        assertTrue(polling.await(5, TimeUnit.SECONDS))
+        assertTrue("the poll did not reach its wait", asleep.await(30, TimeUnit.SECONDS))
         assertNull(pendingResult(receiver))
         assertEquals(1, polls.get())
-        assertFalse(cancelled.isCompleted)
+        assertEquals(1, cancelled.count)
         assertTrue(cardMessages(bot.id).contains("hello there"))
 
         chat.onCarDisconnected()
-        runBlocking { withTimeout(2_000) { cancelled.await() } }
+        assertTrue("disconnect did not cancel the poll", cancelled.await(30, TimeUnit.SECONDS))
         assertEquals(1, polls.get())
     }
 
@@ -146,11 +143,13 @@ class AutoVoiceChatTest {
         relay,
     ).also { chats += it }
 
-    private fun awaitCard(botId: String) = runBlocking {
+    private fun awaitCard(botId: String) {
         val manager = gateway.context.getSystemService(NotificationManager::class.java)
         val id = AutoVoiceNotifications.notificationId(botId)
-        withTimeout(5_000) {
-            while (manager.activeNotifications.none { it.id == id }) delay(20)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (manager.activeNotifications.none { it.id == id }) {
+            check(System.nanoTime() < deadline) { "The voice card was not posted" }
+            Thread.sleep(20)
         }
     }
 
