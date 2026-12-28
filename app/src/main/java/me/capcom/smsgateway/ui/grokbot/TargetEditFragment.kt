@@ -1,34 +1,52 @@
 package me.capcom.smsgateway.ui.grokbot
 
+import android.content.ActivityNotFoundException
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.annotation.StringRes
+import androidx.annotation.VisibleForTesting
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.databinding.FragmentTargetEditBinding
+import me.capcom.smsgateway.modules.avatars.AvatarImages
+import me.capcom.smsgateway.modules.avatars.BotAvatars
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
+import me.capcom.smsgateway.ui.showBot
 import org.koin.android.ext.android.inject
+import java.io.FileNotFoundException
 
 class TargetEditFragment : Fragment() {
     private var _binding: FragmentTargetEditBinding? = null
     private val binding get() = _binding!!
 
     private val targets: WebhookTargetsService by inject()
+    private val avatars: BotAvatars by inject()
+    private val photoPicker = registerForActivityResult(PickVisualMedia()) { uri -> uri?.let(::usePhoto) }
 
     private lateinit var form: ConnectionForm
     private lateinit var target: WebhookTarget
     private val eventBoxes = mutableMapOf<WebHookEvent, MaterialCheckBox>()
+
+    /** The picture to save, empty to remove it, null when it was not changed. */
+    private var newPicture: ByteArray? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -55,6 +73,9 @@ class TargetEditFragment : Fragment() {
             eventBoxes[event] = box
         }
 
+        binding.buttonChoosePhoto.setOnClickListener { choosePhoto() }
+        binding.buttonRemovePhoto.setOnClickListener { changePicture(ByteArray(0)) }
+
         binding.buttonSave.setOnClickListener {
             if (save()) {
                 toast(getString(R.string.saved))
@@ -75,11 +96,14 @@ class TargetEditFragment : Fragment() {
 
         if (savedInstanceState == null) show() else form.showSecretState(targets.hasSecret(target.id))
         binding.buttonDelete.isVisible = targets.get(target.id) != null
+        changePicture(savedInstanceState?.getByteArray(STATE_PICTURE))
+        binding.connection.editName.doAfterTextChanged { showPicture() }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (::target.isInitialized) outState.putString(ARG_ID, target.id)
+        outState.putByteArray(STATE_PICTURE, newPicture)
     }
 
     private fun show() = with(binding) {
@@ -95,6 +119,52 @@ class TargetEditFragment : Fragment() {
         editMaxPerHour.setText(target.maxDeliveriesPerHour.toString())
         editCoalesceWindow.setText(target.coalesceWindowSeconds.toString())
     }
+
+    //region Picture
+    private fun choosePhoto() = try {
+        photoPicker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+    } catch (_: ActivityNotFoundException) {
+        toast(getString(R.string.bot_picture_no_picker))
+    }
+
+    @VisibleForTesting
+    internal fun usePhoto(uri: Uri) {
+        val resolver = requireContext().applicationContext.contentResolver
+        setPhotoLoading(true)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val picture = try {
+                withContext(Dispatchers.IO) {
+                    AvatarImages.normalize { resolver.openInputStream(uri) ?: throw FileNotFoundException() }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Photos from a cloud album can fail in any way that the other app likes.
+                null
+            }
+            setPhotoLoading(false)
+            if (picture == null) toast(getString(R.string.bot_picture_unreadable)) else changePicture(picture)
+        }
+    }
+
+    /** Saving now would leave the photo out. */
+    private fun setPhotoLoading(isLoading: Boolean) = with(binding) {
+        listOf(buttonChoosePhoto, buttonRemovePhoto, buttonSave, buttonPing).forEach { it.isEnabled = !isLoading }
+    }
+
+    private fun changePicture(picture: ByteArray?) {
+        newPicture = picture
+        showPicture()
+    }
+
+    private fun showPicture() {
+        val image = newPicture ?: avatars.getImage(target.id)
+        val bitmap = image?.takeIf { it.isNotEmpty() }?.let(AvatarImages::decode)
+        val name = binding.connection.editName.text?.toString()?.trim().orEmpty()
+        binding.imageBot.showBot(bitmap, name.ifEmpty { WebhookTargetsService.DEFAULT_NAME }, target.id)
+        binding.buttonRemovePhoto.isVisible = bitmap != null
+    }
+    //endregion
 
     private fun save(): Boolean {
         val maxBodyKb = number(binding.editMaxBody, MAX_BODY_RANGE_KB, R.string.target_max_body_error)
@@ -128,6 +198,8 @@ class TargetEditFragment : Fragment() {
                 ),
                 form.secret
             )
+            newPicture?.let { picture -> avatars.set(target.id, picture.takeIf { it.isNotEmpty() }) }
+            changePicture(null)
             form.showSecretState(targets.hasSecret(target.id))
             binding.buttonDelete.isVisible = true
             true
@@ -182,6 +254,7 @@ class TargetEditFragment : Fragment() {
 
     companion object {
         private const val ARG_ID = "id"
+        private const val STATE_PICTURE = "picture"
         private val MAX_BODY_RANGE_KB =
             WebhookTarget.MAX_BODY_BYTES_RANGE.run { first / 1024..last / 1024 }
 

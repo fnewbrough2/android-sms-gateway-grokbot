@@ -1,5 +1,6 @@
 package me.capcom.smsgateway.ui.grokbot
 
+import android.graphics.Bitmap
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.asLiveData
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import me.capcom.smsgateway.modules.avatars.BotAvatars
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.db.LastDelivery
@@ -24,6 +26,8 @@ data class BotCard(
     val hasSecret: Boolean,
     val lastDelivery: LastDelivery?,
     val isPinging: Boolean,
+    /** Null when the bot has none. */
+    val picture: Bitmap?,
 ) {
     val canPing: Boolean
         get() = hasSecret && bot.enabled && !isPinging
@@ -34,6 +38,7 @@ class PingOutcome(val bot: WebhookTarget, val result: DeliveryResult)
 class BotDirectoryViewModel(
     private val targets: WebhookTargetsService,
     deliveries: WebhookQueueRepository,
+    avatars: BotAvatars,
 ) : ViewModel() {
     private val pinging = MutableStateFlow(emptySet<String>())
     private val outcomes = Channel<PingOutcome>(Channel.UNLIMITED)
@@ -43,9 +48,10 @@ class BotDirectoryViewModel(
         deliveries.observeLastDeliveries(),
         targets.observeSecrets(),
         pinging,
-    ) { bots, lastDeliveries, _, pinging ->
+        avatars.observe(),
+    ) { bots, lastDeliveries, _, pinging, pictures ->
         val byBot = lastDeliveries.associateBy { it.targetId }
-        bots.map { BotCard(it, targets.hasSecret(it.id), byBot[it.id], it.id in pinging) }
+        bots.map { BotCard(it, targets.hasSecret(it.id), byBot[it.id], it.id in pinging, pictures[it.id]) }
     }.flowOn(Dispatchers.IO).asLiveData()
 
     val pingOutcomes: Flow<PingOutcome> = outcomes.receiveAsFlow()

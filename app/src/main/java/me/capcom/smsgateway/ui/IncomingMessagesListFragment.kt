@@ -69,6 +69,7 @@ class IncomingMessagesListFragment : Fragment() {
             }
         }
 
+        viewModel.bots.observe(viewLifecycleOwner) { adapter.bots = it }
         viewModel.messages.observe(viewLifecycleOwner) {
             val shouldScrollToTop = binding.recyclerView.computeVerticalScrollOffset() == 0
             adapter.submitList(it) {

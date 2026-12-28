@@ -10,11 +10,19 @@ import me.capcom.smsgateway.R
 import me.capcom.smsgateway.databinding.ItemIncomingMessageBinding
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessage
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessageType
+import me.capcom.smsgateway.modules.incoming.vm.BotFace
+import me.capcom.smsgateway.ui.showBot
 import java.text.DateFormat
 import java.util.Date
 
 class IncomingMessagesAdapter :
     ListAdapter<IncomingMessage, IncomingMessagesAdapter.IncomingMessageViewHolder>(DiffCallback()) {
+    /** By name. */
+    var bots: Map<String, BotFace> = emptyMap()
+        set(value) {
+            field = value
+            notifyItemRangeChanged(0, itemCount)
+        }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): IncomingMessageViewHolder {
         return IncomingMessageViewHolder(
@@ -27,13 +35,13 @@ class IncomingMessagesAdapter :
     }
 
     override fun onBindViewHolder(holder: IncomingMessageViewHolder, position: Int) {
-        holder.bind(getItem(position))
+        holder.bind(getItem(position), bots)
     }
 
     class IncomingMessageViewHolder(
         private val binding: ItemIncomingMessageBinding
     ) : RecyclerView.ViewHolder(binding.root) {
-        fun bind(item: IncomingMessage) {
+        fun bind(item: IncomingMessage, bots: Map<String, BotFace>) {
             binding.textViewSender.text = item.sender
             binding.textViewType.text = when (item.type) {
                 IncomingMessageType.SMS -> binding.root.context.getString(R.string.incoming_type_sms)
@@ -48,6 +56,13 @@ class IncomingMessagesAdapter :
             val trace = MessageTraceText.of(binding.root.context, item)
             binding.textViewTrace.text = trace
             binding.textViewTrace.isVisible = trace != null
+
+            val bot = item.routes.firstNotNullOfOrNull { it.bot }.takeIf { item.dropReason == null }
+            binding.imageBot.isVisible = bot != null
+            if (bot != null) {
+                val face = bots[bot]
+                binding.imageBot.showBot(face?.picture, bot, seed = face?.id ?: bot)
+            }
         }
     }
 

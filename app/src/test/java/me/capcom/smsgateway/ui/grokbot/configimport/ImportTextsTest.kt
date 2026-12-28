@@ -1,15 +1,19 @@
 package me.capcom.smsgateway.ui.grokbot.configimport
 
+import android.graphics.Color
+import me.capcom.smsgateway.modules.avatars.BotAvatars
 import me.capcom.smsgateway.modules.gbconfig.ConfigImporter
 import me.capcom.smsgateway.modules.gbconfig.ConfigPayload
 import me.capcom.smsgateway.modules.gbconfig.GbConfigReader
 import me.capcom.smsgateway.testing.GatewayRule
+import me.capcom.smsgateway.testing.Pictures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.Base64
 
 @RunWith(RobolectricTestRunner::class)
 class ImportTextsTest {
@@ -44,6 +48,27 @@ class ImportTextsTest {
             texts.warning(plan.bots[1])
         )
         assertEquals("hermes: · Signature", texts.details(plan.bots[2]))
+    }
+
+    @Test
+    fun `a changed picture is mentioned`() {
+        val juno = gateway.addTarget("/juno") { copy(name = "Juno", configId = "juno") }
+        gateway.get<BotAvatars>().set(juno.id, Pictures.avatar(Color.RED))
+        val picture = "data:image/webp;base64," + Base64.getEncoder().encodeToString(Pictures.avatar(Color.BLUE))
+        val plan = plan(
+            """{"version": 1, "bots": [
+                {"id": "atlas", "webhookUrl": "https://example.com/a", "avatar": "$picture"},
+                {"id": "juno", "webhookUrl": "https://example.com/j", "avatar": ""},
+                {"id": "hermes", "webhookUrl": "https://example.com/h", "avatar": ""}]}"""
+        )
+        assertEquals(
+            listOf(
+                "No prefix · Signature · New picture",
+                "No prefix · Signature · Removes the picture",
+                "No prefix · Signature",
+            ),
+            plan.bots.map(texts::details)
+        )
     }
 
     @Test

@@ -421,6 +421,11 @@
     <string name="filters_webhook_invalid">That filter could not be saved.</string>
     <string name="bot_edit_title">Bot</string>
     <string name="bot_edit">Edit</string>
+    <string name="bot_picture">Picture of the bot</string>
+    <string name="bot_picture_choose">Choose photo</string>
+    <string name="bot_picture_remove">Remove</string>
+    <string name="bot_picture_unreadable">This photo can\'t be read. Choose another one.</string>
+    <string name="bot_picture_no_picker">There is no app to choose a photo with</string>
     <string name="bot_secured">Secured ✓</string>
     <string name="bot_needs_secret">Needs secret</string>
     <string name="bot_set_secret">Set secret</string>
@@ -523,6 +528,8 @@
     <string name="import_bot_keywords">Keywords: %1$s</string>
     <string name="import_bot_replies">Can reply into conversations</string>
     <string name="import_bot_recent">Gets earlier messages</string>
+    <string name="import_bot_picture">New picture</string>
+    <string name="import_bot_no_picture">Removes the picture</string>
     <string name="import_key_from_file">Key from this config</string>
     <string name="import_key_kept">Keeps the stored key</string>
     <string name="import_url_changed">New address, and the stored key will be used for it. Until now: %1$s</string>

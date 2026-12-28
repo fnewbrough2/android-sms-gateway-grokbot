@@ -1,20 +1,40 @@
 package me.capcom.smsgateway.modules.incoming.vm
 
+import android.graphics.Bitmap
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MediatorLiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.asLiveData
 import androidx.lifecycle.map
 import androidx.lifecycle.switchMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import me.capcom.smsgateway.modules.avatars.BotAvatars
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessage
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessageTotals
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessageType
 import me.capcom.smsgateway.modules.incoming.repositories.IncomingMessagesRepository
+import me.capcom.smsgateway.modules.targets.WebhookTargetsService
+
+/** @property picture null when the bot has none */
+data class BotFace(val id: String, val picture: Bitmap?)
 
 class IncomingMessagesListViewModel(
     private val repository: IncomingMessagesRepository,
+    targets: WebhookTargetsService,
+    avatars: BotAvatars,
 ) : ViewModel() {
     val totals: LiveData<IncomingMessageTotals> = repository.totals
+
+    /** By name, because that is all a message remembers. Names that two bots share are left out. */
+    val bots: LiveData<Map<String, BotFace>> =
+        combine(targets.observe(), avatars.observe()) { bots, pictures ->
+            bots.groupBy { it.name }.values.mapNotNull { it.singleOrNull() }
+                .associate { it.name to BotFace(it.id, pictures[it.id]) }
+        }.distinctUntilChanged().flowOn(Dispatchers.IO).asLiveData()
 
     private val _queryParams = MutableLiveData<Pair<Int, IncomingMessageType?>>(chunkSize to null)
     val filter: LiveData<IncomingMessageType?> = _queryParams.map { it.second }

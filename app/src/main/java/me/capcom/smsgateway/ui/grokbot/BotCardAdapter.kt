@@ -21,6 +21,7 @@ import me.capcom.smsgateway.modules.webhooks.db.WebhookStatus
 import me.capcom.smsgateway.modules.webhooks.delivery.DeliveryResult
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookUrls
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
+import me.capcom.smsgateway.ui.showBot
 
 class BotCardAdapter(private val listener: Listener) :
     ListAdapter<BotCard, BotCardAdapter.ViewHolder>(Diff) {
@@ -55,6 +56,7 @@ private fun ItemBotBinding.bind(card: BotCard, listener: BotCardAdapter.Listener
     val bot = card.bot
 
     root.setOnClickListener { listener.onOpen(card) }
+    imageBot.showBot(card.picture, bot.name, bot.id)
     textName.text = bot.name
     textUrl.text = WebhookUrls.redact(bot.url)
 

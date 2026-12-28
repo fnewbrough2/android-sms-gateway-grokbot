@@ -1,17 +1,26 @@
 package me.capcom.smsgateway.ui.grokbot
 
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.os.Looper
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import androidx.appcompat.view.ContextThemeWrapper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import me.capcom.smsgateway.R
+import me.capcom.smsgateway.modules.avatars.BotAvatars
+import me.capcom.smsgateway.modules.avatars.InitialsDrawable
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.db.LastDelivery
 import me.capcom.smsgateway.modules.webhooks.db.WebhookStatus
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
 import me.capcom.smsgateway.testing.GatewayRule
+import me.capcom.smsgateway.testing.Pictures
 import mockwebserver3.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -32,7 +41,7 @@ class BotDirectoryViewModelTest {
     private val targets by lazy { gateway.get<WebhookTargetsService>() }
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
     private val directory by lazy {
-        BotDirectoryViewModel(targets, gateway.get()).apply { bots.observeForever {} }
+        BotDirectoryViewModel(targets, gateway.get(), gateway.get()).apply { bots.observeForever {} }
     }
 
     @After
@@ -130,5 +139,36 @@ class BotDirectoryViewModelTest {
             rules(bot.copy(isDefault = true, enabled = false))
         )
         assertEquals("From: +1555", rules(bot.copy(senders = listOf("+1555"))))
+    }
+
+    @Test
+    fun `a card shows the picture of its bot, or initials`() {
+        val atlas = gateway.addTarget("/atlas") { copy(name = "Atlas") }
+        gateway.addTarget("/hermes") { copy(name = "Hermes Two", isDefault = false) }
+        assertTrue(awaitBots { it.size == 2 }.values.all { it.picture == null })
+
+        gateway.get<BotAvatars>().set(atlas.id, Pictures.avatar(Color.RED))
+        val cards = awaitBots { it.getValue("Atlas").picture != null }
+        assertNull(cards.getValue("Hermes Two").picture)
+
+        val listener = object : BotCardAdapter.Listener {
+            override fun onOpen(card: BotCard) = Unit
+            override fun onEnabled(card: BotCard, enabled: Boolean) = Unit
+            override fun onDefault(card: BotCard) = Unit
+            override fun onPing(card: BotCard) = Unit
+            override fun onSetSecret(card: BotCard) = Unit
+        }
+        val adapter = BotCardAdapter(listener).apply { submitList(cards.values.toList()) }
+        shadowOf(Looper.getMainLooper()).idle()
+        val parent = FrameLayout(ContextThemeWrapper(gateway.context, R.style.Theme_SmsGateway))
+        // One holder for both, like a list that is scrolled.
+        val holder = adapter.createViewHolder(parent, 0)
+        fun shown(name: String): Any? {
+            adapter.bindViewHolder(holder, adapter.currentList.indexOfFirst { it.bot.name == name })
+            return holder.itemView.findViewById<ImageView>(R.id.imageBot).drawable
+        }
+        assertEquals(cards.getValue("Atlas").picture, (shown("Atlas") as BitmapDrawable).bitmap)
+        assertEquals("HT", (shown("Hermes Two") as InitialsDrawable).initials)
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, holder.itemView.findViewById<View>(R.id.imageBot).importantForAccessibility)
     }
 }

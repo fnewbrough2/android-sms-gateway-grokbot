@@ -46,6 +46,13 @@ class ImportTexts(private val context: Context) {
         list(R.string.import_bot_keywords, bot.result.keywords),
         context.getString(R.string.import_bot_replies).takeIf { bot.result.autoReplyEnabled },
         context.getString(R.string.import_bot_recent).takeIf { bot.result.includeRecent },
+        bot.avatar?.let {
+            when {
+                it.image != null -> context.getString(R.string.import_bot_picture)
+                bot.isNew -> null
+                else -> context.getString(R.string.import_bot_no_picture)
+            }
+        },
     ).joinToString(" · ")
 
     private fun list(@StringRes text: Int, values: List<String>?): String? =
