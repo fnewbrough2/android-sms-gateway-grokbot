@@ -1,8 +1,10 @@
 package me.capcom.smsgateway.modules.gbconfig
 
+import android.graphics.Color
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import me.capcom.smsgateway.modules.avatars.BotAvatars
 import me.capcom.smsgateway.modules.filter.FilterRules
 import me.capcom.smsgateway.modules.filter.FilterSettings
 import me.capcom.smsgateway.modules.routing.RoutingRulesService
@@ -10,6 +12,8 @@ import me.capcom.smsgateway.modules.routing.db.RoutingRule
 import me.capcom.smsgateway.modules.secrets.SecretStore
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
 import me.capcom.smsgateway.testing.GatewayRule
+import me.capcom.smsgateway.testing.Pictures
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -141,5 +145,33 @@ class GbConfigWriterTest {
         repeat(51) { gateway.addTarget("/$it") }
         assertThrows(GbConfigException::class.java) { writer.writePlain() }
         assertThrows(GbConfigException::class.java) { writer.writeEncrypted(passphrase) }
+    }
+
+    @Test
+    fun `pictures come back unchanged from both kinds of files`() {
+        val avatars = gateway.get<BotAvatars>()
+        val atlas = gateway.addTarget("/atlas")
+        val juno = gateway.addTarget("/juno")
+        val image = Pictures.avatar(Color.RED)
+        avatars.set(atlas.id, image)
+
+        listOf(writer.writePlain(), writer.writeEncrypted(passphrase)).forEach { file ->
+            targets.delete(atlas.id)
+            targets.delete(juno.id)
+            import(file)
+            assertArrayEquals(image, avatars.getImage(atlas.id))
+            assertEquals(setOf(atlas.id), avatars.getAll().keys)
+        }
+        val bots = json(writer.writePlain()).bots().associateBy { it["id"].asString }
+        assertTrue(bots.getValue(atlas.id)["avatar"].asString.startsWith("data:image/webp;base64,"))
+        assertFalse("a bot without one looks as before", bots.getValue(juno.id).has("avatar"))
+    }
+
+    @Test
+    fun `50 bots with large pictures fit into one file`() {
+        val largest = Pictures.avatar(Color.RED).copyOf(12 * 1024)
+        repeat(50) { gateway.get<BotAvatars>().set(gateway.addTarget("/$it").id, largest) }
+        val file = writer.writeEncrypted(passphrase)
+        assertTrue("${file.size}", file.size in 1_000_000..GbConfigReader.MAX_BYTES)
     }
 }

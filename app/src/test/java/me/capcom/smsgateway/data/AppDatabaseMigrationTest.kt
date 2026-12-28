@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
+import me.capcom.smsgateway.modules.avatars.db.AvatarVersion
+import me.capcom.smsgateway.modules.avatars.db.BotAvatar
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessage
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessageType
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
@@ -138,7 +140,35 @@ class AppDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `bots of 1_4 are upgraded without a picture and can get one`() {
+        createDatabase(V1_4) {
+            execSQL(
+                "INSERT INTO webhook_target (id, name, url, authMode, enabled, isDefault, senders, " +
+                        "prefixes, keywords, events, maxBodyBytes, createdAt, configId, autoReplyEnabled) VALUES " +
+                        "('iris', 'Iris', 'https://example.com', 'BEARER', 1, 1, '[]', '[\"Iris:\"]', " +
+                        "'[]', '[\"sms:received\"]', 65536, 1, 'iris', 1)"
+            )
+        }
+
+        val database = AppDatabase.getDatabase(context)
+        try {
+            val iris = database.webhookTargetsDao().getAll().single()
+            assertEquals("iris" to true, iris.id to iris.autoReplyEnabled)
+            val avatars = database.botAvatarsDao()
+            assertEquals(emptyList<AvatarVersion>(), avatars.getVersions())
+
+            avatars.upsert(BotAvatar("iris", byteArrayOf(1, 2), "digest"))
+            assertEquals(listOf(AvatarVersion("iris", "digest")), avatars.getVersions())
+            database.webhookTargetsDao().delete("iris")
+            assertEquals(emptyList<AvatarVersion>(), avatars.getVersions())
+        } finally {
+            database.close()
+        }
+    }
+
     private companion object {
+        const val V1_4 = 34
         const val V1_2 = 29
         const val UPSTREAM = 25
         const val FIRST_WITH_BOTS = 26

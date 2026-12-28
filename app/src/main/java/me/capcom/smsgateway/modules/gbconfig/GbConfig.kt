@@ -51,6 +51,7 @@ data class ConfigBot(
     val morePrefixes: List<String>? = null,
     /** Values of [me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent]. */
     val events: List<String>? = null,
+    val avatar: ConfigAvatar? = null,
 )
 
 /** @property value null when the bot has to have no prefix */

@@ -175,6 +175,7 @@ dependencies {
     implementation "androidx.constraintlayout:constraintlayout:2.2.2"
     implementation "androidx.preference:preference-ktx:1.2.1"
     implementation "androidx.media:media:1.8.0"
+    implementation "androidx.exifinterface:exifinterface:1.4.2"
 
     implementation "com.aventrix.jnanoid:jnanoid:2.0.0"
 

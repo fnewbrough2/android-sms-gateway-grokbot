@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Bundle
@@ -24,9 +26,15 @@ import androidx.media.MediaBrowserServiceCompat
 import androidx.media.MediaBrowserServiceCompat.BrowserRoot
 import androidx.media.utils.MediaConstants
 import androidx.preference.SwitchPreferenceCompat
+import kotlinx.coroutines.runBlocking
 import me.capcom.smsgateway.R
+import me.capcom.smsgateway.modules.avatars.BotAvatars
 import me.capcom.smsgateway.modules.notifications.NotificationsService
+import me.capcom.smsgateway.modules.receiver.ReceiverService
+import me.capcom.smsgateway.modules.receiver.data.InboxMessage
+import me.capcom.smsgateway.modules.receiver.dedup.MessageChannel
 import me.capcom.smsgateway.testing.GatewayRule
+import me.capcom.smsgateway.testing.Pictures
 import me.capcom.smsgateway.ui.SettingsFragment
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -44,6 +52,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowTextToSpeech
 import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
+import java.util.Date
 
 @RunWith(RobolectricTestRunner::class)
 class GrokBotAutoStatusServiceTest {
@@ -79,9 +88,11 @@ class GrokBotAutoStatusServiceTest {
     private val state get() = service.session.controller.playbackState
 
     /** Robolectric's controller has no metadata. */
-    private fun nowPlaying() = ReflectionHelpers.getField<MediaMetadataCompat>(
+    private fun metadata() = ReflectionHelpers.getField<MediaMetadataCompat>(
         ReflectionHelpers.getField(service.session, "mImpl"), "mMetadata"
-    ).getString(MediaMetadataCompat.METADATA_KEY_TITLE)
+    )
+
+    private fun nowPlaying() = metadata().getString(MediaMetadataCompat.METADATA_KEY_TITLE)
 
     private fun waitFor(expected: Int) = waitUntil("state $expected") { state.state == expected }
 
@@ -168,6 +179,40 @@ class GrokBotAutoStatusServiceTest {
     }
 
     @Test
+    fun `bots and their messages have a picture or initials in the car`() = browser { browser ->
+        val atlas = gateway.addTarget("/atlas") { copy(name = "Atlas") }
+        gateway.addTarget("/juno") { copy(name = "Juno", isDefault = false) }
+        gateway.get<BotAvatars>().set(atlas.id, Pictures.avatar(Color.RED))
+        runBlocking {
+            gateway.get<ReceiverService>().process(
+                gateway.context, InboxMessage.Text("gate word is swordfish", "+15555550123", Date(), null),
+                MessageChannel.SmsBroadcast
+            )
+        }
+
+        val (withPicture, withInitials) = browser.children("bots").map { it.description }
+        val message = browser.children("recent").single().description
+        listOf(withPicture, withInitials, message).forEach {
+            assertEquals(128 to 128, it.iconBitmap!!.run { width to height })
+        }
+        assertTrue(Pictures.isLike(Color.RED, withPicture.iconBitmap!!.getPixel(64, 64)))
+        assertTrue(Pictures.isLike(Color.RED, message.iconBitmap!!.getPixel(64, 64)))
+        assertTrue(withInitials.iconBitmap!!.sameAs(gateway.get<BotAvatars>().initials("Juno", withInitials.mediaId!!.substringAfter('/'))))
+        assertTrue(browser.children("status").all { it.description.iconBitmap == null })
+
+        // The icon is the only thing that was added.
+        listOf(withPicture, withInitials, message).forEach {
+            assertNull(it.iconUri)
+            assertNull(it.description)
+            assertNull(it.extras?.keySet()?.firstOrNull())
+            val text = "${it.mediaId} ${it.title} ${it.subtitle}"
+            listOf("swordfish", "5555", "0123", "example", "http", "whk_", "base64").forEach { private ->
+                assertFalse("$private in $text", text.contains(private))
+            }
+        }
+    }
+
+    @Test
     fun `nothing is shown or spoken when it is turned off`() {
         browser { browser ->
             gateway.get<AutoStatusSettings>().enabled = false
@@ -240,6 +285,34 @@ class GrokBotAutoStatusServiceTest {
         waitFor(STATE_STOPPED)
         assertQuiet()
         assertNull(state.errorMessage)
+    }
+
+    @Test
+    fun `the bot is on the screen while it is spoken about`() {
+        val atlas = gateway.addTarget("/atlas") { copy(name = "Atlas") }
+        gateway.get<BotAvatars>().set(atlas.id, Pictures.avatar(Color.RED))
+        val art = listOf(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON)
+
+        speak("bots/${atlas.id}")
+        assertEquals("Atlas", nowPlaying())
+        art.forEach { key ->
+            val portrait: Bitmap = metadata().getBitmap(key)!!
+            assertEquals(128 to 128, portrait.width to portrait.height)
+            assertTrue(Pictures.isLike(Color.RED, portrait.getPixel(64, 64)))
+        }
+        assertEquals(
+            setOf(
+                MediaMetadataCompat.METADATA_KEY_MEDIA_ID, MediaMetadataCompat.METADATA_KEY_TITLE,
+                MediaMetadataCompat.METADATA_KEY_ARTIST,
+            ) + art,
+            metadata().keySet()
+        )
+        waitFor(STATE_STOPPED)
+
+        service.controls.onPlayFromMediaId("status/cloud", null)
+        waitFor(STATE_PLAYING)
+        assertEquals("Cloud Server", nowPlaying())
+        art.forEach { assertNull(metadata().getBitmap(it)) }
     }
 
     @Test

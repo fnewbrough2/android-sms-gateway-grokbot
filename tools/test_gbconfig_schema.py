@@ -3,6 +3,7 @@
 Run with: python3 -m unittest discover -s tools -v
 """
 
+import base64
 import json
 import unittest
 from pathlib import Path
@@ -60,6 +61,10 @@ class SchemaFixturesTest(unittest.TestCase):
         for name in ("id", "name", "prefix", "webhookUrl", "authMode", "enabled", "isDefault", "secret", *gen.BOT_FLAGS, *gen.BOT_LISTS):
             self.assertIn(name, bot)
         self.assertEqual(tuple(bot["events"]["items"]["enum"]), gen.BOT_EVENTS)
+        for kind in gen.AVATAR_TYPES:
+            self.assertRegex(f"data:image/{kind};base64,AAAA", bot["avatar"]["pattern"])
+        largest = base64.b64encode(bytes(gen.AVATAR_MAX_BYTES)).decode()
+        self.assertEqual(bot["avatar"]["maxLength"], len(f"data:image/jpeg;base64,{largest}"))
         for name in (*gen.FILTER_LISTS, *gen.FILTER_FLAGS):
             self.assertIn(name, filters)
         for name, limits in gen.BOT_NUMBERS.items():
@@ -74,6 +79,7 @@ class SchemaFixturesTest(unittest.TestCase):
         self.assertIn("valid/v1-with-routes.json", files)
         self.assertIn("valid/v1-with-filter-rules.json", files)
         self.assertIn("valid/v1-with-bot-options.json", files)
+        self.assertIn("valid/v1-with-avatars.json", files)
         self.assertIn("valid/v1-exported.json", files)
         for case in self.manifest["valid"]:
             with self.subTest(case["name"]):

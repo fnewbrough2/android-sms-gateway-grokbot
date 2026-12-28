@@ -50,7 +50,7 @@ The server reads the connection only from the environment. Do not put the login 
 
 A login written into `SMS_GATEWAY_URL` is ignored. Use `user:pass` in the example below only as a placeholder.
 
-Requests send `User-Agent: android-sms-gateway-mcp/1.1`. The cloud API rejects the default Python client.
+Requests send `User-Agent: android-sms-gateway-mcp/1.2`. The cloud API rejects the default Python client.
 
 ## stdio
 
@@ -174,7 +174,7 @@ MMS also lists each attachment's name, type, and size. It does not return the ba
 
 `send_sms` also takes `sim_number` (1 for the first SIM) and `schedule_at` (an ISO 8601 time with a zone, in the future). A scheduled message is not waited for: the result has `state` Pending and `scheduled_at`.
 
-`list_bots` returns `id`, `name`, `prefix`, `is_default`, and `enabled` for each bot, plus `routes` and `filters`, or null when the file has none. Webhook URLs and secrets are never returned, also not when one was pasted into a name or label.
+`list_bots` returns `id`, `name`, `prefix`, `is_default`, `enabled`, and `has_avatar` for each bot, plus `routes` and `filters`, or null when the file has none. `has_avatar` only says whether the file has a picture for the bot. The picture itself is not returned. Webhook URLs and secrets are never returned, also not when one was pasted into a name or label.
 
 ## Tools that need the Local Server
 

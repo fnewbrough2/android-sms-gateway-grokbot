@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "bots": [
+    {
+      "id": "atlas",
+      "name": "Atlas",
+      "prefix": "atlas:",
+      "webhookUrl": "https://example.com/hooks/atlas",
+      "avatar": "data:image/webp;base64,UklGRkYAAABXRUJQVlA4IDoAAAAwAgCdASoEAAQAAUAmJbACdLoB+AAC0tzTQAD+8ZPw1gbptCev1Bvkf/LQb1AyZJu/H/4VbhiGo4AA"
+    },
+    {
+      "id": "juno",
+      "name": "Juno",
+      "prefix": "juno:",
+      "webhookUrl": "https://example.com/hooks/juno",
+      "avatar": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAEAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAXEAEBAQEAAAAAAAAAAAAAAAABAAIh/8QAFQEBAQAAAAAAAAAAAAAAAAAABAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCcrpVVXqskqAb/2Q=="
+    },
+    {
+      "id": "hermes",
+      "name": "Hermes",
+      "prefix": "hermes:",
+      "webhookUrl": "https://example.com/hooks/hermes",
+      "avatar": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAIUlEQVR42mN8tsXGaVkKAwMDAwMD81aGJgYYYGJAAigcAMeZBGLY+vZqAAAAAElFTkSuQmCC"
+    },
+    {
+      "id": "iris",
+      "name": "Iris",
+      "prefix": "iris:",
+      "webhookUrl": "https://example.com/hooks/iris",
+      "avatar": ""
+    },
+    {
+      "id": "vesta",
+      "name": "Vesta",
+      "prefix": "vesta:",
+      "webhookUrl": "https://example.com/hooks/vesta",
+      "avatar": null
+    },
+    {
+      "id": "ceres",
+      "name": "Ceres",
+      "prefix": "ceres:",
+      "webhookUrl": "https://example.com/hooks/ceres"
+    }
+  ]
+}

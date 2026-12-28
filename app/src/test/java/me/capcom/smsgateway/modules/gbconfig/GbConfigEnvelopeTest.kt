@@ -20,7 +20,7 @@ class GbConfigEnvelopeTest {
 
     @Test
     fun `decrypts what the python tool encrypted`() {
-        assertEquals(3, SharedFiles.vectors.size)
+        assertEquals(4, SharedFiles.vectors.size)
         SharedFiles.vectors.forEach {
             val plain = envelope(it.envelope).decrypt(it.passphrase)
             assertArrayEquals(it.name, it.plaintext.toByteArray(), plain)

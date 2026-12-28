@@ -1,37 +1,61 @@
 package me.capcom.smsgateway.ui.grokbot
 
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.os.Looper
 import android.view.View
 import android.widget.EditText
+import android.widget.ImageView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.isVisible
 import com.google.android.material.switchmaterial.SwitchMaterial
 import me.capcom.smsgateway.R
+import me.capcom.smsgateway.modules.avatars.BotAvatars
+import me.capcom.smsgateway.modules.avatars.InitialsDrawable
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.testing.GatewayRule
+import me.capcom.smsgateway.testing.Pictures
+import me.capcom.smsgateway.testing.Pictures.encode
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 class TargetEditFragmentTest {
     @get:Rule
     val gateway = GatewayRule()
 
-    private fun open(target: WebhookTarget): View {
-        val activity = Robolectric.buildActivity(AppCompatActivity::class.java).run {
-            get().setTheme(R.style.Theme_SmsGateway)
-            setup()
-            get()
+    class Screen : AppCompatActivity() {
+        val editor get() = supportFragmentManager.fragments.single() as TargetEditFragment
+
+        override fun onCreate(savedInstanceState: Bundle?) {
+            setTheme(R.style.Theme_SmsGateway)
+            super.onCreate(savedInstanceState)
         }
-        val fragment = TargetEditFragment.newInstance(target.id)
-        activity.supportFragmentManager.beginTransaction()
-            .add(android.R.id.content, fragment).commitNow()
-        return fragment.requireView()
+    }
+
+    private lateinit var controller: ActivityController<Screen>
+    private val editor get() = controller.get().editor
+
+    private fun open(target: WebhookTarget): View {
+        controller = Robolectric.buildActivity(Screen::class.java).setup()
+        controller.get().supportFragmentManager.beginTransaction()
+            .add(android.R.id.content, TargetEditFragment.newInstance(target.id)).commitNow()
+        return editor.requireView()
     }
 
     private fun View.switch(id: Int) = findViewById<SwitchMaterial>(id)
@@ -87,5 +111,81 @@ class TargetEditFragmentTest {
         screen.type(R.id.editCoalesceWindow, "60")
         screen.save()
         assertEquals(target.copy(maxDeliveriesPerHour = 0, coalesceWindowSeconds = 60), saved(target))
+    }
+
+    private val avatars by lazy { gateway.get<BotAvatars>() }
+    private val photo = Uri.parse("content://com.example.photos/1")
+
+    private fun View.picture() = findViewById<ImageView>(R.id.imageBot).drawable
+    private fun View.pixel() = (picture() as BitmapDrawable).bitmap.getPixel(64, 64)
+    private fun View.isEnabled(id: Int) = findViewById<View>(id).isEnabled
+
+    private fun choose(image: ByteArray) {
+        shadowOf(gateway.context.contentResolver).registerInputStreamSupplier(photo) { image.inputStream() }
+        editor.usePhoto(photo)
+        val screen = editor.requireView()
+        assertFalse("saving now would lose the photo", screen.isEnabled(R.id.buttonSave))
+        val end = System.nanoTime() + 5_000_000_000
+        while (!screen.isEnabled(R.id.buttonSave)) {
+            assertTrue("Timeout", System.nanoTime() < end)
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+    }
+
+    @Test
+    fun `a photo is shown at once, survives a rotation and is stored with the bot`() {
+        val target = gateway.addTarget { copy(name = "Atlas") }
+        val screen = open(target)
+        assertEquals("A", (screen.picture() as InitialsDrawable).initials)
+        assertFalse(screen.findViewById<View>(R.id.buttonRemovePhoto).isVisible)
+
+        choose(Pictures.draw(900, 600) { drawColor(Color.RED) }.encode())
+        assertTrue(Pictures.isLike(Color.RED, screen.pixel()))
+        assertNull("not before it is saved", avatars.getImage(target.id))
+
+        controller.recreate()
+        val rotated = editor.requireView()
+        assertTrue(Pictures.isLike(Color.RED, rotated.pixel()))
+        assertTrue(rotated.findViewById<View>(R.id.buttonRemovePhoto).isVisible)
+
+        rotated.save()
+        assertTrue(Pictures.isLike(Color.RED, avatars.getAll().getValue(target.id).getPixel(64, 64)))
+        assertTrue(avatars.getImage(target.id)!!.size < 12 * 1024)
+        assertEquals(target, saved(target))
+    }
+
+    @Test
+    fun `a picture is removed when the bot is saved`() {
+        val target = gateway.addTarget { copy(name = "Atlas") }
+        val image = Pictures.avatar(Color.RED)
+        avatars.set(target.id, image)
+
+        val screen = open(target)
+        assertTrue(Pictures.isLike(Color.RED, screen.pixel()))
+        screen.save()
+        assertArrayEquals("saving alone keeps it", image, avatars.getImage(target.id))
+
+        val again = open(target)
+        again.findViewById<View>(R.id.buttonRemovePhoto).performClick()
+        again.type(R.id.editName, "Grok Bot")
+        assertEquals("GB", (again.picture() as InitialsDrawable).initials)
+        assertNotNull(avatars.getImage(target.id))
+        again.save()
+        assertNull(avatars.getImage(target.id))
+    }
+
+    @Test
+    fun `a photo that can't be read changes nothing`() {
+        val target = gateway.addTarget()
+        val image = Pictures.avatar(Color.RED)
+        avatars.set(target.id, image)
+        open(target)
+
+        choose("not a photo".toByteArray())
+
+        assertEquals("This photo can't be read. Choose another one.", ShadowToast.getTextOfLatestToast())
+        editor.requireView().save()
+        assertArrayEquals(image, avatars.getImage(target.id))
     }
 }

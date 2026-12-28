@@ -3,6 +3,7 @@ package me.capcom.smsgateway.modules.gbconfig
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import me.capcom.smsgateway.modules.avatars.BotAvatars
 import me.capcom.smsgateway.modules.filter.FilterSettings
 import me.capcom.smsgateway.modules.filter.WebhookFilterRulesService
 import me.capcom.smsgateway.modules.routing.RoutingRulesService
@@ -12,13 +13,14 @@ import me.capcom.smsgateway.modules.targets.WebhookTargetsService
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
 
-/** Writes the bots, routes and filters of this phone as a version 1 config, for [GbConfigReader]. */
+/** Writes the bots with their pictures, routes and filters of this phone as a version 1 config, for [GbConfigReader]. */
 class GbConfigWriter(
     private val targets: WebhookTargetsService,
     private val filters: FilterSettings,
     private val routing: RoutingRulesService,
     private val webhookFilters: WebhookFilterRulesService,
     private val secrets: SecretStore,
+    private val avatars: BotAvatars,
 ) {
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
@@ -110,6 +112,7 @@ class GbConfigWriter(
                 addProperty("maxDeliveriesPerHour", bot.maxDeliveriesPerHour)
                 addProperty("coalesceWindowSeconds", bot.coalesceWindowSeconds)
                 addProperty("includeRecent", bot.includeRecent)
+                avatars.getImage(bot.id)?.let { addProperty("avatar", ConfigAvatar(it).toDataUri()) }
             }
         }
     }
@@ -165,6 +168,6 @@ class GbConfigWriter(
         text.map { if (it.isISOControl()) ' ' else it }.joinToString("")
 
     private companion object {
-        const val TOO_LARGE = "There are too many bots, routes or filters for one config"
+        const val TOO_LARGE = "There are too many bots, pictures, routes or filters for one config"
     }
 }

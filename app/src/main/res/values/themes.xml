@@ -37,6 +37,18 @@
         <item name="android:windowAnimationStyle">@null</item>
     </style>
 
+    <style name="ShapeAppearance.SmsGateway.Circle" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+
+    <!-- The name next to it says the same, so a screen reader skips it. -->
+    <style name="BotImage" parent="Widget.MaterialComponents.ShapeableImageView">
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:scaleType">centerCrop</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.SmsGateway.Circle</item>
+    </style>
+
     <!-- Bot directory -->
     <style name="BotActionButton" parent="Widget.MaterialComponents.Button.OutlinedButton">
         <item name="android:layout_width">0dp</item>

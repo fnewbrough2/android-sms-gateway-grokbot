@@ -139,7 +139,12 @@ class GrokBotAutoStatusService : MediaBrowserServiceCompat() {
     )
 
     private fun AutoEntry.toMediaItem() = MediaItem(
-        MediaDescriptionCompat.Builder().setMediaId(id).setTitle(title).setSubtitle(subtitle).build(),
+        MediaDescriptionCompat.Builder()
+            .setMediaId(id)
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setIconBitmap(portrait)
+            .build(),
         MediaItem.FLAG_PLAYABLE
     )
 
@@ -213,6 +218,12 @@ class GrokBotAutoStatusService : MediaBrowserServiceCompat() {
         .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, id)
         .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
         .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, subtitle)
+        .apply {
+            if (portrait != null) {
+                putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, portrait)
+                putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, portrait)
+            }
+        }
         .build()
 
     private fun publish(state: Int, @StringRes message: Int? = null) {

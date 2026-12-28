@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "bots": [
+    {
+      "id": "atlas",
+      "name": "Atlas",
+      "prefix": "atlas:",
+      "webhookUrl": "https://example.com/hooks/atlas",
+      "avatar": [
+        "data:image/webp;base64,UklGRkYAAABXRUJQVlA4IDoAAAAwAgCdASoEAAQAAUAmJbACdLoB+AAC0tzTQAD+8ZPw1gbptCev1Bvkf/LQb1AyZJu/H/4VbhiGo4AA"
+      ]
+    }
+  ]
+}

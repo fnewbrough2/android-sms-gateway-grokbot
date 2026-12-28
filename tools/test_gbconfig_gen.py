@@ -29,6 +29,15 @@ CONFIG = {
 PASSPHRASE = "correct horse battery"
 
 
+def picture(kind="webp", size=100):
+    start = {"webp": b"RIFF\0\0\0\0WEBP", "jpeg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}[kind]
+    return f"data:image/{kind};base64," + base64.b64encode(start.ljust(size, b"\0")).decode()
+
+
+def with_avatar(avatar):
+    return {**CONFIG, "bots": [{**CONFIG["bots"][0], "avatar": avatar}, CONFIG["bots"][1]]}
+
+
 class SharedFilesTest(unittest.TestCase):
     def test_vectors(self):
         for vector in json.loads((SHARED / "vectors.json").read_text("utf-8")):
@@ -182,6 +191,75 @@ class CommandTest(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"qrcode": None}):
             code, _, err = self.run_tool("plain", source, "-o", self.file("out"), "--qr", self.file("x.png"))
         self.assertEqual((code, "pip install" in err), (1, True))
+
+    def test_plain_and_verify_keep_the_picture(self):
+        source = self.file("bots.json", with_avatar(picture()))
+        output = self.file("bots.gbconfig.json")
+        code, _, err = self.run_tool("plain", source, "-o", output)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(Path(output).read_text("utf-8"))["bots"][0]["avatar"], picture())
+
+        code, out, _ = self.run_tool("verify", output)
+        self.assertEqual(code, 0)
+        self.assertIn("Atlas: atlas:, no key, picture\n", out)
+        self.assertIn("Juno: juno:, no key\n", out)
+        self.assertNotIn("base64", out)
+
+    def test_the_qr_code_leaves_pictures_out(self):
+        source = self.file("bots.json", with_avatar(picture(size=8 * 1024)))
+        for command in ("plain", "encrypt"):
+            output = self.file(f"{command}.out")
+            with self.subTest(command), mock.patch.object(gen, "write_qr") as write_qr:
+                code, _, err = self.run_tool(command, source, "-o", output, "--qr", self.file("x.png"))
+                self.assertEqual(code, 0, err)
+                self.assertIn("the QR code has no pictures", err)
+                saved, shown = json.loads(Path(output).read_text("utf-8")), write_qr.call_args.args[1]
+                if command == "encrypt":
+                    self.assertNotEqual(saved["iv"], shown["iv"])
+                    saved, shown = (json.loads(gen.decrypt(data, PASSPHRASE)) for data in (saved, shown))
+                self.assertEqual(saved["bots"][0]["avatar"], picture(size=8 * 1024))
+                self.assertEqual(shown["bots"][0], CONFIG["bots"][0])
+
+    def test_large_files(self):
+        def bots(count, size):
+            return {"version": 1, "bots": [
+                {"id": f"bot{i}", "webhookUrl": "https://example.com", "avatar": picture(size=size)} for i in range(count)
+            ]}
+
+        output = self.file("out")
+        code, _, err = self.run_tool("plain", self.file("many.json", bots(50, 12 * 1024)), "-o", output)
+        self.assertEqual((code, "before 1.5.0" in err), (0, True))
+        self.assertEqual(self.run_tool("verify", output)[0], 0)
+
+        code, _, err = self.run_tool("plain", self.file("huge.json", bots(50, 64 * 1024)), "-o", self.file("huge"))
+        self.assertEqual((code, "too large" in err), (1, True))
+        self.assertFalse(Path(self.file("huge")).exists())
+
+
+class AvatarTest(unittest.TestCase):
+    def test_accepted(self):
+        gen.validate(CONFIG)
+        for avatar in (None, "", *(picture(kind) for kind in gen.AVATAR_TYPES), picture(size=64 * 1024)):
+            with self.subTest((avatar or "")[:30]):
+                gen.validate(with_avatar(avatar))
+
+    def test_refused_without_quoting_it(self):
+        broken = {
+            "a text": 5,
+            "a data URI": "https://example.com/atlas.webp",
+            "a data URI ": picture().replace("webp", "gif"),
+            "not valid base64": picture() + "%%%%",
+            "not valid base64 ": picture(size=100).rstrip("="),
+            "not a png image": picture("webp").replace("webp", "png"),
+            "larger than 64 KB": picture(size=64 * 1024 + 1),
+            "larger than 64 KB ": picture(size=1024 * 1024),
+        }
+        for reason, avatar in broken.items():
+            with self.subTest(reason), self.assertRaises(gen.ConfigError) as caught:
+                gen.validate(with_avatar(avatar))
+            self.assertIn(reason.strip(), str(caught.exception))
+            self.assertIn("bots[0].avatar", str(caught.exception))
+            self.assertLess(len(str(caught.exception)), 100)
 
 
 class RoutesTest(unittest.TestCase):
