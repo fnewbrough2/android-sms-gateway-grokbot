@@ -38,10 +38,10 @@ data class AutoVoiceCard(
  * Messaging notifications on the high-importance `auto-voice-chat` channel.
  * Posting is skipped when notification permission is denied.
  */
-class AutoVoiceNotifications(private val context: Context) {
+open class AutoVoiceNotifications(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
-    fun post(card: AutoVoiceCard) {
+    open fun post(card: AutoVoiceCard) {
         if (!canPost()) return
         try {
             manager.notify(notificationId(card.botId), build(card))
@@ -50,7 +50,7 @@ class AutoVoiceNotifications(private val context: Context) {
         }
     }
 
-    fun cancel(botId: String) {
+    open fun cancel(botId: String) {
         manager.cancel(notificationId(botId))
     }
 

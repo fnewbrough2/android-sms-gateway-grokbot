@@ -62,7 +62,9 @@ class GrokBotAutoStatusService : MediaBrowserServiceCompat() {
         private set
 
     private var loading: Job? = null
-    private var lastId: String? = null
+
+    /** Media id of the item on the Now Playing card, including after it has stopped. */
+    private var activeMediaId: String? = null
 
     /** From the tap to the end of the sentence. */
     private var isBusy = false
@@ -172,9 +174,21 @@ class GrokBotAutoStatusService : MediaBrowserServiceCompat() {
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) = play(mediaId)
 
         /** Android Auto also sends this by itself when it connects. Only a tap makes it speak. */
-        override fun onPlay() = play(lastId)
+        override fun onPlay() = play(activeMediaId)
         override fun onPause() = halt()
         override fun onStop() = halt()
+
+        override fun onCustomAction(action: String?, extras: Bundle?) {
+            if (action != ACTION_TALK) return
+            val currentBotId = activeMediaId ?: return
+            if (!isBotMedia(currentBotId) || !voiceChat.isReady()) return
+            if (isBusy) {
+                loading?.cancel()
+                speaker.stop()
+                if (isBusy) finish(null)
+            }
+            voiceChat.open(currentBotId)
+        }
     }
 
     private val speech = object : Speaker.Listener {
@@ -194,7 +208,7 @@ class GrokBotAutoStatusService : MediaBrowserServiceCompat() {
         loading?.cancel()
         // Otherwise the end of the old sentence would also end the new one.
         speaker.stop()
-        lastId = id
+        activeMediaId = id
         isBusy = true
         // Android allows this only for a moment after the tap.
         enterForeground()
@@ -254,9 +268,26 @@ class GrokBotAutoStatusService : MediaBrowserServiceCompat() {
                     if (message != null) {
                         setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, getString(message))
                     }
+                    talkAction()?.let { addCustomAction(it) }
                 }
                 .build()
         )
+    }
+
+    /** Talk sits with Play and Pause only for a bot, and only while voice chat can post a card. */
+    private fun talkAction(): PlaybackStateCompat.CustomAction? {
+        val mediaId = activeMediaId ?: return null
+        if (!isBotMedia(mediaId) || !voiceChat.isReady()) return null
+        return PlaybackStateCompat.CustomAction.Builder(
+            ACTION_TALK,
+            getString(R.string.auto_voice_talk),
+            R.drawable.ic_mic,
+        ).build()
+    }
+
+    private fun isBotMedia(mediaId: String): Boolean {
+        val botId = mediaId.removePrefix("${AutoTab.Bots.id}/")
+        return botId != mediaId && botId.isNotEmpty() && botId != "none"
     }
 
     private fun enterForeground() {
@@ -294,6 +325,7 @@ class GrokBotAutoStatusService : MediaBrowserServiceCompat() {
 
         const val ROOT_ID = "root"
         const val EMPTY_ROOT_ID = "empty"
+        const val ACTION_TALK = "me.capcom.smsgateway.auto.ACTION_TALK"
 
         private val STYLE: Bundle
             get() = bundleOf(
