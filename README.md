@@ -94,6 +94,14 @@ If a bot has sender rules, the sender has to match. If it has text rules, one pr
 
 A prefix ends where its word ends: `atlas` matches `Atlas: hi` and `atlas, hi`, but not `atlases: hi`.
 
+### Bot pictures
+
+Each bot can have a picture. It shows in the Bot Directory, next to the bot in the list of incoming messages, and in [Android Auto](#android-auto). A bot without one gets a colored circle with its initials.
+
+To set it, tap the bot's card, then **Choose photo** and **Save**. The app needs no permission for this, because Android's photo picker hands over only the photo you pick. It cuts out the center, scales it to 128 × 128 pixels and stores that as WebP, usually 4 to 12 KB. The place, date and camera in the photo are not kept. **Remove** brings the initials back. Deleting a bot deletes its picture.
+
+A config file can bring pictures too, in the field [`avatar`](#make-a-config-file). They are never sent to a webhook or to the Cloud Server.
+
 ### Limits per bot
 
 Both are off until you set them in the bot's **Options** or in the config file.
@@ -153,16 +161,17 @@ A preview shows which bots are new or updated before anything changes. Every imp
 - A bot in the file updates the bot with the same `id`, or else the one with the same prefix.
 - A bot without a `secret` in the file keeps the key that is stored on the phone. If its address changes at the same time, the preview says so, because the stored key will be sent to, or used for, the new address.
 - Bots and settings that the file doesn't mention stay as they are. Only the default moves when the file names another default bot.
+- A bot without an `avatar` in the file keeps the picture that is on the phone.
 - A new bot without a key is marked **Needs secret**. Tap **Set secret** to enter it.
 
 ### Export
 
-**Export bots, routes and filters** on the Grok Bot tab writes a config with everything that this phone has. You choose the place in Android's file dialog, for example Google Drive. The app never exports by itself, and never into `Documents/GrokBot`.
+**Export bots, routes and filters** on the Grok Bot tab writes a config with everything that this phone has, including the bot pictures. You choose the place in Android's file dialog, for example Google Drive. The app never exports by itself, and never into `Documents/GrokBot`.
 
 - **Without keys** writes `grok-bots.gbconfig`. Every `secret` in it is empty. The file is still private: it has the webhook addresses, phone numbers, group names and filters in readable form.
 - **With keys, encrypted** writes `grok-bots.gbconfig.enc` with the passphrase you type twice, at least 12 characters. Use it as a backup or to move to a new phone. The file has the format described under [Make a config file](#make-a-config-file), so `tools/gbconfig_gen.py verify` reads it too.
 
-Imported on the same phone, an export updates the bots it came from. App versions before 1.3 import it as well, but ignore the fields that are new, and refuse a bot with the auth mode `legacy-smsgate`.
+Imported on the same phone, an export updates the bots it came from. App versions before 1.3 import it as well, but ignore the fields that are new, and refuse a bot with the auth mode `legacy-smsgate`. Versions before 1.5 ignore pictures, and refuse files over 256 KB, which an export with many pictures can reach.
 
 ### Config Sync
 
@@ -192,7 +201,7 @@ An app that follows the convention:
 
 1. Gets read access from the user with `ACTION_OPEN_DOCUMENT_TREE`, starting at `primary:Documents/GrokBot` (`EXTRA_INITIAL_URI`), and keeps it with `takePersistableUriPermission` and `FLAG_GRANT_READ_URI_PERMISSION`. It needs no storage permission.
 2. Reads one file, the first that exists: `bots.gbconfig.enc`, `bots.gbconfig.json`, any other `*.gbconfig.enc`, any other `*.gbconfig.json`. Upper and lower case don't matter. Of several other names, the newest file counts. A copy that a download app renamed to `bots.gbconfig (1).enc` doesn't match.
-3. Rejects files over 256 KB.
+3. Rejects files over 2 MB. Before version 1.5, this app's limit was 256 KB.
 4. Compares the SHA-256 of the file with the last import and stays quiet if it is the same.
 5. Shows what would change and imports only after the user agrees. Other apps with storage access can write to this folder too, so a file in it is not trusted just because it is there.
 6. Never changes a config in the folder. This app adds only a `README.txt`, once.
@@ -249,6 +258,9 @@ A bot can have these optional fields. Without them, a new bot gets the default a
 | `events` | `sms:received`, `mms:downloaded` | What the bot gets. The [schema](schemas/gbconfig.v1.schema.json) lists all of them |
 | `senders`, `keywords` | empty | The bot's [rules](#bots-rules-and-filters). `[]` removes the ones on the phone |
 | `morePrefixes` | empty | Prefixes beside `prefix`. With this list, the bot has exactly these |
+| `avatar` | none | The bot's [picture](#bot-pictures) as a data URI: `data:image/webp;base64,…`, `data:image/jpeg;base64,…` or `data:image/png;base64,…`, up to 64 KB before base64. The app scales it to 128 × 128 pixels. `""` removes the picture on the phone |
+
+A file with a damaged or too large `avatar` is refused as a whole, and nothing changes on the phone.
 
 `filters` can also have the lists `blockedSenders`, `blockedKeywords`, `requiredPrefixes` and `requiredKeywords`, and `dropShortCodes`. They are the ones under Grok Bot > Filters. A list in the file replaces the one on the phone.
 
@@ -265,7 +277,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python tools/gbconfig_gen.py verify bots.gbconfig.enc
 ```
 
-Send the passphrase another way than the file, and delete `keys.json` afterwards. A QR code of an encrypted config is only as safe as its passphrase, since anyone can photograph it and try passphrases offline. A long one makes that hopeless. The tool warns when a code gets too dense to scan well.
+Send the passphrase another way than the file, and delete `keys.json` afterwards. A QR code of an encrypted config is only as safe as its passphrase, since anyone can photograph it and try passphrases offline. A long one makes that hopeless. The tool warns when a code gets too dense to scan well. It leaves pictures out of QR codes, because one is larger than a whole code.
 
 The encrypted file is JSON: PBKDF2-HMAC-SHA256 with 600,000 rounds makes the key from the UTF-8 passphrase, and AES-256-GCM encrypts the config. The app and the tool are tested against [the same files](app/src/test/resources/gbconfig).
 
@@ -334,10 +346,10 @@ The app appears in Android Auto as **Grok Bot Status**, with three lists:
 | List | What it shows |
 | --- | --- |
 | **Status** | The Cloud Server connection, the RCS listener, how many deliveries are pending or failed, and when the last message was forwarded |
-| **Bots** | Each bot, whether it is on, its deliveries in the last 24 hours and when it was last active |
+| **Bots** | Each bot with its [picture](#bot-pictures) or initials, whether it is on, its deliveries in the last 24 hours and when it was last active |
 | **Recent** | The last 10 messages that were forwarded or dropped: the sender's name, the bot or the reason, and how long ago |
 
-Tap a line and the phone reads it aloud in one sentence. Music gets quieter meanwhile, or pauses if its app prefers that.
+Tap a line and the phone reads it aloud in one sentence. Music gets quieter meanwhile, or pauses if its app prefers that. If the line is about a bot, its picture is shown while the phone speaks.
 
 Android Auto hides apps that don't come from the Play Store until you allow them once:
 
@@ -347,7 +359,7 @@ Android Auto hides apps that don't come from the Play Store until you allow them
 4. Turn on **Unknown sources**.
 5. Disconnect the phone from the car and connect it again. If the app is still missing, look under **Customize launcher** in the Android Auto settings.
 
-**What it never shows or says:** message texts, one-time codes, phone numbers, webhook addresses, keys, and the login or address of the server. A sender appears by the name in your contacts, if the app may read them, or by the name that came with the message. Otherwise it is "Unknown sender". A name that contains four or more digits, a web address or something like a key is replaced too, and such a bot is called "Bot 1", "Bot 2" and so on. Names are still visible and audible to everybody in the car.
+**What it never shows or says:** message texts, one-time codes, phone numbers, webhook addresses, keys, and the login or address of the server. A sender appears by the name in your contacts, if the app may read them, or by the name that came with the message. Otherwise it is "Unknown sender". A name that contains four or more digits, a web address or something like a key is replaced too, and such a bot is called "Bot 1", "Bot 2" and so on. Names are still visible and audible to everybody in the car, and so are the bot pictures you chose. The initials are made from the name after it was replaced.
 
 **Battery and background.** The part for the car only runs while Android Auto is connected. It reads what is already on the phone and sends nothing anywhere. While a sentence is spoken, the phone shows a short notification, because Android 15 and newer let only a visible app or a foreground service speak. Only Android Auto and Android itself can connect to it.
 
@@ -363,7 +375,7 @@ This part has only been tested with automated tests so far, not in a car.
   - Photos and files are reported as `hasMedia`, without the file.
   - Very long texts are cut off at about 1,000 characters.
 - **Grok Bot limits** each routine to 200 runs per hour, and 300 across all routines. Filters and the [limits per bot](#limits-per-bot) help to stay below that.
-- **QR codes** hold about 2,900 characters. That is enough for about seven bots with their keys. Use a file for more, or several codes.
+- **QR codes** hold about 2,900 characters. That is enough for about seven bots with their keys. Use a file for more, or several codes. Pictures don't fit.
 - **Force stop** ends everything until you open the app again. Android works that way.
 
 ## Sending messages: Cloud and Local Server

@@ -2,6 +2,20 @@
 
 The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) at commit `7c56ca2` (after v1.80.3). Upstream's own history is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
 
+## 1.5.0
+
+Older `.gbconfig` and `.gbconfig.enc` files import as before, and an update keeps all bots and settings.
+
+### Added
+
+- **Bot pictures.** Tap a bot, then **Choose photo**. The app stores the center of the photo as a WebP of 128 × 128 pixels, without its place, date and camera. The Bot Directory, the list of incoming messages and Android Auto show it, also while a line about the bot is read aloud. A bot without a picture gets a colored circle with its initials. See [README](README.md#bot-pictures).
+- Optional `.gbconfig` field for bots, still version 1: `avatar`, a WebP, JPEG or PNG image of up to 64 KB as a data URI. Without it a bot keeps its picture, and `""` removes it. A file with a damaged or too large picture is refused before anything changes. Exports include the pictures.
+- MCP server 1.2.0: `list_bots` returns `has_avatar` for each bot, but never the picture.
+
+### Changed
+
+- Config files can have up to 2 MB instead of 256 KB. App versions before 1.5 still refuse larger files than 256 KB, and `tools/gbconfig_gen.py` says so when it writes one.
+
 ## 1.4.0
 
 There is no new server, account or webhook event. `.gbconfig` files, routing and deliveries work as before.
