@@ -13,6 +13,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.modules.avatars.BotAvatars
+import me.capcom.smsgateway.modules.voice.BotVoiceIntros
 import me.capcom.smsgateway.modules.avatars.InitialsDrawable
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
@@ -41,7 +42,7 @@ class BotDirectoryViewModelTest {
     private val targets by lazy { gateway.get<WebhookTargetsService>() }
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
     private val directory by lazy {
-        BotDirectoryViewModel(targets, gateway.get(), gateway.get()).apply { bots.observeForever {} }
+        BotDirectoryViewModel(targets, gateway.get(), gateway.get(), gateway.get()).apply { bots.observeForever {} }
     }
 
     @After
@@ -148,8 +149,10 @@ class BotDirectoryViewModelTest {
         assertTrue(awaitBots { it.size == 2 }.values.all { it.picture == null })
 
         gateway.get<BotAvatars>().set(atlas.id, Pictures.avatar(Color.RED))
-        val cards = awaitBots { it.getValue("Atlas").picture != null }
+        gateway.get<BotVoiceIntros>().set(atlas.id, "OggS".toByteArray(Charsets.ISO_8859_1), "audio/ogg")
+        val cards = awaitBots { it.getValue("Atlas").picture != null && it.getValue("Atlas").hasVoiceIntro }
         assertNull(cards.getValue("Hermes Two").picture)
+        assertFalse(cards.getValue("Hermes Two").hasVoiceIntro)
 
         val listener = object : BotCardAdapter.Listener {
             override fun onOpen(card: BotCard) = Unit
@@ -157,6 +160,7 @@ class BotDirectoryViewModelTest {
             override fun onDefault(card: BotCard) = Unit
             override fun onPing(card: BotCard) = Unit
             override fun onSetSecret(card: BotCard) = Unit
+            override fun onPreview(card: BotCard) = Unit
         }
         val adapter = BotCardAdapter(listener).apply { submitList(cards.values.toList()) }
         shadowOf(Looper.getMainLooper()).idle()

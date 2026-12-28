@@ -189,6 +189,39 @@ class GbConfigReaderTest {
     }
 
     @Test
+    fun `a spoken introduction is kept, and a bad one is left out`() {
+        fun clip(type: String, start: ByteArray, size: Int = 32) =
+            "data:audio/$type;base64," + Base64.getEncoder().encodeToString(start.copyOf(size))
+        fun config(voice: String) =
+            """{"version": 1, "bots": [{"id": "a", "webhookUrl": "https://example.com", "voiceIntro": $voice}]}"""
+
+        val ogg = "OggS".toByteArray(Charsets.ISO_8859_1)
+        val id3 = "ID3".toByteArray(Charsets.ISO_8859_1)
+        val frame = byteArrayOf(0xFF.toByte(), 0xFB.toByte())
+        listOf(
+            clip("ogg", ogg) to "audio/ogg",
+            clip("ogg", ogg, 64 * 1024) to "audio/ogg",
+            clip("mpeg", id3) to "audio/mpeg",
+            clip("mpeg", frame) to "audio/mpeg",
+        ).forEach { (uri, mime) ->
+            val intro = read(config("\"$uri\"")).bots.single().voiceIntro
+            assertEquals(mime, intro!!.mimeType)
+            assertNotNull(intro.audio)
+        }
+        assertNull(read(config("\"\"")).bots.single().voiceIntro!!.audio)
+        assertNull(read(config("null")).bots.single().voiceIntro)
+        assertEquals("bots[0].voiceIntro must be a text", error(config("[1]")))
+
+        val bot = read(config("\"https://example.com/atlas.ogg\"")).bots.single()
+        assertEquals("a", bot.id)
+        assertNull("a web address is left out", bot.voiceIntro)
+        assertNull(read(config("\"${clip("ogg", "RIFF".toByteArray())}\"")).bots.single().voiceIntro)
+        assertNull(read(config("\"${clip("ogg", ogg, 64 * 1024 + 1)}\"")).bots.single().voiceIntro)
+        assertNull(read(config("\"${clip("mpeg", ogg)}\"")).bots.single().voiceIntro)
+        assertNull(read(config("\"${clip("ogg", ogg) + "%%%%"}\"")).bots.single().voiceIntro)
+    }
+
+    @Test
     fun `refuses what isn't one strict json object`() {
         listOf("", "[]", "null", "{version: 1}", """{"version": 1} {}""", "https://example.com", "\u0000")
             .forEach { assertEquals(it, "This is not a Grok Bot config", error(it)) }

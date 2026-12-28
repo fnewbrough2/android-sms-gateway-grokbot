@@ -65,6 +65,10 @@ class SchemaFixturesTest(unittest.TestCase):
             self.assertRegex(f"data:image/{kind};base64,AAAA", bot["avatar"]["pattern"])
         largest = base64.b64encode(bytes(gen.AVATAR_MAX_BYTES)).decode()
         self.assertEqual(bot["avatar"]["maxLength"], len(f"data:image/jpeg;base64,{largest}"))
+        for kind in gen.VOICE_TYPES:
+            self.assertRegex(f"data:audio/{kind};base64,AAAA", bot["voiceIntro"]["pattern"])
+        self.assertEqual(bot["voiceIntro"]["maxLength"], len(f"data:audio/mpeg;base64,{largest}"))
+        self.assertEqual(gen.VOICE_MAX_BYTES, gen.AVATAR_MAX_BYTES)
         for name in (*gen.FILTER_LISTS, *gen.FILTER_FLAGS):
             self.assertIn(name, filters)
         for name, limits in gen.BOT_NUMBERS.items():
@@ -80,6 +84,7 @@ class SchemaFixturesTest(unittest.TestCase):
         self.assertIn("valid/v1-with-filter-rules.json", files)
         self.assertIn("valid/v1-with-bot-options.json", files)
         self.assertIn("valid/v1-with-avatars.json", files)
+        self.assertIn("valid/v1-with-voice-intros.json", files)
         self.assertIn("valid/v1-exported.json", files)
         for case in self.manifest["valid"]:
             with self.subTest(case["name"]):

@@ -58,7 +58,8 @@ class ConfigImporter(
             )
             PlannedBot(
                 current, result, bot.secret, current != null && targets.hasSecret(current.id),
-                bot.avatar?.let { picture(it, "bots[$index].avatar") }
+                bot.avatar?.let { picture(it, "bots[$index].avatar") },
+                bot.voiceIntro,
             )
         }
 
@@ -80,6 +81,11 @@ class ConfigImporter(
             plan.bots.map { it.result },
             plan.bots.mapNotNull { bot -> bot.secret?.let { bot.result.id to it.toByteArray() } }.toMap(),
             plan.bots.mapNotNull { bot -> bot.avatar?.let { bot.result.id to it.image } }.toMap(),
+            plan.bots.mapNotNull { bot ->
+                bot.voiceIntro?.let { intro ->
+                    bot.result.id to intro.audio?.let { audio -> audio to intro.mimeType!! }
+                }
+            }.toMap(),
         )
         plan.filters?.let(::applyFilters)
         plan.routes?.let(routing::saveImported)

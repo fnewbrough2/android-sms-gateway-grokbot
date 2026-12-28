@@ -30,8 +30,8 @@ class ListBotsTest(unittest.TestCase):
         self.assertEqual(
             result["bots"],
             [
-                {"id": "atlas", "name": "Atlas", "prefix": "atlas:", "is_default": True, "enabled": True, "has_avatar": False},
-                {"id": "juno", "name": "Juno", "prefix": "juno:", "is_default": False, "enabled": True, "has_avatar": False},
+                {"id": "atlas", "name": "Atlas", "prefix": "atlas:", "is_default": True, "enabled": True, "has_avatar": False, "has_voice_intro": False},
+                {"id": "juno", "name": "Juno", "prefix": "juno:", "is_default": False, "enabled": True, "has_avatar": False, "has_voice_intro": False},
             ],
         )
         self.assertEqual(
@@ -89,6 +89,7 @@ class ListBotsTest(unittest.TestCase):
         pictures = FIXTURE.with_name("v1-with-avatars.json")
         result = list_bots(env={"SMS_GATEWAY_GBCONFIG_PATH": str(pictures)})
         self.assertEqual([bot["has_avatar"] for bot in result["bots"]], [True, True, True, False, False, False])
+        self.assertEqual([bot["has_voice_intro"] for bot in result["bots"]], [False, False, False, False, False, False])
         dumped = json.dumps(result)
         self.assertNotIn("base64", dumped)
         for bot in json.loads(pictures.read_text("utf-8"))["bots"][:3]:
@@ -146,7 +147,10 @@ class ListBotsTest(unittest.TestCase):
             result = list_bots_tool(env={"SMS_GATEWAY_GBCONFIG_PATH": str(path)})
         dumped = json.dumps(result)
         self.assertTrue(result["ok"])
-        self.assertEqual(set(result["bots"][0]), {"id", "name", "prefix", "is_default", "enabled", "has_avatar"})
+        self.assertEqual(
+            set(result["bots"][0]),
+            {"id", "name", "prefix", "is_default", "enabled", "has_avatar", "has_voice_intro"},
+        )
         self.assertNotIn(SECRET, dumped)
         self.assertNotIn("example.com", dumped)
         self.assertNotIn("secret-token-value", dumped)

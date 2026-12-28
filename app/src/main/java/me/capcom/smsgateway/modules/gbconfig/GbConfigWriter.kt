@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import me.capcom.smsgateway.modules.avatars.BotAvatars
+import me.capcom.smsgateway.modules.voice.BotVoiceIntros
 import me.capcom.smsgateway.modules.filter.FilterSettings
 import me.capcom.smsgateway.modules.filter.WebhookFilterRulesService
 import me.capcom.smsgateway.modules.routing.RoutingRulesService
@@ -13,7 +14,7 @@ import me.capcom.smsgateway.modules.targets.WebhookTargetsService
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
 
-/** Writes the bots with their pictures, routes and filters of this phone as a version 1 config, for [GbConfigReader]. */
+/** Writes the bots with their pictures, introductions, routes and filters of this phone as a version 1 config, for [GbConfigReader]. */
 class GbConfigWriter(
     private val targets: WebhookTargetsService,
     private val filters: FilterSettings,
@@ -21,6 +22,7 @@ class GbConfigWriter(
     private val webhookFilters: WebhookFilterRulesService,
     private val secrets: SecretStore,
     private val avatars: BotAvatars,
+    private val voiceIntros: BotVoiceIntros,
 ) {
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
@@ -113,6 +115,9 @@ class GbConfigWriter(
                 addProperty("coalesceWindowSeconds", bot.coalesceWindowSeconds)
                 addProperty("includeRecent", bot.includeRecent)
                 avatars.getImage(bot.id)?.let { addProperty("avatar", ConfigAvatar(it).toDataUri()) }
+                voiceIntros.get(bot.id)?.let {
+                    addProperty("voiceIntro", ConfigVoiceIntro(it.audio, it.mimeType).toDataUri())
+                }
             }
         }
     }
@@ -168,6 +173,6 @@ class GbConfigWriter(
         text.map { if (it.isISOControl()) ' ' else it }.joinToString("")
 
     private companion object {
-        const val TOO_LARGE = "There are too many bots, pictures, routes or filters for one config"
+        const val TOO_LARGE = "There are too many bots, pictures, introductions, routes or filters for one config"
     }
 }

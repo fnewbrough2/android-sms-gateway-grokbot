@@ -24,6 +24,8 @@ bots.json is a config as the app reads it:
 `filters` is optional. A file without it imports exactly as before. Inside `filters`,
 `rules`, `unmatchedPolicy` and `ignoreSelfEcho` are optional too.
 A bot can have a picture in `avatar`, a data URI such as "data:image/webp;base64,...".
+A bot can have a spoken introduction in `voiceIntro`, "data:audio/ogg;base64,..." or
+"data:audio/mpeg;base64,...". A clip that is too large or not that audio is left out.
 
 keys.json maps bot ids to webhook keys: {"atlas": "whk_..."}
 
@@ -51,9 +53,11 @@ IV_BYTES = 12
 TAG_BYTES = 16
 
 # The app has the same limits, see GbConfigReader.kt and GbConfigEnvelope.kt.
-MAX_BYTES = 2 * 1024 * 1024
+MAX_BYTES = 4 * 1024 * 1024
 # Before version 1.5.0 the app refused anything larger.
 OLD_MAX_BYTES = 256 * 1024
+# Version 1.5.0 raised the limit to 2 MB. 1.6.0 raises it to 4 MB.
+V15_MAX_BYTES = 2 * 1024 * 1024
 MAX_BOTS = 50
 MAX_ROUTES = 200
 MAX_FILTER_RULES = 200
@@ -78,6 +82,11 @@ AVATAR_TYPES = {
     "webp": lambda data: data[:4] == b"RIFF" and data[8:12] == b"WEBP",
     "jpeg": lambda data: data.startswith(b"\xff\xd8\xff"),
     "png": lambda data: data.startswith(b"\x89PNG\r\n\x1a\n"),
+}
+VOICE_MAX_BYTES = 64 * 1024
+VOICE_TYPES = {
+    "ogg": lambda data: data.startswith(b"OggS"),
+    "mpeg": lambda data: data.startswith(b"ID3") or (len(data) >= 2 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0),
 }
 BOT_EVENTS = (
     "sms:received",
@@ -238,6 +247,31 @@ def _validate_bot(bot, path):
     if any(event and event not in BOT_EVENTS for event in _texts(bot, "events", path)):
         raise ConfigError(f"{path}events has an event that a bot can't get")
     _validate_avatar(_text(bot, "avatar", path), path)
+    # A bad introduction is left out. It does not refuse the bot.
+    voice_intro(_text(bot, "voiceIntro", path))
+
+
+def voice_intro(value):
+    """The mime type and bytes of a usable introduction, or None when it should be left out.
+
+    An empty text removes the introduction on the phone. Anything that is not Ogg or MPEG, or is
+    larger than 64 KB, is ignored and the bot is still imported.
+    """
+    if not value:
+        return None
+    header = re.match(r"data:audio/(ogg|mpeg);base64,", value)
+    if header is None:
+        return None
+    encoded = value[header.end() :]
+    if len(encoded) > (VOICE_MAX_BYTES + 2) // 3 * 4 or len(encoded) % 4:
+        return None
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except ValueError:
+        return None
+    if len(data) > VOICE_MAX_BYTES or not VOICE_TYPES[header.group(1)](data):
+        return None
+    return ("audio/ogg" if header.group(1) == "ogg" else "audio/mpeg"), data
 
 
 def _validate_avatar(avatar, path):
@@ -396,6 +430,11 @@ def without_avatars(config):
     return {**config, "bots": bots}
 
 
+def without_voice_intros(config):
+    bots = [{key: value for key, value in bot.items() if key != "voiceIntro"} for bot in config.get("bots") or []]
+    return {**config, "bots": bots}
+
+
 def with_secrets(config, secrets):
     """Add the keys of a {id: key} object to the bots."""
     if not isinstance(secrets, dict) or not all(isinstance(value, str) for value in secrets.values()):
@@ -507,17 +546,30 @@ def write_config(path, text):
     size = len(text.encode("utf-8"))
     if size > MAX_BYTES:
         raise ConfigError("The config is too large for the app")
-    if size > OLD_MAX_BYTES:
+    if size > V15_MAX_BYTES:
+        print("Note: app versions before 1.6.0 refuse files over 2 MB.", file=sys.stderr)
+    elif size > OLD_MAX_BYTES:
         print("Note: app versions before 1.5.0 refuse files over 256 KB.", file=sys.stderr)
     write_file(path, text)
 
 
 def for_qr(config):
-    """The same config when it has no pictures. One picture alone is larger than a QR code."""
-    if not any(bot.get("avatar") for bot in config.get("bots") or []):
+    """The same config without pictures or spoken introductions. One of either is larger than a QR code."""
+    bots = config.get("bots") or []
+    has_pictures = any(bot.get("avatar") for bot in bots)
+    has_voices = any(bot.get("voiceIntro") for bot in bots)
+    if not has_pictures and not has_voices:
         return config
-    print("Note: the QR code has no pictures. The phone keeps the ones it has.", file=sys.stderr)
-    return without_avatars(config)
+    if has_pictures:
+        print("Note: the QR code has no pictures. The phone keeps the ones it has.", file=sys.stderr)
+        config = without_avatars(config)
+    if has_voices:
+        print(
+            "Note: the QR code has no spoken introductions. The phone keeps the ones it has.",
+            file=sys.stderr,
+        )
+        config = without_voice_intros(config)
+    return config
 
 
 def write_qr(path, data):
@@ -601,9 +653,10 @@ def run_verify(args):
     for bot in config.get("bots") or []:
         key = "has a key" if bot.get("secret") else "no key"
         picture = ", picture" if bot.get("avatar") else ""
+        voice = ", voice" if voice_intro(bot.get("voiceIntro")) else ""
         default = ", default" if bot.get("isDefault") else ""
         name = bot.get("name") or bot.get("id") or bot["prefix"]
-        print(f"{name}: {bot.get('prefix') or 'no prefix'}, {key}{picture}{default}")
+        print(f"{name}: {bot.get('prefix') or 'no prefix'}, {key}{picture}{voice}{default}")
     print("OK")
 
 

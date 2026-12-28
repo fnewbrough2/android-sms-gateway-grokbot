@@ -5,6 +5,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import me.capcom.smsgateway.modules.avatars.BotAvatars
+import me.capcom.smsgateway.modules.voice.BotVoiceIntros
 import me.capcom.smsgateway.modules.filter.FilterRules
 import me.capcom.smsgateway.modules.filter.FilterSettings
 import me.capcom.smsgateway.modules.routing.RoutingRulesService
@@ -16,6 +17,7 @@ import me.capcom.smsgateway.testing.Pictures
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -165,6 +167,26 @@ class GbConfigWriterTest {
         val bots = json(writer.writePlain()).bots().associateBy { it["id"].asString }
         assertTrue(bots.getValue(atlas.id)["avatar"].asString.startsWith("data:image/webp;base64,"))
         assertFalse("a bot without one looks as before", bots.getValue(juno.id).has("avatar"))
+    }
+
+    @Test
+    fun `spoken introductions come back unchanged from both kinds of files`() {
+        val voices = gateway.get<BotVoiceIntros>()
+        val atlas = gateway.addTarget("/atlas")
+        val juno = gateway.addTarget("/juno")
+        val audio = "OggS".toByteArray(Charsets.ISO_8859_1).copyOf(64)
+        voices.set(atlas.id, audio, "audio/ogg")
+
+        listOf(writer.writePlain(), writer.writeEncrypted(passphrase)).forEach { file ->
+            voices.set(atlas.id, null, null)
+            import(file)
+            assertArrayEquals(audio, voices.get(atlas.id)!!.audio)
+            assertEquals("audio/ogg", voices.get(atlas.id)!!.mimeType)
+            assertNull(voices.get(juno.id))
+        }
+        val bots = json(writer.writePlain()).bots().associateBy { it["id"].asString }
+        assertTrue(bots.getValue(atlas.id)["voiceIntro"].asString.startsWith("data:audio/ogg;base64,"))
+        assertFalse(bots.getValue(juno.id).has("voiceIntro"))
     }
 
     @Test

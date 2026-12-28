@@ -201,7 +201,7 @@ An app that follows the convention:
 
 1. Gets read access from the user with `ACTION_OPEN_DOCUMENT_TREE`, starting at `primary:Documents/GrokBot` (`EXTRA_INITIAL_URI`), and keeps it with `takePersistableUriPermission` and `FLAG_GRANT_READ_URI_PERMISSION`. It needs no storage permission.
 2. Reads one file, the first that exists: `bots.gbconfig.enc`, `bots.gbconfig.json`, any other `*.gbconfig.enc`, any other `*.gbconfig.json`. Upper and lower case don't matter. Of several other names, the newest file counts. A copy that a download app renamed to `bots.gbconfig (1).enc` doesn't match.
-3. Rejects files over 2 MB. Before version 1.5, this app's limit was 256 KB.
+3. Rejects files over 4 MB. Version 1.5 allowed 2 MB, and before that the limit was 256 KB.
 4. Compares the SHA-256 of the file with the last import and stays quiet if it is the same.
 5. Shows what would change and imports only after the user agrees. Other apps with storage access can write to this folder too, so a file in it is not trusted just because it is there.
 6. Never changes a config in the folder. This app adds only a `README.txt`, once.
@@ -259,6 +259,7 @@ A bot can have these optional fields. Without them, a new bot gets the default a
 | `senders`, `keywords` | empty | The bot's [rules](#bots-rules-and-filters). `[]` removes the ones on the phone |
 | `morePrefixes` | empty | Prefixes beside `prefix`. With this list, the bot has exactly these |
 | `avatar` | none | The bot's [picture](#bot-pictures) as a data URI: `data:image/webp;base64,…`, `data:image/jpeg;base64,…` or `data:image/png;base64,…`, up to 64 KB before base64. The app scales it to 128 × 128 pixels. `""` removes the picture on the phone |
+| `voiceIntro` | none | A spoken introduction, `data:audio/ogg;base64,…` or `data:audio/mpeg;base64,…`, up to 64 KB before base64. Android Auto plays it when the bot is tapped, and the Bot Directory has a preview button. Without a clip, or when the clip cannot be played, the same sentence is read aloud. `""` removes the introduction on the phone. A clip that is too large or not Ogg or MPEG is left out, and the bot is still imported |
 
 A file with a damaged or too large `avatar` is refused as a whole, and nothing changes on the phone.
 
@@ -277,7 +278,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python tools/gbconfig_gen.py verify bots.gbconfig.enc
 ```
 
-Send the passphrase another way than the file, and delete `keys.json` afterwards. A QR code of an encrypted config is only as safe as its passphrase, since anyone can photograph it and try passphrases offline. A long one makes that hopeless. The tool warns when a code gets too dense to scan well. It leaves pictures out of QR codes, because one is larger than a whole code.
+Send the passphrase another way than the file, and delete `keys.json` afterwards. A QR code of an encrypted config is only as safe as its passphrase, since anyone can photograph it and try passphrases offline. A long one makes that hopeless. The tool warns when a code gets too dense to scan well. It leaves pictures and spoken introductions out of QR codes, because one is larger than a whole code.
 
 The encrypted file is JSON: PBKDF2-HMAC-SHA256 with 600,000 rounds makes the key from the UTF-8 passphrase, and AES-256-GCM encrypts the config. The app and the tool are tested against [the same files](app/src/test/resources/gbconfig).
 
@@ -349,7 +350,7 @@ The app appears in Android Auto as **Grok Bot Status**, with three lists:
 | **Bots** | Each bot with its [picture](#bot-pictures) or initials, whether it is on, its deliveries in the last 24 hours and when it was last active |
 | **Recent** | The last 10 messages that were forwarded or dropped: the sender's name, the bot or the reason, and how long ago |
 
-Tap a line and the phone reads it aloud in one sentence. Music gets quieter meanwhile, or pauses if its app prefers that. If the line is about a bot, its picture is shown while the phone speaks.
+Tap a line and the phone reads it aloud in one sentence. Music gets quieter meanwhile, or pauses if its app prefers that. If the line is about a bot, its picture is shown while the phone speaks. A bot with a spoken introduction plays that clip instead, and the sentence is read only when the clip cannot be played. Tapping another line stops the one that is playing. The same button is on each bot in the Bot Directory.
 
 Android Auto hides apps that don't come from the Play Store until you allow them once:
 

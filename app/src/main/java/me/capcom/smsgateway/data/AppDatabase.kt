@@ -14,6 +14,8 @@ import me.capcom.smsgateway.data.entities.RecipientState
 import me.capcom.smsgateway.data.entities.Token
 import me.capcom.smsgateway.modules.avatars.db.BotAvatar
 import me.capcom.smsgateway.modules.avatars.db.BotAvatarsDao
+import me.capcom.smsgateway.modules.voice.db.BotVoiceIntro
+import me.capcom.smsgateway.modules.voice.db.BotVoiceIntroDao
 import me.capcom.smsgateway.modules.device.db.DeviceKey
 import me.capcom.smsgateway.modules.device.db.DeviceKeysDao
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessage
@@ -48,10 +50,11 @@ import me.capcom.smsgateway.modules.gateway.inbox.InboxUploadEntity
         DeviceKey::class,
         WebhookTarget::class,
         BotAvatar::class,
+        BotVoiceIntro::class,
         RoutingRule::class,
         WebhookFilterRule::class,
     ],
-    version = 35,
+    version = 36,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -102,6 +105,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun deviceKeysDao(): DeviceKeysDao
     abstract fun webhookTargetsDao(): WebhookTargetsDao
     abstract fun botAvatarsDao(): BotAvatarsDao
+    abstract fun botVoiceIntroDao(): BotVoiceIntroDao
     abstract fun routingRulesDao(): RoutingRulesDao
     abstract fun webhookFilterRulesDao(): WebhookFilterRulesDao
 
@@ -116,6 +120,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_7_8,
                     MIGRATION_13_14,
                     MIGRATION_21_22,
+                    MIGRATION_35_36,
                 )
                 .allowMainThreadQueries()
                 .build()

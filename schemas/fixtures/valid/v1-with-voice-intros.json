@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "bots": [
+    {
+      "id": "atlas",
+      "name": "Atlas",
+      "prefix": "atlas:",
+      "webhookUrl": "https://example.com/hooks/atlas",
+      "voiceIntro": "data:audio/ogg;base64,T2dnUwAAAAAAAAAAAAAAAA=="
+    },
+    {
+      "id": "juno",
+      "name": "Juno",
+      "prefix": "juno:",
+      "webhookUrl": "https://example.com/hooks/juno",
+      "voiceIntro": "data:audio/mpeg;base64,SUQzAwAAAAAAAAAAAAAA"
+    },
+    {
+      "id": "hermes",
+      "name": "Hermes",
+      "prefix": "hermes:",
+      "webhookUrl": "https://example.com/hooks/hermes",
+      "voiceIntro": "data:audio/mpeg;base64,//uQAAAAAAAAAAAAAAAAAA=="
+    },
+    {
+      "id": "iris",
+      "name": "Iris",
+      "prefix": "iris:",
+      "webhookUrl": "https://example.com/hooks/iris",
+      "voiceIntro": ""
+    },
+    {
+      "id": "vesta",
+      "name": "Vesta",
+      "prefix": "vesta:",
+      "webhookUrl": "https://example.com/hooks/vesta",
+      "voiceIntro": null
+    },
+    {
+      "id": "ceres",
+      "name": "Ceres",
+      "prefix": "ceres:",
+      "webhookUrl": "https://example.com/hooks/ceres"
+    }
+  ]
+}

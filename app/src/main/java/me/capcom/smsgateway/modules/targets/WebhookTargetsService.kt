@@ -3,6 +3,7 @@ package me.capcom.smsgateway.modules.targets
 import android.os.Build
 import com.aventrix.jnanoid.jnanoid.NanoIdUtils
 import me.capcom.smsgateway.modules.avatars.BotAvatars
+import me.capcom.smsgateway.modules.voice.BotVoiceIntros
 import me.capcom.smsgateway.modules.gateway.GatewaySettings
 import me.capcom.smsgateway.modules.localserver.LocalServerSettings
 import me.capcom.smsgateway.modules.routing.db.RoutingRulesDao
@@ -27,6 +28,7 @@ class WebhookTargetsService(
     private val localServerSettings: LocalServerSettings,
     private val routingRules: RoutingRulesDao,
     private val avatars: BotAvatars,
+    private val voiceIntros: BotVoiceIntros,
 ) {
     /** Targets work without the cloud and local server modes, so neither id may exist. */
     val deviceId: String
@@ -84,14 +86,17 @@ class WebhookTargetsService(
      * All or none. Bots may come without a secret, the user enters it later.
      *
      * @param pictures by the id of the bot, null removes the picture
+     * @param voiceIntros by the id of the bot. The pair is the audio and its mime type, and null removes it.
      */
     fun saveImported(
         targets: List<WebhookTarget>,
         newSecrets: Map<String, ByteArray>,
         pictures: Map<String, ByteArray?> = emptyMap(),
+        voiceIntros: Map<String, Pair<ByteArray, String>?> = emptyMap(),
     ) =
         dao.saveAll(targets) {
             pictures.forEach(avatars::set)
+            voiceIntros.forEach { (id, clip) -> this.voiceIntros.set(id, clip?.first, clip?.second) }
             secrets.setAll(newSecrets.mapKeys { (id, _) -> SecretStore.target(id) })
         }
 

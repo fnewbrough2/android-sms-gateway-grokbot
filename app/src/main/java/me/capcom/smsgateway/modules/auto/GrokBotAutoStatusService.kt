@@ -36,6 +36,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.modules.notifications.NotificationsService
+import me.capcom.smsgateway.modules.voice.BotVoiceIntros
+import me.capcom.smsgateway.modules.voice.db.BotVoiceIntro
 import me.capcom.smsgateway.modules.services.ForegroundServices
 import org.koin.android.ext.android.inject
 
@@ -49,6 +51,7 @@ class GrokBotAutoStatusService : MediaBrowserServiceCompat() {
     private val settings: AutoStatusSettings by inject()
     private val library: AutoStatusLibrary by inject()
     private val notifications: NotificationsService by inject()
+    private val voiceIntros: BotVoiceIntros by inject()
 
     private val scope = MainScope()
     private val callers by lazy { CallerValidator(this) }
@@ -196,9 +199,18 @@ class GrokBotAutoStatusService : MediaBrowserServiceCompat() {
         publish(PlaybackStateCompat.STATE_BUFFERING)
         loading = scope.launch {
             val entry = load { library.entry(id) } ?: return@launch halt(R.string.auto_gone)
+            val clip = load { voiceOf(id) }
             session.setMetadata(entry.toMetadata())
-            speaker.speak(entry.speech)
+            if (clip != null) speaker.play(clip.audio, clip.mimeType, entry.speech)
+            else speaker.speak(entry.speech)
         }
+    }
+
+    /** Only a bot row has an introduction. Status and recent rows are always read aloud. */
+    private fun voiceOf(id: String): BotVoiceIntro? {
+        val botId = id.removePrefix("${AutoTab.Bots.id}/")
+        if (botId == id || botId == "none") return null
+        return voiceIntros.get(botId)
     }
 
     private fun halt(@StringRes message: Int? = null) {

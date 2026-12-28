@@ -97,21 +97,21 @@ class ConfigDownloaderTest {
     }
 
     @Test
-    fun `exactly 2 MB are fine, one byte more isn't`() {
-        assertEquals(2 * 1024 * 1024, GbConfigReader.MAX_BYTES)
+    fun `exactly 4 MB are fine, one byte more isn't`() {
+        assertEquals(4 * 1024 * 1024, GbConfigReader.MAX_BYTES)
         val largest = "x".repeat(GbConfigReader.MAX_BYTES)
 
         answer(body = largest)
         assertArrayEquals(largest.toByteArray(), downloader.download(url).copyContent())
 
         answer(body = largest + "x")
-        assertEquals("The file is larger than 2 MB", error())
+        assertEquals("The file is larger than 4 MB", error())
     }
 
     @Test
     fun `the limit also holds when the server doesn't tell the size`() {
         answer { chunkedBody("x".repeat(GbConfigReader.MAX_BYTES * 4), 8192) }
-        assertEquals("The file is larger than 2 MB", error())
+        assertEquals("The file is larger than 4 MB", error())
     }
 
     @Test
@@ -124,7 +124,7 @@ class ConfigDownloaderTest {
             body(okio.Buffer().write(packed))
             setHeader("Content-Encoding", "gzip")
         }
-        assertEquals("The file is larger than 2 MB", error())
+        assertEquals("The file is larger than 4 MB", error())
     }
 
     @Test

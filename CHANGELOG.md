@@ -2,6 +2,21 @@
 
 The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) at commit `7c56ca2` (after v1.80.3). Upstream's own history is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
 
+## 1.6.0
+
+Older `.gbconfig` and `.gbconfig.enc` files import as before, and an update keeps all bots, pictures and settings.
+
+### Added
+
+- **Spoken introductions.** A bot can have a short Ogg or MPEG clip. Tapping the bot in Android Auto plays it. The Bot Directory has a play button that uses the same player. When there is no clip, or the clip cannot be played, the sentence that was already read aloud is used instead. Stopping or tapping another bot ends the one that is playing.
+- Optional `.gbconfig` field for bots, still version 1: `voiceIntro`, `data:audio/ogg;base64,…` or `data:audio/mpeg;base64,…`, up to 64 KB decoded. Without it a bot keeps its introduction, and `""` removes it. A clip that is too large, corrupt, or not the audio it claims is left out, and the bot is still imported. Exports include the clip.
+- The database keeps each introduction in `bot_voice_intro`. An update from version 35 creates that table and keeps every bot and picture.
+- MCP server 1.3.0: `list_bots` returns `has_voice_intro` for each bot, but never the audio.
+
+### Changed
+
+- Config files can have up to 4 MB instead of 2 MB, so 27 introductions at the 64 KB cap still fit with their pictures. App versions before 1.6 still refuse files over 2 MB, and `tools/gbconfig_gen.py` says so when it writes one. Versions before 1.5 still refuse files over 256 KB.
+
 ## 1.5.0
 
 Older `.gbconfig` and `.gbconfig.enc` files import as before, and an update keeps all bots and settings.

@@ -15,7 +15,7 @@ from jsonschema.exceptions import SchemaError
 from sms_gateway_mcp.errors import GatewayError
 from sms_gateway_mcp.redact import redact
 
-_MAX_BYTES = 2 * 1024 * 1024
+_MAX_BYTES = 4 * 1024 * 1024
 _SCHEMA_PATH = Path(__file__).resolve().parent / "gbconfig.v1.schema.json"
 _validator: Draft202012Validator | None = None
 
@@ -80,7 +80,7 @@ def _load(path: Path) -> dict:
     except OSError:
         raise GatewayError(f"The config file {name} could not be read.") from None
     if size > _MAX_BYTES:
-        raise GatewayError("The config file is larger than 2 MB.")
+        raise GatewayError("The config file is larger than 4 MB.")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
@@ -126,6 +126,7 @@ def _bot_view(bot: dict) -> dict:
     view["is_default"] = default is True
     view["enabled"] = enabled if isinstance(enabled, bool) else None
     view["has_avatar"] = bool((bot.get("avatar") or "").strip())
+    view["has_voice_intro"] = bool((bot.get("voiceIntro") or "").strip())
     return view
 
 

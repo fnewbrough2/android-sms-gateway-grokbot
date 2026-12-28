@@ -432,6 +432,9 @@
     <string name="bot_set_secret_for">Set secret for %1$s</string>
     <string name="bot_ping">Test Ping</string>
     <string name="bot_ping_for">Send a test ping to %1$s</string>
+    <string name="bot_preview">Play introduction</string>
+    <string name="bot_preview_for">Play the introduction of %1$s</string>
+    <string name="bot_preview_stop_for">Stop the introduction of %1$s</string>
     <string name="bot_enabled_for">%1$s is on</string>
     <string name="bot_default_for">%1$s is the default bot</string>
     <string name="bot_default_off">Turned off. Messages without a prefix go nowhere.</string>
@@ -530,6 +533,8 @@
     <string name="import_bot_recent">Gets earlier messages</string>
     <string name="import_bot_picture">New picture</string>
     <string name="import_bot_no_picture">Removes the picture</string>
+    <string name="import_bot_voice">Spoken introduction</string>
+    <string name="import_bot_no_voice">Removes the introduction</string>
     <string name="import_key_from_file">Key from this config</string>
     <string name="import_key_kept">Keeps the stored key</string>
     <string name="import_url_changed">New address, and the stored key will be used for it. Until now: %1$s</string>
