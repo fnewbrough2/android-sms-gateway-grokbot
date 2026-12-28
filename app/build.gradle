@@ -27,8 +27,8 @@ android {
         applicationId = "me.capcom.smsgateway.grokbot"
         minSdk = 26
         targetSdk = 37
-        versionCode = (System.getenv("VERSION_CODE") ?: "3").toInteger()
-        versionName = System.getenv("VERSION_NAME") ?: "1.7.0"
+        versionCode = (System.getenv("VERSION_CODE") ?: "4").toInteger()
+        versionName = System.getenv("VERSION_NAME") ?: "1.7.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

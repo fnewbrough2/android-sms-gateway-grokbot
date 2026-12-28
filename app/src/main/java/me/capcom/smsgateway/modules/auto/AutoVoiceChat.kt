@@ -57,10 +57,16 @@ class AutoVoiceChat(
         if (CarConnectionProbe.isConnected(context) == false) onCarDisconnected()
     }
 
+    /** Voice chat can post a card. The relay key can still be missing. */
+    fun isReady(): Boolean = settings.enabled && !settings.replyRelayUrl.isNullOrBlank()
+
+    /** Overridden in tests so a second open has a different prompt time. */
+    internal var clock: () -> Long = System::currentTimeMillis
+
     fun open(mediaOrBotId: String) {
         val botId = mediaOrBotId.removePrefix("${AutoTab.Bots.id}/")
         if (botId == mediaOrBotId || botId == "none") return
-        if (!settings.enabled || settings.replyRelayUrl.isNullOrBlank()) return
+        if (!isReady()) return
         accepting = true
         scope.launch {
             val bot = targets.get(botId) ?: return@launch
@@ -68,24 +74,33 @@ class AutoVoiceChat(
             val portrait = runCatching {
                 avatars.getAll()[bot.id] ?: avatars.initials(display, bot.id)
             }.getOrNull()
+            val prompt = context.getString(R.string.auto_voice_prompt, display)
+            val now = clock()
             val session = synchronized(sessions) {
-                sessions.getOrPut(bot.id) {
+                val existing = sessions[bot.id]
+                if (existing == null) {
                     Session(
                         conversationId = UUID.randomUUID().toString(),
                         botId = bot.id,
                         displayName = display,
                         portrait = portrait,
-                        lines = mutableListOf(
-                            AutoVoiceLine(
-                                fromBot = true,
-                                text = context.getString(R.string.auto_voice_prompt, display),
-                                at = System.currentTimeMillis(),
-                            )
-                        ),
-                    )
+                        lines = mutableListOf(AutoVoiceLine(fromBot = true, text = prompt, at = now)),
+                    ).also { sessions[bot.id] = it }
+                } else {
+                    synchronized(existing) {
+                        val first = existing.lines.firstOrNull()
+                        if (first != null && first.fromBot && first.text == prompt) {
+                            existing.lines[0] = first.copy(at = now)
+                        } else {
+                            existing.lines.add(0, AutoVoiceLine(fromBot = true, text = prompt, at = now))
+                        }
+                    }
+                    existing
                 }
             }
-            post(session, announce = false)
+            // A silent update never pops again. Cancel, then post a card that alerts.
+            notifications.cancel(bot.id)
+            post(session, announce = true)
             settings.rememberBot(bot.id)
             watcher.start()
         }
@@ -103,7 +118,7 @@ class AutoVoiceChat(
         val conversationId = newConversationId()
         val generation = synchronized(session) {
             session.conversationId = conversationId
-            session.lines += AutoVoiceLine(false, text, System.currentTimeMillis())
+            session.lines += AutoVoiceLine(false, text, clock())
             session.generation += 1
             session.generation
         }
@@ -183,7 +198,7 @@ class AutoVoiceChat(
     private fun appendBot(botId: String, text: String, announce: Boolean) {
         val session = sessions[botId] ?: return
         synchronized(session) {
-            session.lines += AutoVoiceLine(true, text, System.currentTimeMillis())
+            session.lines += AutoVoiceLine(true, text, clock())
         }
         post(session, announce)
     }

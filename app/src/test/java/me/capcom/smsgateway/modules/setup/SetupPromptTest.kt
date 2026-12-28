@@ -46,6 +46,31 @@ class SetupPromptTest {
     )
 
     @Test
+    fun `includes the auto-review allow rule for voice replies`() {
+        assertContains(
+            "Auto-review",
+            "Allow automatically",
+            "post_auto_reply.sh",
+            "team bot",
+            "auto:voice",
+            "reply relay URL",
+            "times out",
+            "Without this Allow rule",
+        )
+        val skill = File("../docs/GROKBOT_SETUP_SKILL.md").readText()
+        listOf(
+            "Auto-review",
+            "Allow automatically",
+            "post_auto_reply.sh",
+            "team bot",
+            "auto:voice",
+            "reply relay URL",
+            "times out",
+            "Without this Allow rule",
+        ).forEach { assertTrue("$it is missing in the skill", it in skill) }
+    }
+
+    @Test
     fun `describes the file and how to hand it over`() = assertContains(
         "at least 12 characters", "Never write it, the secret or the passphrase to disk",
         "AES-256-GCM", "PBKDF2-HMAC-SHA256", "600,000 iterations", "decrypt it and compare",

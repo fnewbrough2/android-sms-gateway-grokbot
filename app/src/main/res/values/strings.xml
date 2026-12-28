@@ -633,6 +633,7 @@
     <string name="auto_voice_prompt">Tap Reply to talk with %1$s.</string>
     <string name="auto_voice_you">You</string>
     <string name="auto_voice_bot_fallback">Bot</string>
+    <string name="auto_voice_talk">Talk</string>
     <string name="auto_voice_reply">Reply</string>
     <string name="auto_voice_mark_read">Mark as read</string>
     <string name="auto_voice_timeout">The voice reply timed out.</string>

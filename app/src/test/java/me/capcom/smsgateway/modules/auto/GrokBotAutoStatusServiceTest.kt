@@ -2,7 +2,10 @@
 
 package me.capcom.smsgateway.modules.auto
 
+import android.Manifest
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -97,6 +100,15 @@ class GrokBotAutoStatusServiceTest {
     private fun nowPlaying() = metadata().getString(MediaMetadataCompat.METADATA_KEY_TITLE)
 
     private fun waitFor(expected: Int) = waitUntil("state $expected") { state.state == expected }
+
+    private fun voiceCards() =
+        gateway.context.getSystemService(NotificationManager::class.java).activeNotifications
+            .filter { it.id >= 20_000 }
+
+    private fun awaitVoiceCard(botId: String) {
+        val id = AutoVoiceNotifications.notificationId(botId)
+        waitUntil("voice card") { voiceCards().any { it.id == id } }
+    }
 
     private fun engineStarts(status: Int = TextToSpeech.SUCCESS) {
         waitUntil("engine") { ShadowTextToSpeech.getLastTextToSpeechInstance() != null }
@@ -315,6 +327,60 @@ class GrokBotAutoStatusServiceTest {
         waitFor(STATE_PLAYING)
         assertEquals("Cloud Server", nowPlaying())
         art.forEach { assertNull(metadata().getBitmap(it)) }
+    }
+
+    @Test
+    fun `talk is on a bot when voice chat is ready and opens the card without replaying`() {
+        val atlas = gateway.addTarget("/atlas") { copy(name = "Atlas") }
+        gateway.get<BotVoiceIntros>().set(
+            atlas.id,
+            "OggS".toByteArray(Charsets.ISO_8859_1).copyOf(64),
+            "audio/ogg",
+        )
+        shadowOf(gateway.context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val voice = gateway.get<AutoVoiceSettings>()
+        voice.enabled = true
+        voice.replyRelayUrl = "https://example.com/reply-relay"
+
+        speak("status/cloud")
+        assertTrue(state.customActions.isEmpty())
+        val spoken = tts.spokenTextList.toList()
+        service.controls.onCustomAction(GrokBotAutoStatusService.ACTION_TALK, null)
+        assertEquals(STATE_PLAYING, state.state)
+        assertEquals(spoken, tts.spokenTextList)
+        assertTrue(voiceCards().isEmpty())
+        waitFor(STATE_STOPPED)
+
+        speak("recent/none")
+        assertTrue(state.customActions.isEmpty())
+        waitFor(STATE_STOPPED)
+
+        speak("bots/${atlas.id}")
+        val talk = state.customActions.single()
+        assertEquals(GrokBotAutoStatusService.ACTION_TALK, talk.action)
+        assertEquals("Talk", talk.name.toString())
+        assertEquals(R.drawable.ic_mic, talk.icon)
+        val beforeTalk = tts.spokenTextList.toList()
+
+        service.controls.onCustomAction(GrokBotAutoStatusService.ACTION_TALK, null)
+        looper.idle()
+        assertEquals(beforeTalk, tts.spokenTextList)
+        assertTrue(tts.isStopped)
+        assertEquals(STATE_STOPPED, state.state)
+        awaitVoiceCard(atlas.id)
+        val notification = voiceCards().single { it.id == AutoVoiceNotifications.notificationId(atlas.id) }.notification
+        assertEquals(0, notification.flags and Notification.FLAG_ONLY_ALERT_ONCE)
+        assertEquals(GrokBotAutoStatusService.ACTION_TALK, state.customActions.single().action)
+
+        voice.enabled = false
+        speak("bots/${atlas.id}")
+        assertTrue(state.customActions.isEmpty())
+        waitFor(STATE_STOPPED)
+
+        voice.enabled = true
+        voice.replyRelayUrl = null
+        speak("bots/${atlas.id}")
+        assertTrue(state.customActions.isEmpty())
     }
 
     @Test

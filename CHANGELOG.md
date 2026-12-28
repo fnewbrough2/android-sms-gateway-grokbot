@@ -2,6 +2,17 @@
 
 The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) at commit `7c56ca2` (after v1.80.3). Upstream's own history is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
 
+## 1.7.1
+
+### Fixed
+
+- **Voice-reply card.** Opening voice chat for a bot removes the card that is already up and posts a new one that alerts. A second tap, and a tap after a reply or a timeout, pops a fresh heads-up in Android Auto. The bot's answer still alerts and is read aloud.
+
+### Added
+
+- **Talk.** When Android Auto Voice Chat is on and a reply relay is set, a bot's Now Playing card has a Talk button beside Play and Pause. Talk stops an introduction that is still playing and opens the voice-reply card, without playing the introduction again. Status and Recent have no Talk button, and neither does a bot while voice chat is off.
+- The setup prompt and [docs/GROKBOT_SETUP_SKILL.md](docs/GROKBOT_SETUP_SKILL.md) add one Auto-review Allow rule. It lets team bots run `post_auto_reply.sh` to post an `auto:voice` reply to the user's own reply relay. Without that rule, Auto-review blocks the reply and it times out.
+
 ## 1.7.0
 
 Older `.gbconfig` and `.gbconfig.enc` files import as before, and an update keeps all bots, pictures and settings. Voice chat stays off until it is turned on.
