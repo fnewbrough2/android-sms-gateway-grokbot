@@ -170,6 +170,11 @@
             </intent-filter>
         </service>
 
+        <!-- Explicit PendingIntents from the Android Auto voice card. Not exported. -->
+        <receiver
+            android:name=".modules.auto.AutoReplyReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".receivers.EventsReceiver"
             android:exported="false">

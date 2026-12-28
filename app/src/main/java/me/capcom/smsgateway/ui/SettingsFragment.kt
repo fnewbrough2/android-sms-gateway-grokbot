@@ -13,12 +13,17 @@ import androidx.annotation.RequiresApi
 import androidx.preference.EditTextPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.SwitchPreferenceCompat
 import me.capcom.smsgateway.BuildConfig
 import me.capcom.smsgateway.MainActivity
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.helpers.LocaleHelper
 import me.capcom.smsgateway.modules.auto.AutoStatusSettings
+import me.capcom.smsgateway.modules.auto.AutoVoiceSettings
 import me.capcom.smsgateway.modules.auto.GrokBotAutoStatusService
+import me.capcom.smsgateway.modules.webhooks.delivery.WebhookUrls
+import me.capcom.smsgateway.ui.SecretPreferenceDialogFragment
+import me.capcom.smsgateway.ui.edits
 import me.capcom.smsgateway.modules.encryption.EncryptionSettings
 import me.capcom.smsgateway.modules.orchestrator.OrchestratorService
 import me.capcom.smsgateway.ui.grokbot.GrokBotActivity
@@ -27,6 +32,7 @@ import org.koin.android.ext.android.inject
 class SettingsFragment : PreferenceFragmentCompat() {
     private val orchestrator: OrchestratorService by inject()
     private val encryption: EncryptionSettings by inject()
+    private val voice: AutoVoiceSettings by inject()
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.root_preferences, rootKey)
@@ -68,10 +74,62 @@ class SettingsFragment : PreferenceFragmentCompat() {
             GrokBotAutoStatusService.setAvailable(requireContext(), newValue as Boolean)
             true
         }
+
+        findPreference<EditTextPreference>(AutoVoiceSettings.KEY_URL)?.setOnPreferenceChangeListener { preference, newValue ->
+            val raw = (newValue as? String)?.trim().orEmpty()
+            if (raw.isEmpty()) {
+                voice.replyRelayUrl = null
+                refreshVoiceSummary()
+                return@setOnPreferenceChangeListener true
+            }
+            val normalized = try {
+                WebhookUrls.requireValid(raw).trimEnd('/')
+            } catch (e: IllegalArgumentException) {
+                Toast.makeText(requireContext(), R.string.auto_voice_url_invalid, Toast.LENGTH_LONG).show()
+                return@setOnPreferenceChangeListener false
+            }
+            if (normalized != raw) {
+                voice.replyRelayUrl = normalized
+                (preference as EditTextPreference).text = normalized
+                refreshVoiceSummary()
+                return@setOnPreferenceChangeListener false
+            }
+            voice.replyRelayUrl = normalized
+            refreshVoiceSummary()
+            true
+        }
+        findPreference<EditTextPreference>(AutoVoiceSettings.KEY_SECRET)?.edits(
+            read = { if (voice.hasReplyRelaySecret()) SECRET_MASK else "" },
+            write = { entered ->
+                if (entered == null || entered == SECRET_MASK) return@edits
+                voice.setReplyRelaySecret(entered.ifEmpty { null })
+                refreshVoiceSummary()
+            },
+        )
+        refreshVoiceSummary()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshVoiceSummary()
+    }
+
+    private fun refreshVoiceSummary() {
+        val toggle = findPreference<SwitchPreferenceCompat>(AutoVoiceSettings.KEY_ENABLED)
+        if (toggle != null) {
+            toggle.setSummary(
+                if (!voice.enabled && voice.replyRelayUrl != null) R.string.auto_voice_setting_summary_ready
+                else R.string.auto_voice_setting_summary
+            )
+        }
+        findPreference<EditTextPreference>(AutoVoiceSettings.KEY_SECRET)?.setSummary(
+            if (voice.hasReplyRelaySecret()) R.string.auto_voice_relay_secret_summary
+            else R.string.auto_voice_relay_secret_missing
+        )
     }
 
     override fun onDisplayPreferenceDialog(preference: Preference) {
-        if (preference.key == "encryption.passphrase") {
+        if (preference.key == "encryption.passphrase" || preference.key == AutoVoiceSettings.KEY_SECRET) {
             (preference as EditTextPreference).setOnBindEditTextListener {
                 it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 it.setSelectAllOnFocus(true)
@@ -141,6 +199,8 @@ class SettingsFragment : PreferenceFragmentCompat() {
     }
 
     companion object {
+        private const val SECRET_MASK = "••••••••"
+
         private val GROK_BOT_SCREENS = mapOf(
             "grokbot.setup" to GrokBotActivity.Screen.Setup,
             "grokbot.filters" to GrokBotActivity.Screen.Filters,

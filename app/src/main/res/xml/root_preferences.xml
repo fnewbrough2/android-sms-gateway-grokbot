@@ -27,6 +27,22 @@
             app:key="android_auto.enabled"
             app:summary="@string/auto_setting_summary"
             app:title="@string/auto_setting_title" />
+        <SwitchPreferenceCompat
+            android:icon="@drawable/ic_car"
+            app:defaultValue="false"
+            app:key="android_auto.voice_chat"
+            app:summary="@string/auto_voice_setting_summary"
+            app:title="@string/auto_voice_setting_title" />
+        <EditTextPreference
+            android:icon="@drawable/ic_webhook"
+            app:key="android_auto.reply_relay_url"
+            app:title="@string/auto_voice_relay_url"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            android:icon="@drawable/ic_encryption"
+            app:key="android_auto.reply_relay_secret"
+            app:summary="@string/auto_voice_relay_secret_missing"
+            app:title="@string/auto_voice_relay_secret" />
     </PreferenceCategory>
 
     <Preference

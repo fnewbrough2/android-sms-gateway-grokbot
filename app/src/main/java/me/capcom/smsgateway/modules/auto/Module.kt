@@ -6,5 +6,10 @@ import org.koin.dsl.module
 
 val autoModule = module {
     factory { AutoStatusSettings(PreferencesStorage(get(), AutoStatusSettings.PREFIX)) }
+    factory { AutoVoiceSettings(PreferencesStorage(get(), AutoVoiceSettings.PREFIX), get()) }
     singleOf(::AutoStatusLibrary)
+    single { AutoReplyRelayClient() }
+    single { AutoVoiceWebhook(get(), get(), get()) }
+    singleOf(::AutoVoiceNotifications)
+    singleOf(::AutoVoiceChat)
 }

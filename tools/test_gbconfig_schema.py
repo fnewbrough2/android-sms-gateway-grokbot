@@ -52,8 +52,11 @@ class SchemaFixturesTest(unittest.TestCase):
         rule = self.schema["$defs"]["filterRule"]["properties"]
         self.assertEqual(set(rule["action"]["enum"]), set(gen.FILTER_ACTIONS))
         self.assertEqual(set(rule["match"]["enum"]), set(gen.FILTER_MATCHES))
-        for name in ("version", "bots", "filters", "routes"):
+        for name in ("version", "bots", "filters", "routes", "replyRelay"):
             self.assertIn(name, self.schema["properties"])
+        relay = self.schema["properties"]["replyRelay"]
+        self.assertEqual(relay["required"], ["url"])
+        self.assertFalse(relay["additionalProperties"])
         for name in ("allowedSenders", "dropOtp", "dedupWindowSeconds", "unmatchedPolicy", "ignoreSelfEcho", "rules"):
             self.assertIn(name, filters)
         for name in ("action", "match", "value", "label", "enabled"):
@@ -85,6 +88,7 @@ class SchemaFixturesTest(unittest.TestCase):
         self.assertIn("valid/v1-with-bot-options.json", files)
         self.assertIn("valid/v1-with-avatars.json", files)
         self.assertIn("valid/v1-with-voice-intros.json", files)
+        self.assertIn("valid/v1-with-reply-relay.json", files)
         self.assertIn("valid/v1-exported.json", files)
         for case in self.manifest["valid"]:
             with self.subTest(case["name"]):
@@ -113,6 +117,10 @@ class SchemaFixturesTest(unittest.TestCase):
                     self.assertEqual(config["routes"][1]["bot"], "juno")
                     self.assertEqual(config["routes"][1]["title"], "Example Group")
                     self.assertEqual(config["routes"][1]["conversationKey"], "example-group-1")
+                if case["file"].endswith("v1-with-reply-relay.json"):
+                    self.assertEqual(config["replyRelay"]["url"], "https://example.com/reply-relay")
+                    self.assertEqual(config["replyRelay"]["secret"], "relay-secret")
+                    self.assertNotIn("replyRelay", self.load("valid/v1-bots-only.json"))
 
     def test_invalid_fixtures(self):
         self.assertGreaterEqual(len(self.manifest["invalid"]), 1)

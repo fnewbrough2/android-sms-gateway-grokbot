@@ -21,6 +21,8 @@ bots.json is a config as the app reads it:
     }
 
 `routes` is optional. A file without it imports exactly as before.
+`replyRelay` is optional. A file without it imports exactly as before. It is
+`{"url": "https://...", "secret": "..."}`. The app keeps the secret in the keystore.
 `filters` is optional. A file without it imports exactly as before. Inside `filters`,
 `rules`, `unmatchedPolicy` and `ignoreSelfEcho` are optional too.
 A bot can have a picture in `avatar`, a data URI such as "data:image/webp;base64,...".
@@ -141,6 +143,9 @@ def validate(config):
     routes = config.get("routes", None)
     if routes is not None:
         _validate_routes(routes, bots)
+
+    if "replyRelay" in config and config.get("replyRelay") is not None:
+        _validate_reply_relay(config["replyRelay"])
 
     _require_unique([bot["id"].strip() for bot in bots if bot.get("id")], "id")
     _require_unique([normalize_prefix(bot["prefix"]) for bot in bots if bot.get("prefix")], "prefix")
@@ -311,6 +316,23 @@ def _filter_rule_key(rule):
     else:
         identity = value.casefold()
     return (action.strip(), match.strip(), identity)
+
+
+def _validate_reply_relay(relay):
+    if not isinstance(relay, dict):
+        raise ConfigError("replyRelay must be an object")
+    unknown = set(relay) - {"url", "secret"}
+    if unknown:
+        raise ConfigError("replyRelay has an unknown field")
+    url = _text(relay, "url", "replyRelay.")
+    if not url:
+        raise ConfigError("replyRelay.url is missing")
+    if not _is_valid_url(url):
+        raise ConfigError("replyRelay.url must start with https://")
+    secret = _text(relay, "secret", "replyRelay.")
+    if secret is not None and secret != relay.get("secret"):
+        # _text trims. A key must be stored exactly, so surrounding space is refused.
+        raise ConfigError("replyRelay.secret must not have surrounding space")
 
 
 def _validate_filters(filters):

@@ -10,6 +10,7 @@ import me.capcom.smsgateway.modules.routing.GroupNames
 import me.capcom.smsgateway.modules.routing.PhoneNumbers
 import me.capcom.smsgateway.modules.routing.RoutingRulesService
 import me.capcom.smsgateway.modules.routing.db.RoutingRule
+import me.capcom.smsgateway.modules.auto.AutoVoiceSettings
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 
@@ -22,6 +23,7 @@ class ConfigImporter(
     private val filters: FilterSettings,
     private val routing: RoutingRulesService,
     private val webhookFilters: WebhookFilterRulesService,
+    private val voice: AutoVoiceSettings,
 ) {
     /** @throws GbConfigException when a picture is damaged */
     fun plan(config: GbConfig): ImportPlan {
@@ -72,6 +74,7 @@ class ConfigImporter(
             config.filters,
             defaultBot?.takeIf { it.enabled },
             config.routes?.let { mergeRoutes(it, planned, saved) },
+            config.replyRelay,
         )
     }
 
@@ -89,6 +92,7 @@ class ConfigImporter(
         )
         plan.filters?.let(::applyFilters)
         plan.routes?.let(routing::saveImported)
+        plan.replyRelay?.let(voice::applyImported)
     } finally {
         plan.wipe()
     }

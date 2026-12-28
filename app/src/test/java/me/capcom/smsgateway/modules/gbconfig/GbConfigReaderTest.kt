@@ -246,4 +246,28 @@ class GbConfigReaderTest {
         config.wipe()
         assertTrue(config.bots[0].secret!!.toByteArray().all { it == 0.toByte() })
     }
+
+    @Test
+    fun `reply relay is optional and its key is not in the error text`() {
+        val without = read("""{"version":1,"bots":[{"id":"atlas","prefix":"atlas:","webhookUrl":"https://example.com"}]}""")
+        assertNull(without.replyRelay)
+
+        val relay = read(
+            """{"version":1,"bots":[{"id":"atlas","prefix":"atlas:","webhookUrl":"https://example.com"}],
+              "replyRelay":{"url":"https://example.com/reply-relay/","secret":"relay-secret"}}"""
+        ).replyRelay!!
+        assertEquals("https://example.com/reply-relay", relay.url)
+        assertEquals("relay-secret", String(relay.secret!!.toByteArray()))
+
+        val message = error(
+            """{"version":1,"bots":[{"id":"atlas","prefix":"atlas:","webhookUrl":"https://example.com"}],
+              "replyRelay":{"url":"http://example.com/nope","secret":"relay-secret"}}"""
+        )
+        assertEquals("replyRelay.url must start with https://", message)
+        assertFalse(message.contains("relay-secret"))
+        assertEquals(
+            "replyRelay has an unknown field",
+            error("""{"version":1,"filters":{},"replyRelay":{"url":"https://example.com","extra":true}}""")
+        )
+    }
 }

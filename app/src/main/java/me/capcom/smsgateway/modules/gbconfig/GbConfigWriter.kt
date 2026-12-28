@@ -3,6 +3,7 @@ package me.capcom.smsgateway.modules.gbconfig
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import me.capcom.smsgateway.modules.auto.AutoVoiceSettings
 import me.capcom.smsgateway.modules.avatars.BotAvatars
 import me.capcom.smsgateway.modules.voice.BotVoiceIntros
 import me.capcom.smsgateway.modules.filter.FilterSettings
@@ -23,6 +24,7 @@ class GbConfigWriter(
     private val secrets: SecretStore,
     private val avatars: BotAvatars,
     private val voiceIntros: BotVoiceIntros,
+    private val voice: AutoVoiceSettings,
 ) {
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
@@ -53,6 +55,7 @@ class GbConfigWriter(
             add("bots", bots(bots, ids, withSecrets))
             add("filters", filters())
             add("routes", routes(ids))
+            replyRelay(withSecrets)?.let { add("replyRelay", it) }
         }
         val bytes = gson.toJson(root).toByteArray()
         try {
@@ -119,6 +122,15 @@ class GbConfigWriter(
                     addProperty("voiceIntro", ConfigVoiceIntro(it.audio, it.mimeType).toDataUri())
                 }
             }
+        }
+    }
+
+    /** Plain exports leave the key out. It lives in the Keystore, not in a file anyone can read. */
+    private fun replyRelay(withSecrets: Boolean): JsonObject? {
+        val url = voice.replyRelayUrl ?: return null
+        return JsonObject().apply {
+            addProperty("url", url)
+            if (withSecrets) voice.replyRelaySecret()?.let { addProperty("secret", it) }
         }
     }
 

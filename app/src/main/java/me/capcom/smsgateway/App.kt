@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import healthModule
 import me.capcom.smsgateway.data.dbModule
 import me.capcom.smsgateway.helpers.LocaleHelper
+import me.capcom.smsgateway.modules.auto.AutoVoiceChat
 import me.capcom.smsgateway.modules.auto.autoModule
 import me.capcom.smsgateway.modules.avatars.avatarsModule
 import me.capcom.smsgateway.modules.voice.voiceModule
@@ -104,6 +105,7 @@ open class App : Application() {
         EventsReceiver.register(this)
 
         get<OrchestratorService>().start(this, true)
+        get<AutoVoiceChat>().dismissIfCarGone()
     }
 
     val gatewayService: GatewayService by inject()

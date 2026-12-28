@@ -8,7 +8,7 @@ Text your Grok Bots. This Android app sends the SMS, MMS and RCS messages your p
 - **Keys stay encrypted**, with a key in the Android Keystore. Requests are signed with HMAC-SHA256 or carry a Bearer token.
 - **Filters** on the phone for senders, keywords, short codes and one-time codes.
 - **Retries and a log.** Failed deliveries are repeated, and the log shows each request.
-- **Android Auto.** The car shows the gateway, your bots and the latest messages, and reads a line aloud when you tap it.
+- **Android Auto.** The car shows the gateway, your bots and the latest messages, and reads a line aloud when you tap it. With voice chat turned on, a tap also opens a reply card.
 
 It is a modified version of **[SMS Gateway for Android](https://github.com/capcom6/android-sms-gateway)** by Aleksandr Soloshenko (capcom6) and contributors, used under the [Apache License 2.0](LICENSE). It keeps the original's Cloud and Local Server modes for sending messages. This is an independent project, not affiliated with the original's authors, xAI, Google or Samsung.
 
@@ -261,6 +261,8 @@ A bot can have these optional fields. Without them, a new bot gets the default a
 | `avatar` | none | The bot's [picture](#bot-pictures) as a data URI: `data:image/webp;base64,…`, `data:image/jpeg;base64,…` or `data:image/png;base64,…`, up to 64 KB before base64. The app scales it to 128 × 128 pixels. `""` removes the picture on the phone |
 | `voiceIntro` | none | A spoken introduction, `data:audio/ogg;base64,…` or `data:audio/mpeg;base64,…`, up to 64 KB before base64. Android Auto plays it when the bot is tapped, and the Bot Directory has a preview button. Without a clip, or when the clip cannot be played, the same sentence is read aloud. `""` removes the introduction on the phone. A clip that is too large or not Ogg or MPEG is left out, and the bot is still imported |
 
+`replyRelay` is optional and sits next to `bots`, not inside one. Without it, an older file imports as before. `url` is where the phone asks for the bot's answer after a spoken reply. `secret` is the key for that request. The app stores it in the Android Keystore. Settings has the same two fields, so a relay can be changed without a new file. The voice-reply card stays off until **Android Auto Voice Chat** is turned on.
+
 A file with a damaged or too large `avatar` is refused as a whole, and nothing changes on the phone.
 
 `filters` can also have the lists `blockedSenders`, `blockedKeywords`, `requiredPrefixes` and `requiredKeywords`, and `dropShortCodes`. They are the ones under Grok Bot > Filters. A list in the file replaces the one on the phone.
@@ -360,11 +362,13 @@ Android Auto hides apps that don't come from the Play Store until you allow them
 4. Turn on **Unknown sources**.
 5. Disconnect the phone from the car and connect it again. If the app is still missing, look under **Customize launcher** in the Android Auto settings.
 
-**What it never shows or says:** message texts, one-time codes, phone numbers, webhook addresses, keys, and the login or address of the server. A sender appears by the name in your contacts, if the app may read them, or by the name that came with the message. Otherwise it is "Unknown sender". A name that contains four or more digits, a web address or something like a key is replaced too, and such a bot is called "Bot 1", "Bot 2" and so on. Names are still visible and audible to everybody in the car, and so are the bot pictures you chose. The initials are made from the name after it was replaced.
+**What the status lists never show or say:** message texts, one-time codes, phone numbers, webhook addresses, keys, and the login or address of the server. A sender appears by the name in your contacts, if the app may read them, or by the name that came with the message. Otherwise it is "Unknown sender". A name that contains four or more digits, a web address or something like a key is replaced too, and such a bot is called "Bot 1", "Bot 2" and so on. Names are still visible and audible to everybody in the car, and so are the bot pictures you chose. The initials are made from the name after it was replaced. A voice-reply card is different: it shows the words you speak and the bot's answer, and Android Auto reads the answer aloud.
 
-**Battery and background.** The part for the car only runs while Android Auto is connected. It reads what is already on the phone and sends nothing anywhere. While a sentence is spoken, the phone shows a short notification, because Android 15 and newer let only a visible app or a foreground service speak. Only Android Auto and Android itself can connect to it.
+**Battery and background.** The status lists only run while Android Auto is connected. They read what is already on the phone. While a sentence is spoken, the phone shows a short notification, because Android 15 and newer let only a visible app or a foreground service speak. Only Android Auto and Android itself can connect to the media service.
 
-Turn it off with **Settings > Android Auto Status**. The app then disappears from the car.
+**Voice chat** is separate and off until you turn on **Settings > Android Auto Voice Chat** and set a **Reply Relay URL**. Tapping a bot still plays its introduction. The phone also shows a message card in the car. Tap Reply, speak, and the words go to that bot as an `auto:voice` webhook. The phone then asks the reply relay for the answer and Android Auto reads it aloud. The relay key is kept in the Android Keystore. The card is removed when the car disconnects. Everybody in the car can hear the reply.
+
+Turn the status lists off with **Settings > Android Auto Status**. The app then disappears from the car. Voice chat has its own switch.
 
 This part has only been tested with automated tests so far, not in a car.
 

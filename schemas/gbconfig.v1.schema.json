@@ -14,7 +14,17 @@
     },
     "bots": { "$ref": "#/$defs/bots" },
     "filters": { "$ref": "#/$defs/filters" },
-    "routes": { "$ref": "#/$defs/routes" }
+    "routes": { "$ref": "#/$defs/routes" },
+    "replyRelay": {
+      "description": "Optional. Where Android Auto voice replies are picked up. Without it, an older file imports as before. The app stores secret in the Android Keystore, never in settings or logs.",
+      "type": "object",
+      "properties": {
+        "url": { "type": "string", "format": "uri" },
+        "secret": { "type": "string" }
+      },
+      "required": ["url"],
+      "additionalProperties": false
+    }
   },
   "anyOf": [
     {
