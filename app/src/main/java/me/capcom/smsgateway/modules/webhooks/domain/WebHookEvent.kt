@@ -43,7 +43,11 @@ enum class WebHookEvent(val value: String) {
     AppStarted("app:started"),
 
     @SerializedName("sms:cancelled")
-    SmsCancelled("sms:cancelled");
+    SmsCancelled("sms:cancelled"),
+
+    /** Spoken reply from an Android Auto voice-chat card. */
+    @SerializedName("auto:voice")
+    AutoVoice("auto:voice");
 
     fun batchEvent(): WebHookEvent = when (this) {
         SmsReceived -> SmsBatchReceived

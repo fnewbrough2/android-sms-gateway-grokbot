@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "bots": [
+    {"id": "atlas", "prefix": "atlas:", "webhookUrl": "https://example.com/hooks/atlas"}
+  ],
+  "replyRelay": {"url": "http://example.com/reply-relay"}
+}

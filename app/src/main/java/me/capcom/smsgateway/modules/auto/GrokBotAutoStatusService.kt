@@ -52,6 +52,7 @@ class GrokBotAutoStatusService : MediaBrowserServiceCompat() {
     private val library: AutoStatusLibrary by inject()
     private val notifications: NotificationsService by inject()
     private val voiceIntros: BotVoiceIntros by inject()
+    private val voiceChat: AutoVoiceChat by inject()
 
     private val scope = MainScope()
     private val callers by lazy { CallerValidator(this) }
@@ -68,6 +69,7 @@ class GrokBotAutoStatusService : MediaBrowserServiceCompat() {
 
     override fun onCreate() {
         super.onCreate()
+        voiceChat.onMediaServiceStarted()
         session = MediaSessionCompat(this, TAG).apply { setCallback(controls) }
         publish(PlaybackStateCompat.STATE_STOPPED)
         sessionToken = session.sessionToken
@@ -81,6 +83,7 @@ class GrokBotAutoStatusService : MediaBrowserServiceCompat() {
     }
 
     override fun onDestroy() {
+        voiceChat.onMediaServiceStopped()
         scope.cancel()
         speaker.close()
         session.release()
@@ -199,6 +202,7 @@ class GrokBotAutoStatusService : MediaBrowserServiceCompat() {
         publish(PlaybackStateCompat.STATE_BUFFERING)
         loading = scope.launch {
             val entry = load { library.entry(id) } ?: return@launch halt(R.string.auto_gone)
+            voiceChat.open(id)
             val clip = load { voiceOf(id) }
             session.setMetadata(entry.toMetadata())
             if (clip != null) speaker.play(clip.audio, clip.mimeType, entry.speech)

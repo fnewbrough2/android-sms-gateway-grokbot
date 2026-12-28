@@ -2,6 +2,16 @@
 
 The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) at commit `7c56ca2` (after v1.80.3). Upstream's own history is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
 
+## 1.7.0
+
+Older `.gbconfig` and `.gbconfig.enc` files import as before, and an update keeps all bots, pictures and settings. Voice chat stays off until it is turned on.
+
+### Added
+
+- **Android Auto voice chat.** With **Settings > Android Auto Voice Chat** on, and a reply relay address set, tapping a bot in the car still plays its introduction and also shows a message card. Reply speaks to that bot. The phone sends an `auto:voice` webhook, signed the same way as its other webhooks, then polls the reply relay and Android Auto reads the answer aloud.
+- The card uses a high-importance channel, `auto-voice-chat`. The older `sms-gateway` channel stays low importance, which Android Auto does not show. The card is removed when the car disconnects.
+- Optional `.gbconfig` field, still version 1: `replyRelay`, with `url` and `secret`. Without it a file imports as before. The address is a setting. The secret is stored in the Android Keystore, and a plain export leaves it out. The same fields are in Settings, so the relay can be changed without a new file.
+
 ## 1.6.0
 
 Older `.gbconfig` and `.gbconfig.enc` files import as before, and an update keeps all bots, pictures and settings.

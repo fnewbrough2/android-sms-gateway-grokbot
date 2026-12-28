@@ -57,6 +57,7 @@ class NotificationsService(
             // or other notification behaviors after this
             notificationManager.createNotificationChannel(mChannel)
         }
+        ensureAutoVoiceChannel(context)
     }
 
     fun notify(context: Context, id: Int, contentText: String) {
@@ -93,6 +94,22 @@ class NotificationsService(
 
     companion object {
         const val NOTIFICATION_CHANNEL_ID = "sms-gateway"
+
+        /** High importance: Android Auto hides the low-importance gateway channel. */
+        const val AUTO_VOICE_CHANNEL_ID = "auto-voice-chat"
+
+        fun ensureAutoVoiceChannel(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            if (manager.getNotificationChannel(AUTO_VOICE_CHANNEL_ID) != null) return
+            val channel = NotificationChannel(
+                AUTO_VOICE_CHANNEL_ID,
+                context.getString(R.string.auto_voice_channel_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            )
+            channel.description = context.getString(R.string.auto_voice_channel_description)
+            manager.createNotificationChannel(channel)
+        }
 
         const val NOTIFICATION_ID_LOCAL_SERVICE = 1
         const val NOTIFICATION_ID_SEND_WORKER = 2

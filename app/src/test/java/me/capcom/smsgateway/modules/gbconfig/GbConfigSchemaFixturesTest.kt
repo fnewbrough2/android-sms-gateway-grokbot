@@ -25,7 +25,10 @@ class GbConfigSchemaFixturesTest {
         val schema = json(schemaFile)
         val properties = schema.getAsJsonObject("properties")
         assertEquals(1, properties.getAsJsonObject("version").get("const").asInt)
-        assertTrue(properties.keySet().containsAll(listOf("version", "bots", "filters", "routes")))
+        assertTrue(properties.keySet().containsAll(listOf("version", "bots", "filters", "routes", "replyRelay")))
+        val relay = properties.getAsJsonObject("replyRelay")
+        assertEquals(listOf("url"), relay.getAsJsonArray("required").map { it.asString })
+        assertEquals(false, relay.get("additionalProperties").asBoolean)
 
         val defs = schema.getAsJsonObject("\$defs")
         val bot = defs.getAsJsonObject("bot").getAsJsonObject("properties").keySet()
@@ -80,6 +83,7 @@ class GbConfigSchemaFixturesTest {
         assertTrue(files.contains("valid/v1-with-bot-options.json"))
         assertTrue(files.contains("valid/v1-with-avatars.json"))
         assertTrue(files.contains("valid/v1-with-voice-intros.json"))
+        assertTrue(files.contains("valid/v1-with-reply-relay.json"))
         assertTrue(files.contains("valid/v1-exported.json"))
 
         valid.forEach { element ->
@@ -95,6 +99,7 @@ class GbConfigSchemaFixturesTest {
                 "valid/v1-bots-only.json" -> {
                     assertNull(name, config.filters)
                     assertNull(name, config.routes)
+                    assertNull(name, config.replyRelay)
                 }
                 "valid/v1-without-routes.json" -> {
                     assertNull(name, config.routes)
@@ -144,6 +149,11 @@ class GbConfigSchemaFixturesTest {
                     assertEquals("juno", routes[1].botId)
                     assertEquals("Example Group", routes[1].title)
                     assertEquals("example-group-1", routes[1].conversationKey)
+                }
+                "valid/v1-with-reply-relay.json" -> {
+                    val relay = config.replyRelay ?: throw AssertionError("$name has no reply relay")
+                    assertEquals("https://example.com/reply-relay", relay.url)
+                    assertEquals("relay-secret", String(relay.secret!!.toByteArray()))
                 }
             }
         }

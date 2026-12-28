@@ -11,6 +11,8 @@ class ImportPlan(
     val defaultBot: WebhookTarget?,
     /** Null when the file has no `routes` field, so the rules on the phone stay as they are. */
     val routes: List<RoutingRule>? = null,
+    /** Null when the file has no `replyRelay`, so the relay on the phone stays as it is. */
+    val replyRelay: ConfigReplyRelay? = null,
 ) {
     val newBots: Int
         get() = bots.count { it.isNew }
@@ -18,7 +20,10 @@ class ImportPlan(
     val updatedBots: Int
         get() = bots.count { !it.isNew }
 
-    fun wipe() = bots.forEach { it.secret?.wipe() }
+    fun wipe() {
+        bots.forEach { it.secret?.wipe() }
+        replyRelay?.secret?.wipe()
+    }
 }
 
 class PlannedBot(

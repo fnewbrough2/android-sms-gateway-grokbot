@@ -132,8 +132,25 @@ object GbConfigReader {
                 route(item as? JsonObject ?: fail("routes[$index] must be an object"), "routes[$index].", bots)
             }.also { requireUniqueRoutes(it) }
         }
+        val replyRelay = root.value("replyRelay")?.let {
+            replyRelay(it as? JsonObject ?: fail("replyRelay must be an object"))
+        }
 
-        return GbConfig(bots, filters, routes)
+        return GbConfig(bots, filters, routes, replyRelay)
+    }
+
+    private fun replyRelay(json: JsonObject): ConfigReplyRelay {
+        val unknown = json.keySet().filter { it != "url" && it != "secret" }
+        if (unknown.isNotEmpty()) fail("replyRelay has an unknown field")
+        val url = json.text("url", "replyRelay.")?.trimEnd('/')?.ifEmpty { null }
+            ?: fail("replyRelay.url is missing")
+        val normalized = try {
+            WebhookUrls.requireValid(url).trimEnd('/')
+        } catch (e: IllegalArgumentException) {
+            fail("replyRelay.url must start with https://")
+        }
+        val secret = json.text("secret", "replyRelay.")?.ifEmpty { null }?.toByteArray(Charsets.UTF_8)
+        return ConfigReplyRelay(normalized, secret?.let(::ConfigSecret))
     }
 
     private fun bot(json: JsonObject, path: String): ConfigBot {

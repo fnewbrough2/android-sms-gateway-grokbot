@@ -15,9 +15,20 @@ data class GbConfig(
      * as they are. An empty list adds nothing and still deletes nothing.
      */
     val routes: List<ConfigRoute>? = null,
+    /** Null when the file says nothing about the voice-reply relay, so an import leaves it. */
+    val replyRelay: ConfigReplyRelay? = null,
 ) {
-    fun wipe() = bots.forEach { it.secret?.wipe() }
+    fun wipe() {
+        bots.forEach { it.secret?.wipe() }
+        replyRelay?.secret?.wipe()
+    }
 }
+
+/** Where a spoken Android Auto reply is picked up. [secret] is null when the file doesn't set one. */
+data class ConfigReplyRelay(
+    val url: String,
+    val secret: ConfigSecret?,
+)
 
 /** One contact or group routed to the bot with [botId]. */
 data class ConfigRoute(
