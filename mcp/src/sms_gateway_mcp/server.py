@@ -167,10 +167,10 @@ def get_health() -> dict:
 def list_bots() -> dict:
     """List the bots in the .gbconfig file that this server is configured with.
 
-    Each bot has id, name, prefix, is_default, and enabled. routes lists which contact or group
+    Each bot has id, name, prefix, is_default, enabled, and has_avatar. routes lists which contact or group
     goes to which bot, and filters has the message filters. Either is null when the file has none.
     This is read-only and shows the file, not later changes on the phone.
-    Webhook URLs and secrets are not returned. Encrypted .gbconfig.enc files are refused.
+    Webhook URLs, secrets, and pictures are not returned. Encrypted .gbconfig.enc files are refused.
     """
     return read_bot_list()
 

@@ -30,8 +30,8 @@ class ListBotsTest(unittest.TestCase):
         self.assertEqual(
             result["bots"],
             [
-                {"id": "atlas", "name": "Atlas", "prefix": "atlas:", "is_default": True, "enabled": True},
-                {"id": "juno", "name": "Juno", "prefix": "juno:", "is_default": False, "enabled": True},
+                {"id": "atlas", "name": "Atlas", "prefix": "atlas:", "is_default": True, "enabled": True, "has_avatar": False},
+                {"id": "juno", "name": "Juno", "prefix": "juno:", "is_default": False, "enabled": True, "has_avatar": False},
             ],
         )
         self.assertEqual(
@@ -85,6 +85,22 @@ class ListBotsTest(unittest.TestCase):
         self.assertEqual(len(filters["rules"]), 4)
         self.assertEqual(set(filters["rules"][0]), {"action", "match", "value", "label", "enabled"})
 
+    def test_only_says_whether_a_bot_has_a_picture(self):
+        pictures = FIXTURE.with_name("v1-with-avatars.json")
+        result = list_bots(env={"SMS_GATEWAY_GBCONFIG_PATH": str(pictures)})
+        self.assertEqual([bot["has_avatar"] for bot in result["bots"]], [True, True, True, False, False, False])
+        dumped = json.dumps(result)
+        self.assertNotIn("base64", dumped)
+        for bot in json.loads(pictures.read_text("utf-8"))["bots"][:3]:
+            self.assertNotIn(bot["avatar"].partition(",")[2][:20], dumped)
+
+    def test_a_broken_picture_is_not_quoted(self):
+        broken = FIXTURE.parents[1] / "invalid" / "avatar-bad-base64.json"
+        result = list_bots_tool(env={"SMS_GATEWAY_GBCONFIG_PATH": str(broken)})
+        self.assertFalse(result["ok"])
+        self.assertIn("bots/0/avatar", result["error"])
+        self.assertNotIn("UklGR", result["error"])
+
     def test_a_file_without_routes_and_filters_says_so(self):
         plain = FIXTURE.with_name("v1-bots-only.json")
         result = list_bots(env={"SMS_GATEWAY_GBCONFIG_PATH": str(plain)})
@@ -130,7 +146,7 @@ class ListBotsTest(unittest.TestCase):
             result = list_bots_tool(env={"SMS_GATEWAY_GBCONFIG_PATH": str(path)})
         dumped = json.dumps(result)
         self.assertTrue(result["ok"])
-        self.assertEqual(set(result["bots"][0]), {"id", "name", "prefix", "is_default", "enabled"})
+        self.assertEqual(set(result["bots"][0]), {"id", "name", "prefix", "is_default", "enabled", "has_avatar"})
         self.assertNotIn(SECRET, dumped)
         self.assertNotIn("example.com", dumped)
         self.assertNotIn("secret-token-value", dumped)
