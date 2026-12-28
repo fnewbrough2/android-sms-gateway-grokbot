@@ -12,6 +12,8 @@ import me.capcom.smsgateway.data.entities.MessageRecipient
 import me.capcom.smsgateway.data.entities.MessageState
 import me.capcom.smsgateway.data.entities.RecipientState
 import me.capcom.smsgateway.data.entities.Token
+import me.capcom.smsgateway.modules.avatars.db.BotAvatar
+import me.capcom.smsgateway.modules.avatars.db.BotAvatarsDao
 import me.capcom.smsgateway.modules.device.db.DeviceKey
 import me.capcom.smsgateway.modules.device.db.DeviceKeysDao
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessage
@@ -45,10 +47,11 @@ import me.capcom.smsgateway.modules.gateway.inbox.InboxUploadEntity
         IncomingMessage::class,
         DeviceKey::class,
         WebhookTarget::class,
+        BotAvatar::class,
         RoutingRule::class,
         WebhookFilterRule::class,
     ],
-    version = 34,
+    version = 35,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -83,6 +86,7 @@ import me.capcom.smsgateway.modules.gateway.inbox.InboxUploadEntity
         AutoMigration(from = 31, to = 32),
         AutoMigration(from = 32, to = 33),
         AutoMigration(from = 33, to = 34),
+        AutoMigration(from = 34, to = 35),
     ]
 )
 
@@ -97,6 +101,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tokensDao(): TokensDao
     abstract fun deviceKeysDao(): DeviceKeysDao
     abstract fun webhookTargetsDao(): WebhookTargetsDao
+    abstract fun botAvatarsDao(): BotAvatarsDao
     abstract fun routingRulesDao(): RoutingRulesDao
     abstract fun webhookFilterRulesDao(): WebhookFilterRulesDao
 

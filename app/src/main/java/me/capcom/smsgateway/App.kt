@@ -7,6 +7,7 @@ import healthModule
 import me.capcom.smsgateway.data.dbModule
 import me.capcom.smsgateway.helpers.LocaleHelper
 import me.capcom.smsgateway.modules.auto.autoModule
+import me.capcom.smsgateway.modules.avatars.avatarsModule
 import me.capcom.smsgateway.modules.connection.connectionModule
 import me.capcom.smsgateway.modules.device.deviceModule
 import me.capcom.smsgateway.modules.encryption.encryptionModule
@@ -63,6 +64,7 @@ val appModules = listOf(
     targetsModule,
     filterModule,
     rcsModule,
+    avatarsModule,
     autoModule,
     setupModule,
     gbConfigModule,
