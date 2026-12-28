@@ -48,7 +48,7 @@ class ConfigDownloader(private val client: OkHttpClient = defaultClient()) {
     }
 
     companion object {
-        private val TOO_LARGE = "The file is larger than ${GbConfigReader.MAX_BYTES / 1024} KB"
+        private val TOO_LARGE = "The file is larger than ${GbConfigReader.MAX_BYTES / 1024 / 1024} MB"
 
         /** @throws GbConfigException with a message for the user */
         fun requireValid(raw: String): String = raw.trim().also(::parse)

@@ -1,6 +1,7 @@
 package me.capcom.smsgateway.modules.gbconfig
 
 import com.aventrix.jnanoid.jnanoid.NanoIdUtils
+import me.capcom.smsgateway.modules.avatars.AvatarImages
 import me.capcom.smsgateway.modules.filter.FilterSettings
 import me.capcom.smsgateway.modules.filter.WebhookFilterIdentity
 import me.capcom.smsgateway.modules.filter.WebhookFilterRulesService
@@ -22,6 +23,7 @@ class ConfigImporter(
     private val routing: RoutingRulesService,
     private val webhookFilters: WebhookFilterRulesService,
 ) {
+    /** @throws GbConfigException when a picture is damaged */
     fun plan(config: GbConfig): ImportPlan {
         val saved = targets.getAll()
         val matches = match(config.bots, saved)
@@ -54,7 +56,10 @@ class ConfigImporter(
                 keywords = bot.keywords ?: base.keywords,
                 events = bot.events ?: base.events,
             )
-            PlannedBot(current, result, bot.secret, current != null && targets.hasSecret(current.id))
+            PlannedBot(
+                current, result, bot.secret, current != null && targets.hasSecret(current.id),
+                bot.avatar?.let { picture(it, "bots[$index].avatar") }
+            )
         }
 
         val changed = planned.map { it.result }
@@ -73,12 +78,19 @@ class ConfigImporter(
     fun apply(plan: ImportPlan) = try {
         targets.saveImported(
             plan.bots.map { it.result },
-            plan.bots.mapNotNull { bot -> bot.secret?.let { bot.result.id to it.toByteArray() } }.toMap()
+            plan.bots.mapNotNull { bot -> bot.secret?.let { bot.result.id to it.toByteArray() } }.toMap(),
+            plan.bots.mapNotNull { bot -> bot.avatar?.let { bot.result.id to it.image } }.toMap(),
         )
         plan.filters?.let(::applyFilters)
         plan.routes?.let(routing::saveImported)
     } finally {
         plan.wipe()
+    }
+
+    /** The file can come from anywhere, so its pictures are treated like photos. */
+    private fun picture(avatar: ConfigAvatar, path: String): ConfigAvatar {
+        val image = avatar.image ?: return avatar
+        return ConfigAvatar(AvatarImages.normalize(image) ?: throw GbConfigException("$path is damaged"))
     }
 
     /**

@@ -23,6 +23,7 @@ bots.json is a config as the app reads it:
 `routes` is optional. A file without it imports exactly as before.
 `filters` is optional. A file without it imports exactly as before. Inside `filters`,
 `rules`, `unmatchedPolicy` and `ignoreSelfEcho` are optional too.
+A bot can have a picture in `avatar`, a data URI such as "data:image/webp;base64,...".
 
 keys.json maps bot ids to webhook keys: {"atlas": "whk_..."}
 
@@ -50,7 +51,9 @@ IV_BYTES = 12
 TAG_BYTES = 16
 
 # The app has the same limits, see GbConfigReader.kt and GbConfigEnvelope.kt.
-MAX_BYTES = 256 * 1024
+MAX_BYTES = 2 * 1024 * 1024
+# Before version 1.5.0 the app refused anything larger.
+OLD_MAX_BYTES = 256 * 1024
 MAX_BOTS = 50
 MAX_ROUTES = 200
 MAX_FILTER_RULES = 200
@@ -70,6 +73,12 @@ BOT_NUMBERS = {
     "maxBodyBytes": (16 * 1024, 50 * 1024 * 1024),
 }
 BOT_LISTS = ("senders", "keywords", "morePrefixes")
+AVATAR_MAX_BYTES = 64 * 1024
+AVATAR_TYPES = {
+    "webp": lambda data: data[:4] == b"RIFF" and data[8:12] == b"WEBP",
+    "jpeg": lambda data: data.startswith(b"\xff\xd8\xff"),
+    "png": lambda data: data.startswith(b"\x89PNG\r\n\x1a\n"),
+}
 BOT_EVENTS = (
     "sms:received",
     "mms:downloaded",
@@ -228,6 +237,27 @@ def _validate_bot(bot, path):
         _texts(bot, name, path)
     if any(event and event not in BOT_EVENTS for event in _texts(bot, "events", path)):
         raise ConfigError(f"{path}events has an event that a bot can't get")
+    _validate_avatar(_text(bot, "avatar", path), path)
+
+
+def _validate_avatar(avatar, path):
+    """An empty text is fine, it removes the picture on the phone."""
+    if not avatar:
+        return
+    header = re.match(r"data:image/(webp|jpeg|png);base64,", avatar)
+    if header is None:
+        raise ConfigError(f"{path}avatar must be a data URI with a WebP, JPEG or PNG image in base64")
+    encoded = avatar[header.end() :]
+    if len(encoded) > (AVATAR_MAX_BYTES + 2) // 3 * 4:
+        raise ConfigError(f"{path}avatar is larger than {AVATAR_MAX_BYTES // 1024} KB")
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except ValueError:
+        raise ConfigError(f"{path}avatar is not valid base64") from None
+    if len(data) > AVATAR_MAX_BYTES:
+        raise ConfigError(f"{path}avatar is larger than {AVATAR_MAX_BYTES // 1024} KB")
+    if not AVATAR_TYPES[header.group(1)](data):
+        raise ConfigError(f"{path}avatar is not a {header.group(1)} image")
 
 
 def _looks_like_phone(value):
@@ -361,6 +391,11 @@ def without_secrets(config):
     return {**config, "bots": bots}
 
 
+def without_avatars(config):
+    bots = [{key: value for key, value in bot.items() if key != "avatar"} for bot in config.get("bots") or []]
+    return {**config, "bots": bots}
+
+
 def with_secrets(config, secrets):
     """Add the keys of a {id: key} object to the bots."""
     if not isinstance(secrets, dict) or not all(isinstance(value, str) for value in secrets.values()):
@@ -422,6 +457,10 @@ def encrypt(plaintext, passphrase, salt=None, iv=None):
     }
 
 
+def encrypt_config(config, passphrase):
+    return encrypt(dump(config, compact=True).encode("utf-8"), passphrase)
+
+
 def decrypt(envelope, passphrase):
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -462,6 +501,23 @@ def write_file(path, text):
         os.fchmod(descriptor, 0o600)
     with open(descriptor, "w", encoding="utf-8", newline="\n") as file:
         file.write(text)
+
+
+def write_config(path, text):
+    size = len(text.encode("utf-8"))
+    if size > MAX_BYTES:
+        raise ConfigError("The config is too large for the app")
+    if size > OLD_MAX_BYTES:
+        print("Note: app versions before 1.5.0 refuse files over 256 KB.", file=sys.stderr)
+    write_file(path, text)
+
+
+def for_qr(config):
+    """The same config when it has no pictures. One picture alone is larger than a QR code."""
+    if not any(bot.get("avatar") for bot in config.get("bots") or []):
+        return config
+    print("Note: the QR code has no pictures. The phone keeps the ones it has.", file=sys.stderr)
+    return without_avatars(config)
 
 
 def write_qr(path, data):
@@ -515,9 +571,9 @@ def run_plain(args):
     plain = without_secrets(config)
     if plain != config:
         print("Note: keys were left out. Use encrypt to include them.", file=sys.stderr)
-    write_file(args.output, dump(plain))
+    write_config(args.output, dump(plain))
     if args.qr:
-        write_qr(args.qr, plain)
+        write_qr(args.qr, for_qr(plain))
 
 
 def run_encrypt(args):
@@ -530,14 +586,11 @@ def run_encrypt(args):
         print(f"Note: no key for {', '.join(missing)}. The phone keeps the one it has.", file=sys.stderr)
 
     passphrase = read_passphrase(args.passphrase_file, confirm=True)
-    plaintext = dump(config, compact=True).encode("utf-8")
-    envelope = encrypt(plaintext, passphrase)
-    text = dump(envelope)
-    if len(text) > MAX_BYTES:
-        raise ConfigError("The config is too large for the app")
-    write_file(args.output, text)
+    envelope = encrypt_config(config, passphrase)
+    write_config(args.output, dump(envelope))
     if args.qr:
-        write_qr(args.qr, envelope)
+        small = for_qr(config)
+        write_qr(args.qr, envelope if small is config else encrypt_config(small, passphrase))
 
 
 def run_verify(args):
@@ -547,8 +600,10 @@ def run_verify(args):
     validate(config)
     for bot in config.get("bots") or []:
         key = "has a key" if bot.get("secret") else "no key"
+        picture = ", picture" if bot.get("avatar") else ""
         default = ", default" if bot.get("isDefault") else ""
-        print(f"{bot.get('name') or bot.get('id') or bot['prefix']}: {bot.get('prefix') or 'no prefix'}, {key}{default}")
+        name = bot.get("name") or bot.get("id") or bot["prefix"]
+        print(f"{name}: {bot.get('prefix') or 'no prefix'}, {key}{picture}{default}")
     print("OK")
 
 

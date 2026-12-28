@@ -1,7 +1,10 @@
 package me.capcom.smsgateway.modules.gbconfig
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import kotlinx.coroutines.runBlocking
 import me.capcom.smsgateway.data.AppDatabase
+import me.capcom.smsgateway.modules.avatars.BotAvatars
 import me.capcom.smsgateway.modules.filter.FilterRules
 import me.capcom.smsgateway.modules.filter.FilterSettings
 import me.capcom.smsgateway.modules.filter.MessageFacts
@@ -18,8 +21,11 @@ import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
 import me.capcom.smsgateway.testing.GatewayRule
+import me.capcom.smsgateway.testing.Pictures
+import me.capcom.smsgateway.testing.Pictures.encode
 import me.capcom.smsgateway.testing.TestCipher
 import mockwebserver3.MockResponse
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -32,6 +38,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
+import java.util.Base64
 
 @RunWith(RobolectricTestRunner::class)
 class ConfigImporterTest {
@@ -434,5 +441,51 @@ class ConfigImporterTest {
         assertEquals(2, saved.getAll().size)
         assertEquals(UnmatchedPolicy.DROP_UNMATCHED, filters.unmatchedPolicy)
         assertEquals(emptyList<String>(), routed("555-555-0102", "hello"))
+    }
+
+    private fun atlasWith(avatar: String?) = """{"id": "atlas", "webhookUrl": "https://example.com/1"${
+        avatar?.let { """, "avatar": "$it"""" }.orEmpty()
+    }}"""
+
+    private fun uri(type: String, image: ByteArray) =
+        "data:image/$type;base64," + Base64.getEncoder().encodeToString(image)
+
+    @Test
+    fun `a picture is imported, kept, replaced and removed`() {
+        val avatars = gateway.get<BotAvatars>()
+        val red = Pictures.avatar(Color.RED)
+        import(atlasWith(uri("webp", red)))
+        assertArrayEquals(red, avatars.getImage("atlas"))
+
+        import(atlasWith(null))
+        assertArrayEquals("a file that doesn't mention it changes nothing", red, avatars.getImage("atlas"))
+
+        val photo = Pictures.draw(300, 200) { drawColor(Color.BLUE) }
+        import(atlasWith(uri("jpeg", photo.encode(Bitmap.CompressFormat.JPEG))))
+        val blue = avatars.getAll().getValue("atlas")
+        assertEquals("a larger picture is made smaller", 128 to 128, blue.width to blue.height)
+        assertTrue(Pictures.isLike(Color.BLUE, blue.getPixel(64, 64)))
+
+        import(atlasWith(""))
+        assertNull(avatars.getImage("atlas"))
+    }
+
+    @Test
+    fun `a damaged picture stops the import before anything changes`() {
+        val png = Pictures.draw(20, 20) { drawColor(Color.RED) }.encode()
+        val damaged = uri("png", png.copyOf(12))
+        val error = assertThrows(GbConfigException::class.java) {
+            import(atlasWith(null).replace("atlas", "juno") + "," + atlasWith(damaged))
+        }
+        assertEquals("bots[1].avatar is damaged", error.message)
+        assertEquals(emptyList<WebhookTarget>(), targets.getAll())
+    }
+
+    @Test
+    fun `pictures don't show up in logs`() {
+        val picture = uri("webp", Pictures.avatar(Color.RED))
+        val config = GbConfigReader.readPlain("""{"version": 1, "bots": [${atlasWith(picture)}]}""".toByteArray())
+        assertFalse(picture.takeLast(20) in config.toString())
+        assertTrue(config.toString().length < 1_000)
     }
 }

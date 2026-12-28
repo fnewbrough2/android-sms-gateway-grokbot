@@ -6,10 +6,12 @@ import me.capcom.smsgateway.modules.routing.db.RoutingRule
 import me.capcom.smsgateway.modules.webhooks.delivery.WebhookAuthMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Base64
 
 class GbConfigReaderTest {
     private fun read(text: String): GbConfig =
@@ -155,6 +157,35 @@ class GbConfigReaderTest {
             """{"version": 1, "secret": whk_leak}""",
             "whk_leak",
         ).forEach { assertEquals("This is not a Grok Bot config", error(it)) }
+    }
+
+    @Test
+    fun `a picture that is damaged, too large or something else is refused`() {
+        fun picture(type: String, start: String, size: Int = 100) = "data:image/$type;base64," +
+                Base64.getEncoder().encodeToString(start.toByteArray(Charsets.ISO_8859_1).copyOf(size))
+        fun config(avatar: String) =
+            """{"version": 1, "bots": [{"id": "a", "webhookUrl": "https://example.com", "avatar": $avatar}]}"""
+
+        val webp = "RIFF\u0000\u0000\u0000\u0000WEBP"
+        listOf(
+            picture("webp", webp), picture("webp", webp, 64 * 1024),
+            picture("jpeg", "\u00FF\u00D8\u00FF"), picture("png", "\u0089PNG\r\n\u001A\n"),
+        ).forEach { assertNotNull(read(config("\"$it\"")).bots.single().avatar!!.image) }
+        assertNull(read(config("\"\"")).bots.single().avatar!!.image)
+        assertNull(read(config("null")).bots.single().avatar)
+
+        val path = "bots[0].avatar"
+        assertEquals("$path must be a text", error(config("[1]")))
+        mapOf(
+            "https://example.com/a.webp" to "must be a data URI with a WebP, JPEG or PNG image in base64",
+            picture("gif", "GIF89a") to "must be a data URI with a WebP, JPEG or PNG image in base64",
+            picture("webp", webp) + "%%%%" to "is not valid base64",
+            picture("webp", webp).trimEnd('=') to "is not valid base64",
+            picture("png", webp) to "is not a png image",
+            "data:image/webp;base64," to "is not a webp image",
+            picture("webp", webp, 64 * 1024 + 1) to "is larger than 64 KB",
+            picture("webp", webp, 1024 * 1024) to "is larger than 64 KB",
+        ).forEach { (avatar, problem) -> assertEquals("$path $problem", error(config("\"$avatar\""))) }
     }
 
     @Test

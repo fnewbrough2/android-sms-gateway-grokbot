@@ -32,7 +32,7 @@ class GbConfigSchemaFixturesTest {
         assertTrue(
             bot.containsAll(
                 listOf("id", "name", "prefix", "webhookUrl", "authMode", "enabled", "isDefault", "secret", "autoReplyEnabled", "maxDeliveriesPerHour", "coalesceWindowSeconds",
-                    "includeRecent", "maxBodyBytes", "senders", "keywords", "morePrefixes", "events"),
+                    "includeRecent", "maxBodyBytes", "senders", "keywords", "morePrefixes", "events", "avatar"),
             ),
         )
         assertEquals(
@@ -78,6 +78,7 @@ class GbConfigSchemaFixturesTest {
         assertTrue(files.contains("valid/v1-with-routes.json"))
         assertTrue(files.contains("valid/v1-with-filter-rules.json"))
         assertTrue(files.contains("valid/v1-with-bot-options.json"))
+        assertTrue(files.contains("valid/v1-with-avatars.json"))
         assertTrue(files.contains("valid/v1-exported.json"))
 
         valid.forEach { element ->
@@ -116,6 +117,11 @@ class GbConfigSchemaFixturesTest {
                     assertEquals(name, listOf(true, null), config.bots.map { it.autoReplyEnabled })
                     assertEquals(name, listOf(180, 0), config.bots.map { it.maxDeliveriesPerHour })
                     assertEquals(name, listOf(10, 0), config.bots.map { it.coalesceWindowSeconds })
+                }
+                "valid/v1-with-avatars.json" -> {
+                    val avatars = config.bots.map { it.avatar }
+                    assertEquals(name, listOf(true, true, true, false), avatars.take(4).map { it!!.image != null })
+                    assertEquals("not mentioned", listOf(null, null), avatars.drop(4))
                 }
                 "valid/v1-with-routes.json" -> {
                     val routes = config.routes ?: throw AssertionError("$name has no routes")

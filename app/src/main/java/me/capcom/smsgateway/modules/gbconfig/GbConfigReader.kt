@@ -42,7 +42,8 @@ sealed class ConfigPayload {
  */
 object GbConfigReader {
     const val VERSION = 1
-    const val MAX_BYTES = 256 * 1024
+    /** Enough for the pictures of 50 bots. */
+    const val MAX_BYTES = 2 * 1024 * 1024
     private const val MAX_BOTS = 50
     private const val MAX_ROUTES = 200
     private const val MAX_FILTER_RULES = WebhookFilterRulesService.MAX_RULES
@@ -187,6 +188,7 @@ object GbConfigReader {
                     fail("${path}events has an event that a bot can't get")
                 }
             },
+            avatar = json.text("avatar", path)?.let { ConfigAvatar.parse(it, "${path}avatar") },
         )
     }
 

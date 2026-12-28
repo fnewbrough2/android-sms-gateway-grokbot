@@ -2,6 +2,7 @@ package me.capcom.smsgateway.modules.targets
 
 import android.os.Build
 import com.aventrix.jnanoid.jnanoid.NanoIdUtils
+import me.capcom.smsgateway.modules.avatars.BotAvatars
 import me.capcom.smsgateway.modules.gateway.GatewaySettings
 import me.capcom.smsgateway.modules.localserver.LocalServerSettings
 import me.capcom.smsgateway.modules.routing.db.RoutingRulesDao
@@ -25,6 +26,7 @@ class WebhookTargetsService(
     private val gatewaySettings: GatewaySettings,
     private val localServerSettings: LocalServerSettings,
     private val routingRules: RoutingRulesDao,
+    private val avatars: BotAvatars,
 ) {
     /** Targets work without the cloud and local server modes, so neither id may exist. */
     val deviceId: String
@@ -78,9 +80,18 @@ class WebhookTargetsService(
         return cleaned
     }
 
-    /** All or none. Bots may come without a secret, the user enters it later. */
-    fun saveImported(targets: List<WebhookTarget>, newSecrets: Map<String, ByteArray>) =
+    /**
+     * All or none. Bots may come without a secret, the user enters it later.
+     *
+     * @param pictures by the id of the bot, null removes the picture
+     */
+    fun saveImported(
+        targets: List<WebhookTarget>,
+        newSecrets: Map<String, ByteArray>,
+        pictures: Map<String, ByteArray?> = emptyMap(),
+    ) =
         dao.saveAll(targets) {
+            pictures.forEach(avatars::set)
             secrets.setAll(newSecrets.mapKeys { (id, _) -> SecretStore.target(id) })
         }
 

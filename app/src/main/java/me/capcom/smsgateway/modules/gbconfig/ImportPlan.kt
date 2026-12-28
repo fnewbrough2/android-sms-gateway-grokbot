@@ -26,6 +26,8 @@ class PlannedBot(
     val result: WebhookTarget,
     val secret: ConfigSecret?,
     hasStoredSecret: Boolean,
+    /** Null keeps the picture on the phone. */
+    val avatar: ConfigAvatar? = null,
 ) {
     enum class Key { FromFile, Stored, Missing }
 
