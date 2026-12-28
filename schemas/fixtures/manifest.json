@@ -6,6 +6,7 @@
     {"name": "v1 with filter rules", "file": "valid/v1-with-filter-rules.json"},
     {"name": "v1 with bot options", "file": "valid/v1-with-bot-options.json"},
     {"name": "v1 with avatars", "file": "valid/v1-with-avatars.json"},
+    {"name": "v1 with voice intros", "file": "valid/v1-with-voice-intros.json"},
     {"name": "v1 as the app exports it", "file": "valid/v1-exported.json"}
   ],
   "invalid": [
@@ -32,6 +33,7 @@
     {"name": "avatar is not base64", "file": "invalid/avatar-bad-base64.json", "schemaValid": false},
     {"name": "avatar without padding", "file": "invalid/avatar-without-padding.json", "schemaValid": false},
     {"name": "avatar has no content", "file": "invalid/avatar-empty-content.json", "schemaValid": false},
-    {"name": "avatar is a PNG that is called WebP", "file": "invalid/avatar-wrong-type.json", "schemaValid": true}
+    {"name": "avatar is a PNG that is called WebP", "file": "invalid/avatar-wrong-type.json", "schemaValid": true},
+    {"name": "voice introduction is a list", "file": "invalid/voice-intro-as-list.json", "schemaValid": false}
   ]
 }

@@ -28,6 +28,8 @@ class PlannedBot(
     hasStoredSecret: Boolean,
     /** Null keeps the picture on the phone. */
     val avatar: ConfigAvatar? = null,
+    /** Null keeps the spoken introduction on the phone. */
+    val voiceIntro: ConfigVoiceIntro? = null,
 ) {
     enum class Key { FromFile, Stored, Missing }
 

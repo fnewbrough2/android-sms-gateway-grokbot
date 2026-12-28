@@ -262,6 +262,96 @@ class AvatarTest(unittest.TestCase):
             self.assertLess(len(str(caught.exception)), 100)
 
 
+def clip(kind="ogg", size=32):
+    start = {"ogg": b"OggS", "mpeg": b"ID3", "frame": bytes([0xFF, 0xFB])}[kind]
+    padded = start + bytes(max(0, size - len(start)))
+    return f"data:audio/{'ogg' if kind == 'ogg' else 'mpeg'};base64," + base64.b64encode(padded).decode()
+
+
+def with_voice(voice):
+    return {**CONFIG, "bots": [{**CONFIG["bots"][0], "voiceIntro": voice}, CONFIG["bots"][1]]}
+
+
+class VoiceIntroTest(unittest.TestCase):
+    def test_accepted_and_left_out(self):
+        gen.validate(CONFIG)
+        for voice in (None, "", clip(), clip("mpeg"), clip("frame"), clip(size=64 * 1024)):
+            with self.subTest((voice or "")[:40]):
+                gen.validate(with_voice(voice))
+                self.assertIsNotNone(gen.voice_intro(voice) or voice in (None, ""))
+
+        for voice in (
+            "https://example.com/atlas.ogg",
+            clip().replace("ogg", "wav"),
+            clip() + "%%%%",
+            clip(size=64 * 1024 + 1),
+            clip("mpeg").replace("mpeg", "ogg"),
+        ):
+            with self.subTest(voice[:40]):
+                gen.validate(with_voice(voice))
+                self.assertIsNone(gen.voice_intro(voice))
+
+        with self.assertRaises(gen.ConfigError):
+            gen.validate(with_voice(["data:audio/ogg;base64,AAAA"]))
+
+    def test_plain_and_verify_keep_a_usable_introduction(self):
+        source = self.file("bots.json", with_voice(clip()))
+        output = self.file("bots.gbconfig.json")
+        code, _, err = self.run_tool("plain", source, "-o", output)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(Path(output).read_text("utf-8"))["bots"][0]["voiceIntro"], clip())
+        code, out, _ = self.run_tool("verify", output)
+        self.assertEqual(code, 0)
+        self.assertIn("Atlas: atlas:, no key, voice\n", out)
+        self.assertNotIn("base64", out)
+
+    def test_the_qr_code_leaves_introductions_out(self):
+        source = self.file("bots.json", with_voice(clip(size=8 * 1024)))
+        output = self.file("plain.out")
+        with mock.patch.object(gen, "write_qr") as write_qr:
+            code, _, err = self.run_tool("plain", source, "-o", output, "--qr", self.file("x.png"))
+        self.assertEqual(code, 0, err)
+        self.assertIn("no spoken introductions", err)
+        shown = write_qr.call_args.args[1]
+        self.assertNotIn("voiceIntro", shown["bots"][0])
+        self.assertEqual(json.loads(Path(output).read_text("utf-8"))["bots"][0]["voiceIntro"], clip(size=8 * 1024))
+
+    def test_many_introductions_fit(self):
+        bots = {
+            "version": 1,
+            "bots": [
+                {"id": f"bot{i}", "webhookUrl": "https://example.com", "voiceIntro": clip(size=64 * 1024)}
+                for i in range(27)
+            ],
+        }
+        output = self.file("voices.json")
+        code, _, err = self.run_tool("plain", self.file("many.json", bots), "-o", output)
+        self.assertEqual(code, 0, err)
+        self.assertIn("before 1.6.0", err)
+        self.assertNotIn("before 1.5.0", err)
+        self.assertLess(Path(output).stat().st_size, gen.MAX_BYTES)
+
+    def file(self, name, data=None):
+        path = self.directory / name
+        if data is not None:
+            path.write_text(json.dumps(data), encoding="utf-8")
+        return str(path)
+
+    def run_tool(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = gen.main(list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def setUp(self):
+        self.directory = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        for path in self.directory.iterdir():
+            path.unlink()
+        self.directory.rmdir()
+
+
 class RoutesTest(unittest.TestCase):
     def test_optional_and_matching_numbers(self):
         gen.validate(CONFIG)

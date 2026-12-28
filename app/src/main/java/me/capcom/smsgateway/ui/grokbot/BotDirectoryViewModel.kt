@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import me.capcom.smsgateway.modules.avatars.BotAvatars
+import me.capcom.smsgateway.modules.voice.BotVoiceIntros
 import me.capcom.smsgateway.modules.targets.WebhookTargetsService
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
 import me.capcom.smsgateway.modules.webhooks.db.LastDelivery
@@ -28,6 +29,8 @@ data class BotCard(
     val isPinging: Boolean,
     /** Null when the bot has none. */
     val picture: Bitmap?,
+    /** True when a spoken introduction is stored, so a tap can play it. */
+    val hasVoiceIntro: Boolean = false,
 ) {
     val canPing: Boolean
         get() = hasSecret && bot.enabled && !isPinging
@@ -35,23 +38,41 @@ data class BotCard(
 
 class PingOutcome(val bot: WebhookTarget, val result: DeliveryResult)
 
+private data class DirectoryRows(
+    val bots: List<WebhookTarget>,
+    val lastDeliveries: List<LastDelivery>,
+    val pinging: Set<String>,
+    val pictures: Map<String, Bitmap>,
+)
+
 class BotDirectoryViewModel(
     private val targets: WebhookTargetsService,
     deliveries: WebhookQueueRepository,
     avatars: BotAvatars,
+    voiceIntros: BotVoiceIntros,
 ) : ViewModel() {
     private val pinging = MutableStateFlow(emptySet<String>())
     private val outcomes = Channel<PingOutcome>(Channel.UNLIMITED)
 
     val bots: LiveData<List<BotCard>> = combine(
-        targets.observe(),
-        deliveries.observeLastDeliveries(),
-        targets.observeSecrets(),
-        pinging,
-        avatars.observe(),
-    ) { bots, lastDeliveries, _, pinging, pictures ->
-        val byBot = lastDeliveries.associateBy { it.targetId }
-        bots.map { BotCard(it, targets.hasSecret(it.id), byBot[it.id], it.id in pinging, pictures[it.id]) }
+        combine(
+            targets.observe(),
+            deliveries.observeLastDeliveries(),
+            targets.observeSecrets(),
+            pinging,
+            avatars.observe(),
+        ) { bots, lastDeliveries, _, pinging, pictures ->
+            DirectoryRows(bots, lastDeliveries, pinging, pictures)
+        },
+        voiceIntros.observeIds(),
+    ) { rows, voices ->
+        val byBot = rows.lastDeliveries.associateBy { it.targetId }
+        rows.bots.map {
+            BotCard(
+                it, targets.hasSecret(it.id), byBot[it.id], it.id in rows.pinging,
+                rows.pictures[it.id], it.id in voices,
+            )
+        }
     }.flowOn(Dispatchers.IO).asLiveData()
 
     val pingOutcomes: Flow<PingOutcome> = outcomes.receiveAsFlow()

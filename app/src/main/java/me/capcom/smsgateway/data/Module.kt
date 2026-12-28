@@ -14,6 +14,7 @@ val dbModule = module {
     single { get<AppDatabase>().deviceKeysDao() }
     single { get<AppDatabase>().webhookTargetsDao() }
     single { get<AppDatabase>().botAvatarsDao() }
+    single { get<AppDatabase>().botVoiceIntroDao() }
     single { get<AppDatabase>().routingRulesDao() }
     single { get<AppDatabase>().webhookFilterRulesDao() }
 }

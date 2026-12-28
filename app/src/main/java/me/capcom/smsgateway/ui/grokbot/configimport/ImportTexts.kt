@@ -53,6 +53,13 @@ class ImportTexts(private val context: Context) {
                 else -> context.getString(R.string.import_bot_no_picture)
             }
         },
+        bot.voiceIntro?.let {
+            when {
+                it.audio != null -> context.getString(R.string.import_bot_voice)
+                bot.isNew -> null
+                else -> context.getString(R.string.import_bot_no_voice)
+            }
+        },
     ).joinToString(" · ")
 
     private fun list(@StringRes text: Int, values: List<String>?): String? =

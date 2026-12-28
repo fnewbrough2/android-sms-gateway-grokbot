@@ -4,6 +4,8 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
@@ -15,7 +17,11 @@ import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.launch
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.databinding.FragmentBotDirectoryBinding
+import me.capcom.smsgateway.modules.auto.AutoStatusLibrary
+import me.capcom.smsgateway.modules.auto.AutoTab
+import me.capcom.smsgateway.modules.auto.Speaker
 import me.capcom.smsgateway.modules.gbconfig.sync.SyncedConfig
+import me.capcom.smsgateway.modules.voice.BotVoiceIntros
 import me.capcom.smsgateway.modules.setup.PingReport
 import me.capcom.smsgateway.ui.grokbot.configexport.ConfigExportDialogFragment
 import me.capcom.smsgateway.ui.grokbot.configexport.ConfigExportViewModel
@@ -26,6 +32,7 @@ import me.capcom.smsgateway.ui.grokbot.configsync.ConfigSyncViewModel
 import me.capcom.smsgateway.ui.grokbot.configsync.ConfigSyncViewModel.SyncResult
 import me.capcom.smsgateway.ui.grokbot.configsync.folderText
 import me.capcom.smsgateway.ui.grokbot.configsync.urlText
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -35,6 +42,11 @@ class BotDirectoryFragment : Fragment() {
     private val binding get() = _binding!!
 
     private val viewModel: BotDirectoryViewModel by viewModel()
+    private val voiceIntros: BotVoiceIntros by inject()
+    private val autoLibrary: AutoStatusLibrary by inject()
+    private var speaker: Speaker? = null
+    private var playingId: String? = null
+    private var previewToken = 0
     private val import: ConfigImportViewModel by activityViewModel()
     private val sync: ConfigSyncViewModel by viewModel()
     private val export: ConfigExportViewModel by viewModel()
@@ -53,6 +65,8 @@ class BotDirectoryFragment : Fragment() {
         override fun onSetSecret(card: BotCard) =
             SetSecretDialogFragment.newInstance(card.bot.id, card.bot.name)
                 .show(childFragmentManager, null)
+
+        override fun onPreview(card: BotCard) = preview(card)
     })
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -79,6 +93,7 @@ class BotDirectoryFragment : Fragment() {
 
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         binding.list.adapter = adapter
+        speaker = Speaker(requireContext(), previewListener)
         // A changed card would fade out and in again, for example at every ping.
         binding.list.itemAnimator = null
 
@@ -197,7 +212,68 @@ class BotDirectoryFragment : Fragment() {
         }.show()
     }
 
+    private val previewListener = object : Speaker.Listener {
+        override fun onSpeaking() = showPlaying()
+
+        override fun onFinished(problem: Speaker.Problem?) {
+            playingId = null
+            showPlaying()
+            val text = when (problem) {
+                Speaker.Problem.NoVoice -> R.string.auto_no_voice
+                Speaker.Problem.NoFocus -> R.string.auto_no_focus
+                null -> return
+            }
+            if (_binding != null) Snackbar.make(binding.root, text, Snackbar.LENGTH_LONG).show()
+        }
+    }
+
+    /** Plays the stored introduction, or reads the same sentence Android Auto would. */
+    private fun preview(card: BotCard) {
+        val player = speaker ?: return
+        if (playingId == card.bot.id) {
+            previewToken++
+            player.stop()
+            playingId = null
+            showPlaying()
+            return
+        }
+        val token = ++previewToken
+        player.stop()
+        playingId = card.bot.id
+        showPlaying()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val (clip, speech) = withContext(Dispatchers.IO) {
+                voiceIntros.get(card.bot.id) to autoLibrary.entry("${AutoTab.Bots.id}/${card.bot.id}")?.speech
+            }
+            if (token != previewToken || !isAdded) return@launch
+            val sentence = speech ?: getString(
+                if (card.bot.enabled) R.string.auto_say_bot_on_idle else R.string.auto_say_bot_off_idle,
+                card.bot.name,
+            )
+            if (clip != null) player.play(clip.audio, clip.mimeType, sentence) else player.speak(sentence)
+        }
+    }
+
+    private fun showPlaying() {
+        adapter.playingId = playingId
+        adapter.notifyItemRangeChanged(0, adapter.itemCount)
+    }
+
+    override fun onStop() {
+        // Leaving the list, or the app, must not keep talking.
+        previewToken++
+        speaker?.stop()
+        playingId = null
+        showPlaying()
+        super.onStop()
+    }
+
     override fun onDestroyView() {
+        previewToken++
+        speaker?.close()
+        speaker = null
+        playingId = null
+        adapter.playingId = null
         super.onDestroyView()
         binding.list.adapter = null
         _binding = null

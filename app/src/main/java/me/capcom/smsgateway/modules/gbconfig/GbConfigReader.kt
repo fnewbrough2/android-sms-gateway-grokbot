@@ -42,8 +42,11 @@ sealed class ConfigPayload {
  */
 object GbConfigReader {
     const val VERSION = 1
-    /** Enough for the pictures of 50 bots. */
-    const val MAX_BYTES = 2 * 1024 * 1024
+    /**
+     * 4 MB holds the spoken introductions of 27 bots at the 64 KB cap, once base64 is counted, and
+     * their pictures. 2 MB was enough for pictures alone.
+     */
+    const val MAX_BYTES = 4 * 1024 * 1024
     private const val MAX_BOTS = 50
     private const val MAX_ROUTES = 200
     private const val MAX_FILTER_RULES = WebhookFilterRulesService.MAX_RULES
@@ -189,6 +192,8 @@ object GbConfigReader {
                 }
             },
             avatar = json.text("avatar", path)?.let { ConfigAvatar.parse(it, "${path}avatar") },
+            // A clip that can't be played is left out. The bot itself is still imported.
+            voiceIntro = json.text("voiceIntro", path)?.let(ConfigVoiceIntro::parse),
         )
     }
 

@@ -29,6 +29,7 @@ import androidx.preference.SwitchPreferenceCompat
 import kotlinx.coroutines.runBlocking
 import me.capcom.smsgateway.R
 import me.capcom.smsgateway.modules.avatars.BotAvatars
+import me.capcom.smsgateway.modules.voice.BotVoiceIntros
 import me.capcom.smsgateway.modules.notifications.NotificationsService
 import me.capcom.smsgateway.modules.receiver.ReceiverService
 import me.capcom.smsgateway.modules.receiver.data.InboxMessage
@@ -49,6 +50,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowMediaPlayer
 import org.robolectric.shadows.ShadowTextToSpeech
 import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
@@ -313,6 +315,69 @@ class GrokBotAutoStatusServiceTest {
         waitFor(STATE_PLAYING)
         assertEquals("Cloud Server", nowPlaying())
         art.forEach { assertNull(metadata().getBitmap(it)) }
+    }
+
+    @Test
+    fun `a bot with an introduction plays the clip, and reads the sentence if that fails`() {
+        val atlas = gateway.addTarget("/atlas") { copy(name = "Atlas") }
+        val clip = "OggS".toByteArray(Charsets.ISO_8859_1).copyOf(64)
+        gateway.get<BotVoiceIntros>().set(atlas.id, clip, "audio/ogg")
+
+        service.controls.onPlayFromMediaId("bots/${atlas.id}", null)
+        engineStarts()
+        waitFor(STATE_PLAYING)
+        assertEquals(listOf("Atlas is on, but was not active lately."), tts.spokenTextList)
+        val request = audio.lastAudioFocusRequest.audioFocusRequest
+        assertEquals(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK, request.focusGain)
+        assertTrue(request.willPauseWhenDucked())
+        waitFor(STATE_STOPPED)
+        assertQuiet()
+    }
+
+    @Test
+    fun `a speech engine that fails to start does not stop a clip`() {
+        val problems = mutableListOf<Speaker.Problem?>()
+        val speaker = Speaker(gateway.context, object : Speaker.Listener {
+            override fun onSpeaking() = Unit
+            override fun onFinished(problem: Speaker.Problem?) {
+                problems += problem
+            }
+        })
+        // A known clip, so preparing it stays queued instead of failing at once.
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(1_000, 10_000) }
+        try {
+            looper.pause()
+            speaker.speak("The Cloud Server is on, but the gateway is stopped.")
+            val engine = shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance())
+            engine.onInitListener.onInit(TextToSpeech.ERROR)
+            speaker.play("OggS".toByteArray(Charsets.ISO_8859_1).copyOf(64), "audio/ogg", "Atlas is on.")
+            // The failed bind was posted before the clip, so it is the next task.
+            looper.runOneTask()
+            assertFalse(problems.contains(Speaker.Problem.NoVoice))
+        } finally {
+            speaker.close()
+            ShadowMediaPlayer.resetStaticState()
+        }
+    }
+
+    @Test
+    fun `another tap stops the introduction that is already playing`() {
+        val atlas = gateway.addTarget("/atlas") { copy(name = "Atlas") }
+        val juno = gateway.addTarget("/juno") { copy(name = "Juno", isDefault = false) }
+        val clip = "OggS".toByteArray(Charsets.ISO_8859_1).copyOf(64)
+        gateway.get<BotVoiceIntros>().set(atlas.id, clip, "audio/ogg")
+        gateway.get<BotVoiceIntros>().set(juno.id, clip, "audio/ogg")
+
+        service.controls.onPlayFromMediaId("bots/${atlas.id}", null)
+        engineStarts()
+        waitFor(STATE_PLAYING)
+        service.controls.onPlayFromMediaId("bots/${juno.id}", null)
+        waitUntil("second bot") {
+            tts.spokenTextList.lastOrNull() == "Juno is on, but was not active lately." && state.state == STATE_PLAYING
+        }
+        assertEquals(1, tts.spokenTextList.count { it.startsWith("Atlas") })
+        waitFor(STATE_STOPPED)
+        assertQuiet()
     }
 
     @Test

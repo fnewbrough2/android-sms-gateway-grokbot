@@ -32,7 +32,7 @@ class GbConfigSchemaFixturesTest {
         assertTrue(
             bot.containsAll(
                 listOf("id", "name", "prefix", "webhookUrl", "authMode", "enabled", "isDefault", "secret", "autoReplyEnabled", "maxDeliveriesPerHour", "coalesceWindowSeconds",
-                    "includeRecent", "maxBodyBytes", "senders", "keywords", "morePrefixes", "events", "avatar"),
+                    "includeRecent", "maxBodyBytes", "senders", "keywords", "morePrefixes", "events", "avatar", "voiceIntro"),
             ),
         )
         assertEquals(
@@ -79,6 +79,7 @@ class GbConfigSchemaFixturesTest {
         assertTrue(files.contains("valid/v1-with-filter-rules.json"))
         assertTrue(files.contains("valid/v1-with-bot-options.json"))
         assertTrue(files.contains("valid/v1-with-avatars.json"))
+        assertTrue(files.contains("valid/v1-with-voice-intros.json"))
         assertTrue(files.contains("valid/v1-exported.json"))
 
         valid.forEach { element ->
@@ -122,6 +123,15 @@ class GbConfigSchemaFixturesTest {
                     val avatars = config.bots.map { it.avatar }
                     assertEquals(name, listOf(true, true, true, false), avatars.take(4).map { it!!.image != null })
                     assertEquals("not mentioned", listOf(null, null), avatars.drop(4))
+                }
+                "valid/v1-with-voice-intros.json" -> {
+                    val intros = config.bots.map { it.voiceIntro }
+                    assertEquals(name, listOf("audio/ogg", "audio/mpeg", "audio/mpeg"), intros.take(3).map { it!!.mimeType })
+                    assertTrue(name, intros[0]!!.audio!!.copyOf(4).decodeToString() == "OggS")
+                    assertTrue(name, intros[1]!!.audio!!.copyOf(3).decodeToString() == "ID3")
+                    assertEquals(name, 0xFF, intros[2]!!.audio!![0].toInt() and 0xFF)
+                    assertEquals("removed", null, intros[3]!!.audio)
+                    assertEquals("not mentioned", listOf(null, null), intros.drop(4))
                 }
                 "valid/v1-with-routes.json" -> {
                     val routes = config.routes ?: throw AssertionError("$name has no routes")

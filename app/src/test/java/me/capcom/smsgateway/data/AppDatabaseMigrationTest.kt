@@ -8,6 +8,7 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
 import me.capcom.smsgateway.modules.avatars.db.AvatarVersion
 import me.capcom.smsgateway.modules.avatars.db.BotAvatar
+import me.capcom.smsgateway.modules.voice.db.BotVoiceIntro
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessage
 import me.capcom.smsgateway.modules.incoming.db.IncomingMessageType
 import me.capcom.smsgateway.modules.targets.db.WebhookTarget
@@ -167,7 +168,40 @@ class AppDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `bots and pictures of 1_5 are kept and can get a spoken introduction`() {
+        createDatabase(V1_5) {
+            execSQL(
+                "INSERT INTO webhook_target (id, name, url, authMode, enabled, isDefault, senders, " +
+                        "prefixes, keywords, events, maxBodyBytes, createdAt, configId, autoReplyEnabled, " +
+                        "maxDeliveriesPerHour, coalesceWindowSeconds, includeRecent) VALUES " +
+                        "('iris', 'Iris', 'https://example.com', 'BEARER', 1, 1, '[]', '[\"Iris:\"]', " +
+                        "'[]', '[\"sms:received\"]', 65536, 1, 'iris', 1, 0, 0, 0)"
+            )
+            execSQL("INSERT INTO bot_avatar (botId, image, digest) VALUES ('iris', x'0102', 'digest')")
+        }
+
+        val database = AppDatabase.getDatabase(context)
+        try {
+            val iris = database.webhookTargetsDao().getAll().single()
+            assertEquals("iris" to true, iris.id to iris.autoReplyEnabled)
+            assertEquals(listOf(AvatarVersion("iris", "digest")), database.botAvatarsDao().getVersions())
+            assertNull(database.botVoiceIntroDao().get("iris"))
+
+            database.botVoiceIntroDao().upsert(BotVoiceIntro("iris", byteArrayOf(3, 4), "audio/ogg", "voice"))
+            val stored = database.botVoiceIntroDao().get("iris")
+            assertEquals("audio/ogg", stored!!.mimeType)
+            assertEquals("voice", stored.digest)
+            database.webhookTargetsDao().delete("iris")
+            assertNull(database.botVoiceIntroDao().get("iris"))
+            assertEquals(emptyList<AvatarVersion>(), database.botAvatarsDao().getVersions())
+        } finally {
+            database.close()
+        }
+    }
+
     private companion object {
+        const val V1_5 = 35
         const val V1_4 = 34
         const val V1_2 = 29
         const val UPSTREAM = 25

@@ -52,6 +52,8 @@ data class ConfigBot(
     /** Values of [me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent]. */
     val events: List<String>? = null,
     val avatar: ConfigAvatar? = null,
+    /** Null when the file says nothing about it, so an import leaves the introduction on the phone. */
+    val voiceIntro: ConfigVoiceIntro? = null,
 )
 
 /** @property value null when the bot has to have no prefix */

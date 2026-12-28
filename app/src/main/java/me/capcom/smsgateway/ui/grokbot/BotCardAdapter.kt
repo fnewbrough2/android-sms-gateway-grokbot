@@ -32,7 +32,11 @@ class BotCardAdapter(private val listener: Listener) :
         fun onDefault(card: BotCard)
         fun onPing(card: BotCard)
         fun onSetSecret(card: BotCard)
+        fun onPreview(card: BotCard)
     }
+
+    /** The bot whose introduction is playing, so its button shows stop. */
+    var playingId: String? = null
 
     class ViewHolder(val binding: ItemBotBinding) : RecyclerView.ViewHolder(binding.root)
 
@@ -41,7 +45,7 @@ class BotCardAdapter(private val listener: Listener) :
     )
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) =
-        holder.binding.bind(getItem(position), listener)
+        holder.binding.bind(getItem(position), listener, playingId)
 
     private object Diff : DiffUtil.ItemCallback<BotCard>() {
         override fun areItemsTheSame(oldItem: BotCard, newItem: BotCard) =
@@ -51,7 +55,7 @@ class BotCardAdapter(private val listener: Listener) :
     }
 }
 
-private fun ItemBotBinding.bind(card: BotCard, listener: BotCardAdapter.Listener) {
+private fun ItemBotBinding.bind(card: BotCard, listener: BotCardAdapter.Listener, playingId: String?) {
     val context = root.context
     val bot = card.bot
 
@@ -103,6 +107,13 @@ private fun ItemBotBinding.bind(card: BotCard, listener: BotCardAdapter.Listener
     buttonPing.isEnabled = card.canPing
     buttonPing.contentDescription = context.getString(R.string.bot_ping_for, bot.name)
     buttonPing.setOnClickListener { listener.onPing(card) }
+
+    val isPlaying = playingId == bot.id
+    buttonPreview.setIconResource(if (isPlaying) R.drawable.ic_stop else R.drawable.ic_play)
+    buttonPreview.contentDescription = context.getString(
+        if (isPlaying) R.string.bot_preview_stop_for else R.string.bot_preview_for, bot.name
+    )
+    buttonPreview.setOnClickListener { listener.onPreview(card) }
 }
 
 private fun TextView.show(@StringRes text: Int, @ColorRes color: Int?) {

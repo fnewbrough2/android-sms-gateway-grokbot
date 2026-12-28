@@ -5,6 +5,7 @@ import android.graphics.Color
 import kotlinx.coroutines.runBlocking
 import me.capcom.smsgateway.data.AppDatabase
 import me.capcom.smsgateway.modules.avatars.BotAvatars
+import me.capcom.smsgateway.modules.voice.BotVoiceIntros
 import me.capcom.smsgateway.modules.filter.FilterRules
 import me.capcom.smsgateway.modules.filter.FilterSettings
 import me.capcom.smsgateway.modules.filter.MessageFacts
@@ -480,6 +481,57 @@ class ConfigImporterTest {
         assertEquals("bots[1].avatar is damaged", error.message)
         assertEquals(emptyList<WebhookTarget>(), targets.getAll())
     }
+
+    @Test
+    fun `a spoken introduction is imported, kept, replaced and removed`() {
+        val voices = gateway.get<BotVoiceIntros>()
+        val ogg = "OggS".toByteArray(Charsets.ISO_8859_1).copyOf(32)
+        import(atlasWithVoice(clip("ogg", ogg)))
+        assertArrayEquals(ogg, voices.get("atlas")!!.audio)
+        assertEquals("audio/ogg", voices.get("atlas")!!.mimeType)
+
+        import(atlasWithVoice(null))
+        assertArrayEquals("a file that doesn't mention it changes nothing", ogg, voices.get("atlas")!!.audio)
+
+        val mpeg = byteArrayOf(0xFF.toByte(), 0xFB.toByte()).copyOf(32)
+        import(atlasWithVoice(clip("mpeg", mpeg)))
+        assertArrayEquals(mpeg, voices.get("atlas")!!.audio)
+        assertEquals("audio/mpeg", voices.get("atlas")!!.mimeType)
+
+        import(atlasWithVoice(""))
+        assertNull(voices.get("atlas"))
+    }
+
+    @Test
+    fun `a damaged introduction is left out and the bot is still imported`() {
+        val voices = gateway.get<BotVoiceIntros>()
+        val ogg = "OggS".toByteArray(Charsets.ISO_8859_1).copyOf(32)
+        import(atlasWithVoice(clip("ogg", ogg)))
+
+        val damaged = clip("ogg", "RIFF".toByteArray(Charsets.ISO_8859_1).copyOf(32))
+        import(
+            """{"id": "juno", "name": "Juno", "prefix": "juno:", "webhookUrl": "https://example.com/2", "voiceIntro": "$damaged"}"""
+        )
+        assertEquals(setOf("atlas", "juno"), targets.getAll().map { it.configId }.toSet())
+        assertArrayEquals(ogg, voices.get("atlas")!!.audio)
+        assertNull(voices.get("juno"))
+        assertEquals("https://example.com/2", named("Juno").url)
+    }
+
+    @Test
+    fun `spoken introductions don't show up in logs`() {
+        val clip = clip("ogg", "OggS".toByteArray(Charsets.ISO_8859_1).copyOf(32))
+        val config = GbConfigReader.readPlain("""{"version": 1, "bots": [${atlasWithVoice(clip)}]}""".toByteArray())
+        assertFalse(clip.takeLast(20) in config.toString())
+        assertTrue(config.toString().length < 1_000)
+    }
+
+    private fun atlasWithVoice(voice: String?) = """{"id": "atlas", "name": "Atlas", "webhookUrl": "https://example.com/1"${
+        voice?.let { """, "voiceIntro": "$it"""" }.orEmpty()
+    }}"""
+
+    private fun clip(type: String, audio: ByteArray) =
+        "data:audio/$type;base64," + Base64.getEncoder().encodeToString(audio)
 
     @Test
     fun `pictures don't show up in logs`() {

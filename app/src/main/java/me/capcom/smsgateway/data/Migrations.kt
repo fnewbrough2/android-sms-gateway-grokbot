@@ -86,6 +86,23 @@ val MIGRATION_13_14 = object : Migration(13, 14) {
     }
 }
 
+val MIGRATION_35_36 = object : Migration(35, 36) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `bot_voice_intro` (
+                `botId` TEXT NOT NULL,
+                `audio` BLOB NOT NULL,
+                `mimeType` TEXT NOT NULL,
+                `digest` TEXT NOT NULL,
+                PRIMARY KEY(`botId`),
+                FOREIGN KEY(`botId`) REFERENCES `webhook_target`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+    }
+}
+
 val MIGRATION_21_22 = object : Migration(21, 22) {
     override fun migrate(database: SupportSQLiteDatabase) {
         database.execSQL(
