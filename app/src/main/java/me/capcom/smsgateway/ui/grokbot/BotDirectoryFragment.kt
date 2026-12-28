@@ -259,11 +259,21 @@ class BotDirectoryFragment : Fragment() {
         adapter.notifyItemRangeChanged(0, adapter.itemCount)
     }
 
+    override fun onStop() {
+        // Leaving the list, or the app, must not keep talking.
+        previewToken++
+        speaker?.stop()
+        playingId = null
+        showPlaying()
+        super.onStop()
+    }
+
     override fun onDestroyView() {
         previewToken++
         speaker?.close()
         speaker = null
         playingId = null
+        adapter.playingId = null
         super.onDestroyView()
         binding.list.adapter = null
         _binding = null

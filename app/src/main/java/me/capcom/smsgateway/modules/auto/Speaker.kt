@@ -117,7 +117,8 @@ class Speaker(private val context: Context, private val listener: Listener) {
         if (connected !== engine) return
         if (status != TextToSpeech.SUCCESS) {
             disconnect()
-            if (current != null) finish(Problem.NoVoice)
+            // A clip that is already playing must not be cut off by an engine that failed to start.
+            if (current is Request.Speech) finish(Problem.NoVoice)
             return
         }
 

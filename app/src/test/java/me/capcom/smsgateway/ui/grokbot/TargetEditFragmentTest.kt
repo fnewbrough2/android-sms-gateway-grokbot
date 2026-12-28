@@ -33,6 +33,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadows.ShadowToast
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 class TargetEditFragmentTest {
@@ -121,14 +123,28 @@ class TargetEditFragmentTest {
     private fun View.isEnabled(id: Int) = findViewById<View>(id).isEnabled
 
     private fun choose(image: ByteArray) {
-        shadowOf(gateway.context.contentResolver).registerInputStreamSupplier(photo) { image.inputStream() }
+        val opened = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        // The read blocks here, so saving stays disabled no matter how fast the bytes come back.
+        shadowOf(gateway.context.contentResolver).registerInputStreamSupplier(photo) {
+            opened.countDown()
+            assertTrue(release.await(5, TimeUnit.SECONDS))
+            image.inputStream()
+        }
         editor.usePhoto(photo)
+        val looper = shadowOf(Looper.getMainLooper())
         val screen = editor.requireView()
-        assertFalse("saving now would lose the photo", screen.isEnabled(R.id.buttonSave))
         val end = System.nanoTime() + 5_000_000_000
+        while (opened.count > 0) {
+            assertTrue("the photo was not opened", System.nanoTime() < end)
+            looper.idle()
+            Thread.sleep(5)
+        }
+        assertFalse("saving now would lose the photo", screen.isEnabled(R.id.buttonSave))
+        release.countDown()
         while (!screen.isEnabled(R.id.buttonSave)) {
             assertTrue("Timeout", System.nanoTime() < end)
-            shadowOf(Looper.getMainLooper()).idle()
+            looper.idle()
             Thread.sleep(5)
         }
     }

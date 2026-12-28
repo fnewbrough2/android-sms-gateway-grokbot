@@ -50,6 +50,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowMediaPlayer
 import org.robolectric.shadows.ShadowTextToSpeech
 import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
@@ -331,6 +332,32 @@ class GrokBotAutoStatusServiceTest {
         assertTrue(request.willPauseWhenDucked())
         waitFor(STATE_STOPPED)
         assertQuiet()
+    }
+
+    @Test
+    fun `a speech engine that fails to start does not stop a clip`() {
+        val problems = mutableListOf<Speaker.Problem?>()
+        val speaker = Speaker(gateway.context, object : Speaker.Listener {
+            override fun onSpeaking() = Unit
+            override fun onFinished(problem: Speaker.Problem?) {
+                problems += problem
+            }
+        })
+        // A known clip, so preparing it stays queued instead of failing at once.
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(1_000, 10_000) }
+        try {
+            looper.pause()
+            speaker.speak("The Cloud Server is on, but the gateway is stopped.")
+            val engine = shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance())
+            engine.onInitListener.onInit(TextToSpeech.ERROR)
+            speaker.play("OggS".toByteArray(Charsets.ISO_8859_1).copyOf(64), "audio/ogg", "Atlas is on.")
+            // The failed bind was posted before the clip, so it is the next task.
+            looper.runOneTask()
+            assertFalse(problems.contains(Speaker.Problem.NoVoice))
+        } finally {
+            speaker.close()
+            ShadowMediaPlayer.resetStaticState()
+        }
     }
 
     @Test
