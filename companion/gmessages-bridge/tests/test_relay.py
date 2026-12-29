@@ -47,6 +47,8 @@ class FakeRouter(BaseHTTPRequestHandler):
 MEDIA = {}
 V1_MISS = set()
 MEDIA_HITS = {"v1": 0, "v3": 0}
+MEDIA_AUTH = {"authorization": "", "query": ""}
+STALL_IDS = set()
 
 
 class FakeHS(BaseHTTPRequestHandler):
@@ -64,7 +66,21 @@ class FakeHS(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlsplit(self.path).path
         if "/media/download/" in path or "/media/v3/download/" in path:
-            media_id = urllib.parse.unquote(path.rstrip("/").split("/")[-1])
+            parts = urllib.parse.urlsplit(self.path)
+            media_id = urllib.parse.unquote(parts.path.rstrip("/").split("/")[-1])
+            MEDIA_AUTH["authorization"] = self.headers.get("Authorization", "")
+            MEDIA_AUTH["query"] = parts.query
+            if media_id in STALL_IDS:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", "4")
+                self.end_headers()
+                time.sleep(2)
+                try:
+                    self.wfile.write(b"late")
+                except OSError:
+                    return
+                return
             if "/client/v1/media/" in path:
                 MEDIA_HITS["v1"] += 1
                 if media_id in V1_MISS:
@@ -456,6 +472,8 @@ class RelayTests(unittest.TestCase):
         with open(payload["mediaPath"], "rb") as handle:
             self.assertEqual(handle.read(), b"png!")
         self.assertGreaterEqual(MEDIA_HITS["v3"], 1)
+        self.assertEqual(MEDIA_AUTH["authorization"], "Bearer as")
+        self.assertIn(urllib.parse.quote(relay.BOT_MXID, safe=""), MEDIA_AUTH["query"])
 
     def test_20_download_failure_still_posts(self):
         image = ev(OWNER, "gone.jpg", room="!outmedia:gmbridge.local")
@@ -597,6 +615,58 @@ class RelayTests(unittest.TestCase):
         self.assertIsNone(ROUTER["posts"][1]["payload"]["mediaPath"])
         self.assertEqual(ROUTER["posts"][1]["payload"]["mediaError"], "HTTP 404")
         self.assertEqual(ROUTER["posts"][1]["payload"]["sender"], "+15555550100")
+
+    def test_26_inbound_sticker(self):
+        room = "!inboundmedia:gmbridge.local"
+        MEDIA["stk1"] = b"webp"
+        sticker = ev(GHOST, "smile", room=room)
+        sticker["type"] = "m.sticker"
+        sticker["content"] = {
+            "body": "smile",
+            "url": "mxc://gmbridge.local/stk1",
+            "info": {"mimetype": "image/webp", "size": 4},
+        }
+        self.assertEqual(relay.handle_event(sticker), "incoming-media")
+        self.assertEqual(relay.handle_event(sticker), "duplicate")
+        self.drain()
+        self.assertEqual(len(ROUTER["posts"]), 1)
+        posted = ROUTER["posts"][0]
+        self.assertEqual(posted["event"], "gmessages:incoming-media")
+        payload = posted["payload"]
+        self.assertEqual(payload["msgType"], "m.sticker")
+        self.assertEqual(payload["mimetype"], "image/webp")
+        self.assertEqual(payload["fileName"], "smile")
+        self.assertEqual(payload["caption"], "")
+        self.assertEqual(payload["sender"], "+15555550100")
+        self.assertEqual(payload["conversationId"], room)
+        self.assertNotIn("edited", payload)
+        self.assertTrue(payload["mediaPath"].endswith(".webp"))
+        with open(payload["mediaPath"], "rb") as handle:
+            self.assertEqual(handle.read(), b"webp")
+
+    def test_27_download_timeout_still_posts(self):
+        STALL_IDS.add("stall1")
+        old = relay.MEDIA_FETCH_SECONDS
+        relay.MEDIA_FETCH_SECONDS = 0.4
+        try:
+            image = ev(OWNER, "slow.jpg", room="!outmedia:gmbridge.local")
+            image["content"] = {
+                "msgtype": "m.image",
+                "body": "slow.jpg",
+                "url": "mxc://gmbridge.local/stall1",
+                "info": {"mimetype": "image/jpeg", "size": 4},
+            }
+            started = time.monotonic()
+            self.assertEqual(relay.handle_event(image), "queued")
+            elapsed = time.monotonic() - started
+            self.drain()
+            payload = ROUTER["posts"][0]["payload"]
+            self.assertIsNone(payload["mediaPath"])
+            self.assertEqual(payload["mediaError"], "download timed out")
+            self.assertTrue(payload["hasMedia"])
+            self.assertLess(elapsed, 1.5)
+        finally:
+            relay.MEDIA_FETCH_SECONDS = old
 
 
 if __name__ == "__main__":

@@ -5,7 +5,8 @@
 2. After the bridge accepts a transaction, the owner's OUTGOING messages (sent by
    the double-puppet MXID) go into a durable SQLite outbox and are POSTed to the
    webhook, signed like the Android gateway (X-Hub-Signature-256).
-   Inbound messages (bridge ghosts) only bump a canary counter. They are never posted.
+   Inbound text from bridge ghosts only bumps a canary counter. Inbound media,
+   including stickers, is saved and posted as gmessages:incoming-media.
 3. Freshness filter + event-ID dedupe + high-water mark: catch-up after downtime,
    re-pairing or initial chat sync is never posted (no backlog flood).
 4. Heartbeat to the Cloudflare watchdog every HEARTBEAT_INTERVAL seconds, carrying
@@ -238,10 +239,14 @@ def is_short_code(num: str) -> bool:
 _LOOKUP_ERRORS = (urllib.error.URLError, TimeoutError, ValueError, OSError)
 
 
-def hs_get(path):
+def hs_url(path):
+    """Homeserver URL authenticated as the bridge bot, the same way profile lookups are."""
     sep = "&" if "?" in path else "?"
-    url = HS_URL + path + sep + "user_id=" + urllib.parse.quote(BOT_MXID, safe="")
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + AS_TOKEN})
+    return HS_URL + path + sep + "user_id=" + urllib.parse.quote(BOT_MXID, safe="")
+
+
+def hs_get(path):
+    req = urllib.request.Request(hs_url(path), headers={"Authorization": "Bearer " + AS_TOKEN})
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read())
 
@@ -386,11 +391,33 @@ def prune_media(now=None):
     return removed
 
 
-def _read_capped(resp, limit):
+def _arm_timeout(resp, seconds):
+    """Keep one socket read inside the time still left on the download."""
+    fp = getattr(resp, "fp", None)
+    raw = getattr(fp, "raw", None)
+    sock = getattr(raw, "_sock", None)
+    if sock is None:
+        sock = getattr(getattr(raw, "raw", None), "_sock", None)
+    if sock is None:
+        return
+    try:
+        sock.settimeout(max(seconds, 0.05))
+    except OSError:
+        return
+
+
+def _read_capped(resp, limit, deadline):
     chunks = []
     total = 0
     while True:
-        block = resp.read(65536)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None, "download timed out"
+        _arm_timeout(resp, remaining)
+        try:
+            block = resp.read(65536)
+        except TimeoutError:
+            return None, "download timed out"
         if not block:
             break
         total += len(block)
@@ -398,6 +425,13 @@ def _read_capped(resp, limit):
             return None, "too large"
         chunks.append(block)
     return b"".join(chunks), None
+
+
+def _timed_out(err, deadline):
+    reason = getattr(err, "reason", None)
+    if isinstance(err, TimeoutError) or isinstance(reason, TimeoutError):
+        return True
+    return deadline <= time.monotonic()
 
 
 def fetch_mxc(mxc):
@@ -423,7 +457,7 @@ def fetch_mxc(mxc):
         if remaining <= 0:
             return None, "download timed out"
         req = urllib.request.Request(
-            HS_URL + path,
+            hs_url(path),
             headers={"Authorization": "Bearer " + AS_TOKEN},
         )
         try:
@@ -435,7 +469,7 @@ def fetch_mxc(mxc):
                             return None, "too large"
                     except ValueError:
                         pass
-                data, err = _read_capped(resp, MEDIA_MAX_BYTES)
+                data, err = _read_capped(resp, MEDIA_MAX_BYTES, deadline)
                 if err:
                     return None, err
                 return data, None
@@ -445,7 +479,9 @@ def fetch_mxc(mxc):
                 err.close()
             except OSError:
                 pass
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as err:
+            if _timed_out(err, deadline):
+                return None, "download timed out"
             last = "download failed"
     return None, last
 

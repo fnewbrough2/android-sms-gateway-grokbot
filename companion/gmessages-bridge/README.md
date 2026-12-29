@@ -22,7 +22,7 @@ Edits of text are posted once, as edits. mautrix-gmessages turns a change to an 
 
 Pictures and files are different. At the pinned bridge commit, a photo starts as an `m.notice` whose body is `Waiting for attachment <name>`. When the bytes are ready, the bridge sends an `m.replace` whose `m.new_content` is `m.image`, `m.video`, `m.audio`, or `m.file`, with an `mxc://` URL, `info.mimetype`, `info.size`, and the file name in `body` or `filename`. A caption, when the bridge merged one, is the body beside a separate `filename`. The same event can also arrive already as media, with no placeholder. The relay downloads that file and posts it once. Replacing a placeholder is a new message, not an edit, because the placeholder was never posted. `replacesPlaceholderId` is the notice's event id. The file is saved under `MEDIA_DIR` (default `data/media`, `/data/media` in Compose) as `YYYY-MM-DD/<event id>.<ext>`, mode `600`. Nothing larger than `MEDIA_MAX_BYTES` (default 25 MB) is kept. A failed or oversized download still posts, with `mediaPath` null and `mediaError` set. The download gives up after about 20 seconds. Files older than `MEDIA_RETENTION_DAYS` (default 14) are deleted at startup and once a day.
 
-A contact's picture is the same download, posted as `gmessages:incoming-media` instead of `gmessages:outgoing`. Inbound text still posts nothing.
+A contact's picture is the same download, posted as `gmessages:incoming-media` instead of `gmessages:outgoing`. A sticker arrives as `m.sticker` and uses that same post. Inbound text still posts nothing.
 
 ## Layout
 
