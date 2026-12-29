@@ -19,6 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
 
 TMP = tempfile.mkdtemp(prefix="gmessages-relay-")
 atexit.register(lambda: shutil.rmtree(TMP, ignore_errors=True))
@@ -209,6 +210,8 @@ class RelayTests(unittest.TestCase):
     def setUp(self):
         ROUTER.update(up=True, posts=[], sigs=[])
         BRIDGE["up"] = True
+        relay.note_tick("outbox")
+        relay.note_tick("heartbeat")
 
     def drain(self):
         relay.deliver_once()
@@ -667,6 +670,181 @@ class RelayTests(unittest.TestCase):
             self.assertLess(elapsed, 1.5)
         finally:
             relay.MEDIA_FETCH_SECONDS = old
+
+    def test_28_hanging_heartbeat_hits_deadline(self):
+        # urlopen's timeout does not cover DNS. A call that ignores its socket
+        # timeout still has to return when the wall-clock deadline passes.
+        release = threading.Event()
+
+        def hang(*_args, **_kwargs):
+            release.wait(5)
+
+        old = (relay.HB_URL, relay.HB_SECRET, relay.HEARTBEAT_HTTP_SECONDS)
+        relay.HB_URL = "http://127.0.0.1:9/heartbeat"
+        relay.HB_SECRET = "test-secret"
+        relay.HEARTBEAT_HTTP_SECONDS = 0.5
+        before = relay.STORE.get("last_heartbeat_ok")
+        try:
+            with patch("relay.urllib.request.urlopen", hang):
+                try:
+                    started = time.monotonic()
+                    with self.assertRaises(TimeoutError) as caught:
+                        relay.heartbeat_once()
+                    elapsed = time.monotonic() - started
+                finally:
+                    release.set()
+            self.assertIn("deadline exceeded", str(caught.exception))
+            self.assertLess(elapsed, 3)
+            self.assertEqual(relay.STORE.get("last_heartbeat_ok"), before)
+            release = threading.Event()
+
+            def hang_outbox(*_args, **_kwargs):
+                release.wait(5)
+
+            old_outbox = relay.OUTBOX_HTTP_SECONDS
+            relay.OUTBOX_HTTP_SECONDS = 0.5
+            try:
+                with patch("relay.urllib.request.urlopen", hang_outbox):
+                    try:
+                        started = time.monotonic()
+                        with self.assertRaises(TimeoutError) as caught:
+                            relay.post_router(b"{}")
+                        self.assertLess(time.monotonic() - started, 3)
+                        self.assertIn("deadline exceeded", str(caught.exception))
+                    finally:
+                        release.set()
+            finally:
+                relay.OUTBOX_HTTP_SECONDS = old_outbox
+        finally:
+            relay.HB_URL, relay.HB_SECRET, relay.HEARTBEAT_HTTP_SECONDS = old
+
+    def test_29_unexpected_exception_does_not_kill_loops(self):
+        # RuntimeError and AttributeError are outside the old network-error tuple.
+        # Either one used to kill the heartbeat thread with nothing logged.
+        brief = relay.err_brief(RuntimeError(
+            "post failed https://example.com/heartbeat-hook sha256=abc123 test-secret",
+        ))
+        self.assertEqual(brief, "RuntimeError: post failed <url> sha256=<redacted> <redacted>")
+        self.assertNotIn("example.com", brief)
+        self.assertNotIn("abc123", brief)
+        self.assertNotIn("test-secret", brief)
+
+        stop = threading.Event()
+        calls = []
+
+        def boom(*_args, **_kwargs):
+            calls.append(1)
+            raise RuntimeError(
+                "post failed https://example.com/heartbeat-hook sha256=abc123 test-secret",
+            )
+
+        old_once = relay.heartbeat_once
+        old_interval = relay.HB_INTERVAL
+        old_url, old_secret = relay.HB_URL, relay.HB_SECRET
+        relay.heartbeat_once = boom
+        relay.HB_INTERVAL = 0.05
+        relay.HB_URL = "http://127.0.0.1:9/heartbeat"
+        relay.HB_SECRET = "test-secret"
+        thread = None
+        try:
+            with self.assertLogs("relay", level="WARNING") as logs:
+                thread = threading.Thread(target=relay.heartbeat_loop, args=(stop,), daemon=True)
+                thread.start()
+                deadline = time.monotonic() + 2
+                while len(calls) < 2 and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                stop.set()
+                thread.join(2)
+            self.assertFalse(thread.is_alive())
+            self.assertGreaterEqual(len(calls), 2)
+            text = "\n".join(logs.output)
+            self.assertIn("heartbeat failed", text)
+            self.assertIn("RuntimeError", text)
+            self.assertNotIn("example.com", text)
+            self.assertNotIn("abc123", text)
+            self.assertNotIn("https://", text)
+            self.assertNotIn("test-secret", text)
+        finally:
+            stop.set()
+            if thread is not None:
+                thread.join(2)
+            relay.heartbeat_once = old_once
+            relay.HB_INTERVAL = old_interval
+            relay.HB_URL, relay.HB_SECRET = old_url, old_secret
+
+        stop = threading.Event()
+        calls = []
+
+        def outbox_boom():
+            calls.append(1)
+            raise AttributeError("not a network error")
+
+        old_deliver = relay.deliver_once
+        old_outbox = relay.OUTBOX_INTERVAL
+        relay.deliver_once = outbox_boom
+        relay.OUTBOX_INTERVAL = 0.05
+        thread = None
+        try:
+            with self.assertLogs("relay", level="WARNING") as logs:
+                thread = threading.Thread(target=relay.outbox_loop, args=(stop,), daemon=True)
+                thread.start()
+                deadline = time.monotonic() + 2
+                while len(calls) < 2 and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                stop.set()
+                thread.join(2)
+            self.assertFalse(thread.is_alive())
+            self.assertGreaterEqual(len(calls), 2)
+            text = "\n".join(logs.output)
+            self.assertIn("outbox failed", text)
+            self.assertIn("AttributeError", text)
+            self.assertIn("not a network error", text)
+        finally:
+            stop.set()
+            if thread is not None:
+                thread.join(2)
+            relay.deliver_once = old_deliver
+            relay.OUTBOX_INTERVAL = old_outbox
+
+    def test_30_stale_tick_exits_and_health_is_503(self):
+        self.assertEqual(relay.STALE_FLOOR, 15 * 60)
+        self.assertEqual(relay.loop_limit("heartbeat"), max(3 * relay.HB_INTERVAL, relay.STALE_FLOOR))
+        self.assertEqual(relay.loop_limit("outbox"), max(3 * relay.OUTBOX_INTERVAL, relay.STALE_FLOOR))
+        status, body = health()
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["stale"], [])
+        with patch("relay.os._exit") as exit_:
+            relay.supervisor_once()
+            exit_.assert_not_called()
+            limit = relay.loop_limit("heartbeat")
+            relay.note_tick("heartbeat", at=time.monotonic() - limit - 5)
+            try:
+                with self.assertLogs("relay", level="ERROR") as logs:
+                    relay.supervisor_once()
+                exit_.assert_called_once_with(1)
+                text = "\n".join(logs.output)
+                self.assertIn("heartbeat", text)
+                self.assertIn("exiting", text)
+                self.assertNotIn("outbox", text)
+                status, body = health()
+                self.assertEqual(status, 503)
+                self.assertFalse(body["ok"])
+                self.assertEqual(body["stale"], ["heartbeat"])
+            finally:
+                relay.note_tick("heartbeat")
+                relay.note_tick("outbox")
+        status, body = health()
+        self.assertEqual(status, 200)
+        self.assertEqual(body["stale"], [])
+
+
+def health():
+    try:
+        with urllib.request.urlopen(BASE + "/_relay/health", timeout=5) as resp:
+            return resp.status, json.loads(resp.read())
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read() or b"{}")
 
 
 if __name__ == "__main__":

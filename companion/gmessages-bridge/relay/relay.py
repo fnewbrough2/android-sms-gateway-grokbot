@@ -11,6 +11,10 @@
    re-pairing or initial chat sync is never posted (no backlog flood).
 4. Heartbeat to the Cloudflare watchdog every HEARTBEAT_INTERVAL seconds, carrying
    metadata only plus a pre-signed outage alert (the router secret never leaves this box).
+The heartbeat and outbox loops log any error and keep running. Each of their HTTP
+calls has a wall-clock deadline, because urlopen's socket timeout does not cover a
+stuck DNS lookup or TLS handshake. If a loop stops ticking, the process exits so
+Docker restarts it, and /_relay/health returns 503.
 Failure of any part never blocks the proxy path; the bridge keeps working.
 """
 import hashlib
@@ -43,6 +47,11 @@ ROUTER_SECRET = E("ROUTER_WEBHOOK_SECRET", "")
 HB_URL = E("HEARTBEAT_URL", "")
 HB_SECRET = E("HEARTBEAT_SECRET", "")
 HB_INTERVAL = int(E("HEARTBEAT_INTERVAL", "300"))
+HEARTBEAT_HTTP_SECONDS = float(E("HEARTBEAT_HTTP_SECONDS", "15"))
+OUTBOX_HTTP_SECONDS = float(E("OUTBOX_HTTP_SECONDS", "20"))
+OUTBOX_INTERVAL = 2
+STALE_FLOOR = 15 * 60
+SUPERVISOR_INTERVAL = 30
 MAX_LAG = int(E("MAX_EVENT_LAG", "600"))          # seconds; older events are catch-up, not posted
 STATE_ALERT_AFTER = int(E("STATE_ALERT_AFTER", "900"))
 GIVE_UP_AFTER = int(E("OUTBOX_GIVE_UP_AFTER", str(48 * 3600)))
@@ -220,6 +229,14 @@ STORE = None
 STARTED = time.time()
 BRIDGE_STATE = {"state_event": None, "error": None, "at": None, "remote": {}}
 _room_cache = {}
+# Last time each background loop started an iteration. The supervisor exits when
+# one of these stops moving; health reports the same condition.
+_ticks = {"outbox": time.monotonic(), "heartbeat": time.monotonic()}
+_ticks_lock = threading.Lock()
+# One in-flight HTTP call per loop. A stuck lookup must not spawn a thread every
+# interval (the relay container is 96 MB).
+_slots = {}
+_slot_lock = threading.Lock()
 
 # ---------------------------------------------------------------- filters
 OTP_WORDS = re.compile(r"\b(code|passcode|verification|verify|otp|one[- ]time|2fa|security code|login|pin)\b", re.IGNORECASE)
@@ -864,6 +881,121 @@ def enqueue_alert(kind, message, extra=None):
     log.info("alert queued: %s", kind)
 
 
+# ---------------------------------------------------------------- deadlines and liveness
+_LEAK = re.compile(r"https?://\S+|sha256=[A-Za-z0-9+/=_-]+", re.IGNORECASE)
+
+
+def _redact_match(match):
+    if match.group(0).lower().startswith("http"):
+        return "<url>"
+    return "sha256=<redacted>"
+
+
+def err_brief(err):
+    """Exception type and message. URLs, signatures, and configured secrets stay out."""
+    text = str(err).replace("\r", " ").replace("\n", " ")
+    text = _LEAK.sub(_redact_match, text)
+    for secret in (ROUTER_SECRET, HB_SECRET, HS_TOKEN, AS_TOKEN):
+        if secret and len(secret) >= 8:
+            text = text.replace(secret, "<redacted>")
+    text = " ".join(text.split())
+    if len(text) > 200:
+        text = text[:200]
+    if not text:
+        return type(err).__name__
+    return type(err).__name__ + ": " + text
+
+
+def note_tick(name, at=None):
+    with _ticks_lock:
+        _ticks[name] = time.monotonic() if at is None else at
+
+
+def loop_interval(name):
+    if name == "heartbeat":
+        return HB_INTERVAL
+    if name == "outbox":
+        return OUTBOX_INTERVAL
+    raise KeyError(name)
+
+
+def loop_limit(name):
+    """How long a loop may go without ticking before it is treated as dead."""
+    return max(3 * loop_interval(name), STALE_FLOOR)
+
+
+def loop_age(name, now=None):
+    now = time.monotonic() if now is None else now
+    with _ticks_lock:
+        tick = _ticks.get(name)
+    if tick is None:
+        return 0
+    return now - tick
+
+
+def stale_loops(now=None):
+    now = time.monotonic() if now is None else now
+    return [name for name in ("outbox", "heartbeat") if loop_age(name, now) > loop_limit(name)]
+
+
+def run_bounded(fn, seconds, slot):
+    """Run fn() and wait at most `seconds` wall-clock seconds.
+
+    urllib's timeout does not bound DNS, and a TLS handshake can stall past the
+    socket timeout. The worker is a daemon and only returns a value or raises.
+    It must not touch the store: it can still be running after the caller moves on.
+    A second call on a busy slot fails immediately instead of leaking threads.
+    """
+    with _slot_lock:
+        previous = _slots.get(slot)
+        if previous is not None and previous.is_alive():
+            raise TimeoutError("deadline exceeded")
+        box = {}
+
+        def run():
+            try:
+                box["value"] = fn()
+            except Exception as caught:  # noqa: BLE001 - re-raised on the caller thread
+                box["error"] = caught
+
+        worker = threading.Thread(target=run, name="relay-" + slot, daemon=True)
+        _slots[slot] = worker
+    worker.start()
+    worker.join(seconds)
+    if worker.is_alive():
+        raise TimeoutError("deadline exceeded")
+    if "error" in box:
+        raise box["error"]
+    if "value" not in box:
+        raise RuntimeError("bounded call failed")
+    return box["value"]
+
+
+def urlopen_bounded(req, seconds, slot):
+    def go():
+        with urllib.request.urlopen(req, timeout=seconds) as resp:
+            return resp.status, resp.read()
+
+    return run_bounded(go, seconds, slot)
+
+
+def _wait(stop, seconds):
+    if stop is None:
+        time.sleep(seconds)
+        return False
+    return stop.wait(seconds)
+
+
+def _exit_for_restart(message):
+    log.critical("%s", message)
+    for handler in logging.getLogger().handlers:
+        try:
+            handler.flush()
+        except OSError:
+            break
+    os._exit(1)
+
+
 # ---------------------------------------------------------------- outbox delivery
 def post_router(body: bytes):
     req = urllib.request.Request(ROUTER_URL, data=body, method="POST", headers={
@@ -872,8 +1004,8 @@ def post_router(body: bytes):
         "X-SMSGate-Delivery": str(uuid.uuid4()),
         "X-Hub-Signature-256": sign_router(body),
     })
-    with urllib.request.urlopen(req, timeout=20) as r:
-        return r.status
+    status, _raw = urlopen_bounded(req, OUTBOX_HTTP_SECONDS, "outbox")
+    return status
 
 
 def deliver_once():
@@ -897,10 +1029,12 @@ def deliver_once():
             log.info("delivery failed (%s); retry %d in %ds", err, attempts, delay)
 
 
-def outbox_loop():
+def outbox_loop(stop=None):
+    """Deliver queued posts. Any error is logged and the loop keeps running."""
     global _last_media_prune
     n = 0
     while True:
+        note_tick("outbox")
         try:
             deliver_once()
             n += 1
@@ -910,9 +1044,10 @@ def outbox_loop():
             if now - _last_media_prune >= 86400:
                 prune_media(now)
                 _last_media_prune = now
-        except Exception:
-            log.exception("outbox loop error")
-        time.sleep(2)
+        except Exception as err:  # noqa: BLE001 - one bad post must not kill the loop
+            log.warning("outbox failed (%s)", err_brief(err))
+        if _wait(stop, OUTBOX_INTERVAL):
+            return
 
 
 # ---------------------------------------------------------------- bridge state + heartbeat
@@ -992,24 +1127,49 @@ def heartbeat_once(now=None):
     req = urllib.request.Request(HB_URL, data=body, method="POST", headers={
         "Content-Type": "application/json", "X-GrokBot-Timestamp": ts, "X-GrokBot-Signature": sig,
         "User-Agent": "gmessages-bridge-relay/" + VERSION})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        resp = json.loads(r.read() or b"{}")
+    _status, raw = urlopen_bounded(req, HEARTBEAT_HTTP_SECONDS, "heartbeat")
+    resp = json.loads(raw or b"{}")
     STORE.put("last_heartbeat_ok", int(now))
-    rec = resp.get("recovered")
-    if rec:
+    rec = resp.get("recovered") if isinstance(resp, dict) else None
+    if isinstance(rec, dict) and rec:
         enqueue_alert("heartbeat-recovered",
                       "Google Messages bridge watchdog: heartbeats are back (silent since {}).".format(local_label(rec.get("downSince", now))), {"recovered": rec})
     return resp
 
 
-def heartbeat_loop():
+def heartbeat_loop(stop=None):
+    """Post heartbeats. Any error is logged and the loop keeps running."""
     while True:
+        note_tick("heartbeat")
         if HB_URL and HB_SECRET:
             try:
                 heartbeat_once()
-            except (urllib.error.URLError, TimeoutError, ValueError, OSError) as err:
-                log.info("heartbeat failed (%s)", getattr(err, "code", None) or type(err).__name__)
-        time.sleep(HB_INTERVAL)
+            except Exception as err:  # noqa: BLE001 - one bad beat must not kill the loop
+                log.warning("heartbeat failed (%s)", err_brief(err))
+        if _wait(stop, HB_INTERVAL):
+            return
+
+
+def supervisor_once():
+    stale = stale_loops()
+    if not stale:
+        return
+    detail = ", ".join(
+        f"{name} silent {loop_age(name):.0f}s (limit {loop_limit(name):.0f}s)"
+        for name in stale
+    )
+    _exit_for_restart(f"relay loop stalled ({detail}); exiting so Docker restarts it")
+
+
+def supervisor_loop(stop=None):
+    """Exit the process when a loop stops ticking, so Docker's restart policy runs."""
+    while True:
+        try:
+            supervisor_once()
+        except Exception as err:  # noqa: BLE001 - the supervisor has to outlive its own bugs
+            log.error("supervisor failed (%s)", err_brief(err))
+        if _wait(stop, SUPERVISOR_INTERVAL):
+            return
 
 
 # ---------------------------------------------------------------- HTTP
@@ -1042,8 +1202,11 @@ class Handler(BaseHTTPRequestHandler):
     def _internal(self, method):
         path = urllib.parse.urlsplit(self.path).path
         if path == "/_relay/health" and method == "GET":
-            self._send(200, compact({"ok": True, "version": VERSION, "bridge": BRIDGE_STATE["state_event"],
-                                     "login": login_state(), "counters": counters()}))
+            stale = stale_loops()
+            self._send(503 if stale else 200, compact({
+                "ok": not stale, "version": VERSION, "bridge": BRIDGE_STATE["state_event"],
+                "login": login_state(), "counters": counters(), "stale": stale,
+            }))
             return True
         if path == "/_relay/bridge-status" and method == "POST":
             body = self._body()
@@ -1106,13 +1269,15 @@ def init(db_path=DB_PATH):
         BRIDGE_STATE.update(saved)
     prune_media()
     _last_media_prune = time.time()
+    note_tick("outbox")
+    note_tick("heartbeat")
     return STORE
 
 
 def main():
     init()
-    for fn in (outbox_loop, heartbeat_loop):
-        threading.Thread(target=fn, daemon=True).start()
+    for fn in (outbox_loop, heartbeat_loop, supervisor_loop):
+        threading.Thread(target=fn, name=fn.__name__, daemon=True).start()
     log.info("relay %s listening on :%d (router %s, heartbeat %s)", VERSION, PORT,
              "configured" if ROUTER_URL and ROUTER_SECRET else "MISSING",
              "configured" if HB_URL and HB_SECRET else "off")
