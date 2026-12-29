@@ -13,8 +13,10 @@
    metadata only plus a pre-signed outage alert (the router secret never leaves this box).
 The heartbeat and outbox loops log any error and keep running. Each of their HTTP
 calls has a wall-clock deadline, because urlopen's socket timeout does not cover a
-stuck DNS lookup or TLS handshake. If a loop stops ticking, the process exits so
-Docker restarts it, and /_relay/health returns 503.
+stuck DNS lookup or TLS handshake. Waits longer than 5 seconds are short sleeps:
+a single 300s sleep has been seen not to return on this host. If a loop stops
+ticking on the wall clock, the process exits so Docker restarts it, and
+/_relay/health returns 503.
 Failure of any part never blocks the proxy path; the bridge keeps working.
 """
 import hashlib
@@ -52,6 +54,9 @@ OUTBOX_HTTP_SECONDS = float(E("OUTBOX_HTTP_SECONDS", "20"))
 OUTBOX_INTERVAL = 2
 STALE_FLOOR = 15 * 60
 SUPERVISOR_INTERVAL = 30
+# A single time.sleep(300) has stayed in hrtimer_nanosleep on this host.
+# Sleeps of a few seconds keep waking, so no wait is longer than this.
+MAX_SLEEP = 5
 MAX_LAG = int(E("MAX_EVENT_LAG", "600"))          # seconds; older events are catch-up, not posted
 STATE_ALERT_AFTER = int(E("STATE_ALERT_AFTER", "900"))
 GIVE_UP_AFTER = int(E("OUTBOX_GIVE_UP_AFTER", str(48 * 3600)))
@@ -229,9 +234,9 @@ STORE = None
 STARTED = time.time()
 BRIDGE_STATE = {"state_event": None, "error": None, "at": None, "remote": {}}
 _room_cache = {}
-# Last time each background loop started an iteration. The supervisor exits when
-# one of these stops moving; health reports the same condition.
-_ticks = {"outbox": time.monotonic(), "heartbeat": time.monotonic()}
+# Wall-clock time.time() of the last iteration. Monotonic time hides a stuck
+# long sleep; the supervisor compares these with time.time().
+_ticks = {"outbox": time.time(), "heartbeat": time.time()}
 _ticks_lock = threading.Lock()
 # One in-flight HTTP call per loop. A stuck lookup must not spawn a thread every
 # interval (the relay container is 96 MB).
@@ -908,7 +913,7 @@ def err_brief(err):
 
 def note_tick(name, at=None):
     with _ticks_lock:
-        _ticks[name] = time.monotonic() if at is None else at
+        _ticks[name] = time.time() if at is None else at
 
 
 def loop_interval(name):
@@ -925,7 +930,7 @@ def loop_limit(name):
 
 
 def loop_age(name, now=None):
-    now = time.monotonic() if now is None else now
+    now = time.time() if now is None else now
     with _ticks_lock:
         tick = _ticks.get(name)
     if tick is None:
@@ -934,7 +939,7 @@ def loop_age(name, now=None):
 
 
 def stale_loops(now=None):
-    now = time.monotonic() if now is None else now
+    now = time.time() if now is None else now
     return [name for name in ("outbox", "heartbeat") if loop_age(name, now) > loop_limit(name)]
 
 
@@ -979,11 +984,26 @@ def urlopen_bounded(req, seconds, slot):
     return run_bounded(go, seconds, slot)
 
 
-def _wait(stop, seconds):
-    if stop is None:
-        time.sleep(seconds)
-        return False
-    return stop.wait(seconds)
+def _wait(stop, seconds, sleep=None):
+    """Wait `seconds` in sleeps of at most MAX_SLEEP. True when stop is set.
+
+    Ends only after both time.time() and time.monotonic() have passed the
+    target, so one clock jumping forward cannot finish the wait early and a
+    long single sleep is never requested.
+    """
+    if sleep is None:
+        sleep = time.sleep
+    seconds = max(seconds, 0)
+    wall_target = time.time() + seconds
+    mono_target = time.monotonic() + seconds
+    while True:
+        if stop is not None and stop.is_set():
+            return True
+        if time.time() >= wall_target and time.monotonic() >= mono_target:
+            return False
+        remain = max(wall_target - time.time(), mono_target - time.monotonic(), 0)
+        chunk = min(MAX_SLEEP, remain) if remain > 0 else min(MAX_SLEEP, 0.05)
+        sleep(chunk)
 
 
 def _exit_for_restart(message):
@@ -1162,7 +1182,7 @@ def supervisor_once():
 
 
 def supervisor_loop(stop=None):
-    """Exit the process when a loop stops ticking, so Docker's restart policy runs."""
+    """Exit when a loop's wall-clock tick is stale. The wait is short sleeps."""
     while True:
         try:
             supervisor_once()

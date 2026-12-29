@@ -818,7 +818,7 @@ class RelayTests(unittest.TestCase):
             relay.supervisor_once()
             exit_.assert_not_called()
             limit = relay.loop_limit("heartbeat")
-            relay.note_tick("heartbeat", at=time.monotonic() - limit - 5)
+            relay.note_tick("heartbeat", at=time.time() - limit - 5)
             try:
                 with self.assertLogs("relay", level="ERROR") as logs:
                     relay.supervisor_once()
@@ -837,6 +837,71 @@ class RelayTests(unittest.TestCase):
         status, body = health()
         self.assertEqual(status, 200)
         self.assertEqual(body["stale"], [])
+
+    def test_31_long_wait_is_short_sleeps(self):
+        # time.sleep(300) has stayed in hrtimer_nanosleep. The heartbeat loop
+        # and the supervisor must wait through the short-sleep helper.
+        self.assertEqual(relay.MAX_SLEEP, 5)
+        self.assertGreater(relay.HB_INTERVAL, relay.MAX_SLEEP)
+        self.assertGreater(relay.SUPERVISOR_INTERVAL, relay.MAX_SLEEP)
+        self._assert_chunked_wait(relay._wait, 300)
+        old_url, old_secret = relay.HB_URL, relay.HB_SECRET
+        old_interval = relay.HB_INTERVAL
+        relay.HB_URL = ""
+        relay.HB_SECRET = ""
+        relay.HB_INTERVAL = 300
+        try:
+            self._assert_chunked_wait(relay.heartbeat_loop, 300)
+            self._assert_chunked_wait(relay.supervisor_loop, relay.SUPERVISOR_INTERVAL)
+        finally:
+            relay.HB_URL, relay.HB_SECRET = old_url, old_secret
+            relay.HB_INTERVAL = old_interval
+
+    def _assert_chunked_wait(self, fn, seconds):
+        sleeps = []
+        clock = {"wall": 1_700_000_000.0, "mono": 5_000.0}
+        stop = threading.Event()
+        exited = []
+
+        def wall():
+            return clock["wall"]
+
+        def mono():
+            return clock["mono"]
+
+        def short_sleep(amount):
+            sleeps.append(amount)
+            clock["wall"] += amount
+            clock["mono"] += amount
+            if sum(sleeps) >= seconds:
+                stop.set()
+
+        def refuse_exit(code):
+            exited.append(code)
+
+        with relay._ticks_lock:
+            saved = dict(relay._ticks)
+        try:
+            with patch("relay.time.time", wall), patch("relay.time.monotonic", mono), patch(
+                "relay.time.sleep", short_sleep
+            ), patch("relay.os._exit", refuse_exit):
+                relay.note_tick("outbox")
+                relay.note_tick("heartbeat")
+                if fn is relay._wait:
+                    fn(stop, seconds)
+                else:
+                    thread = threading.Thread(target=fn, args=(stop,), daemon=True)
+                    thread.start()
+                    thread.join(2)
+                    self.assertFalse(thread.is_alive())
+        finally:
+            with relay._ticks_lock:
+                relay._ticks.clear()
+                relay._ticks.update(saved)
+        self.assertEqual(exited, [])
+        self.assertGreaterEqual(sum(sleeps), seconds)
+        self.assertGreater(len(sleeps), 1)
+        self.assertTrue(all(0 < amount <= relay.MAX_SLEEP for amount in sleeps))
 
 
 def health():
