@@ -1,0 +1,2 @@
+# scripts/configure.py and scripts/pair.py only. The relay and its tests use the standard library.
+pyyaml>=6

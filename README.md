@@ -38,6 +38,7 @@ The bot's part is also available as [a skill you can install in Grok Bot](docs/G
 - [Limits you should know](#limits-you-should-know)
 - [Sending messages: Cloud and Local Server](#sending-messages-cloud-and-local-server)
 - [Moving from a Cloudflare relay and MacroDroid](#moving-from-a-cloudflare-relay-and-macrodroid)
+- [Companion: outgoing text capture](#companion-outgoing-text-capture)
 - [Build and release](#build-and-release)
 - [License and attribution](#license-and-attribution)
 
@@ -418,6 +419,10 @@ If you built the same thing with a Cloudflare Worker, MacroDroid or the original
 3. **Cloudflare:** delete the relay Worker and its secrets.
 4. **Grok Bot key:** if the Worker or MacroDroid held the routine's key, create a new key and enter it in the **Grok Bot** tab: tap the bot and paste the key.
 
+## Companion: outgoing text capture
+
+The app forwards messages the phone receives. It does not see the SMS and RCS messages you send. [companion/gmessages-bridge](companion/gmessages-bridge/README.md) is an optional Linux companion that pairs with Google Messages and posts only those outgoing texts to a webhook signed the same way as this app. The gateway stays the path for incoming messages. If the companion stops, the gateway keeps working. It is off until you set it up. The risk notes, the phone-first pairing steps, and the payload are in that README.
+
 ## Build and release
 
 | | |
@@ -433,6 +438,8 @@ sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
 python3 -m unittest discover -s tools
 pip install -e "./mcp[images]"
 python3 -m unittest discover -s mcp/tests
+python3 -m unittest discover -s companion/gmessages-bridge/tests
+(cd companion/gmessages-bridge/worker && node --test logic.test.mjs)
 ```
 
 [Android CI](.github/workflows/android-ci.yml) runs the same commands for every pull request and every push to `main`, checks the 16 KB alignment of the APK and its native libraries, and uploads the debug APK. A tag that starts with `v` also builds a signed release APK and attaches it to a GitHub release.

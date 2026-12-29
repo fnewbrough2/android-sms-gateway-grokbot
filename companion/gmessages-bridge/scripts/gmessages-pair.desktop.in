@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Google Messages pairing (mautrix-manager)
+Comment=Pair the Google Messages bridge. On the phone, turn on Device pairing before signing in.
+Exec=@ROOT@/scripts/manager.sh
+Terminal=false
+Categories=Network;

@@ -1,0 +1,17 @@
+# Deploy with `npx wrangler deploy` from this directory, after `npx wrangler login`.
+# Do not put an account id in this file. Wrangler uses the account you logged into.
+# Then set the secrets (values are not stored here):
+#   npx wrangler secret put HEARTBEAT_SECRET
+#   npx wrangler secret put ROUTER_URL
+# ROUTER_URL is the same webhook URL the relay posts outgoing texts to.
+name = "gmessages-bridge-watchdog"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[durable_objects.bindings]]
+name = "WATCHDOG"
+class_name = "Watchdog"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Watchdog"]

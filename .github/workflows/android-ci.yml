@@ -95,7 +95,7 @@ jobs:
       - run: python3 -m unittest discover -s mcp/tests -v
 
   python-lint:
-    name: Lint the Python tools
+    name: Lint the Python tools and the companion
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -104,7 +104,30 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install ruff==0.17.8
-      - run: ruff check tools mcp
+      - run: ruff check tools mcp companion/gmessages-bridge
+
+  companion-relay:
+    name: Test the Google Messages relay
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python3 -m unittest discover -s companion/gmessages-bridge/tests -v
+
+  companion-watchdog:
+    name: Test the Google Messages watchdog
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test logic.test.mjs
+        working-directory: companion/gmessages-bridge/worker
 
   secrets:
     name: Scan for secrets
@@ -128,7 +151,7 @@ jobs:
   release:
     name: Build the signed release APK
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, config-tool, python-lint, secrets]
+    needs: [build, config-tool, python-lint, companion-relay, companion-watchdog, secrets]
     permissions:
       contents: write
     uses: ./.github/workflows/reusable-android-release.yml

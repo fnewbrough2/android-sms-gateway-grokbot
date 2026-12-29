@@ -1,0 +1,97 @@
+# Optional Google Messages companion. See README.md.
+# Images are pinned by digest. To roll the bridge back, change only this image line
+# to the previous digest and recreate the bridge container. Do not restore an older
+# data/ directory: the bridge's database migrations only move forward.
+# Previous bridge image (v0.2612.0):
+#   dock.mau.dev/mautrix/gmessages:v0.2612.0@sha256:41bc790326f43adc3a074b20ee42e4a01cd94dba5cbc51e4a830de13f8a6e7e1
+name: gmessages-bridge
+
+# Host networking, with every service bound to 127.0.0.1. A user-defined Docker
+# network depends on the host iptables FORWARD chain. When that policy is DROP,
+# containers cannot reach each other. Host networking removes that dependency.
+# Nothing listens on a public address:
+#   tuwunel  127.0.0.1:${TUWUNEL_PORT:-18008}
+#   bridge   127.0.0.1:${BRIDGE_PORT:-29336}
+#   relay    127.0.0.1:${RELAY_PORT:-29337}
+
+services:
+  tuwunel:
+    image: ghcr.io/matrix-construct/tuwunel:v2.1.1@sha256:9f6c4e472b63fb0be4c81ad346c32cd596adc9a4370e7b455a7d4c481d869c42
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      TUWUNEL_CONFIG: /etc/tuwunel/tuwunel.toml
+    volumes:
+      # Written by scripts/configure.py from tuwunel/tuwunel.toml and .env.
+      # server_name is fixed at the first start, so configure before the first up.
+      - ./data/tuwunel.toml:/etc/tuwunel/tuwunel.toml:ro
+      - ./data/tuwunel-appservices:/etc/tuwunel/appservices:ro
+      - ./data/tuwunel:/var/lib/tuwunel
+    network_mode: host
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "tuwunel", "--health-check"]
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    logging: &logging
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}
+
+  relay:
+    image: python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    command: ["python", "-u", "/app/relay.py"]
+    env_file:
+      - .env
+      - ./data/relay/tokens.env
+    environment:
+      RELAY_DB: /data/relay.db
+      OWNER_MXID: "@${OWNER_LOCALPART:-owner}:${SERVER_NAME:-gmbridge.local}"
+      BOT_MXID: "@gmessagesbot:${SERVER_NAME:-gmbridge.local}"
+      HEARTBEAT_INTERVAL: "${HEARTBEAT_INTERVAL:-300}"
+      MAX_EVENT_LAG: "${MAX_EVENT_LAG:-600}"
+      TZ: ${TZ:-America/New_York}
+      PORT: "${RELAY_PORT:-29337}"
+      BIND: 127.0.0.1
+      BRIDGE_URL: http://127.0.0.1:${BRIDGE_PORT:-29336}
+      HS_URL: http://127.0.0.1:${TUWUNEL_PORT:-18008}
+      MEDIA_DIR: /data/media
+      MEDIA_MAX_BYTES: "${MEDIA_MAX_BYTES:-26214400}"
+      MEDIA_RETENTION_DAYS: "${MEDIA_RETENTION_DAYS:-14}"
+    volumes:
+      - ./relay:/app:ro
+      - ./data/relay:/data
+      - ./data/media:/data/media
+    network_mode: host
+    mem_limit: 96m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${RELAY_PORT:-29337}/_relay/health', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+    logging: *logging
+
+  bridge:
+    image: dock.mau.dev/mautrix/gmessages:9c9295b99c3d9335878292286f6d8a11db81f003-amd64@sha256:bc0fe88638d124772cac967dcb18c295d4dfbc76bc770e592299652c5e2e238a
+    restart: unless-stopped
+    environment:
+      UID: "${PUID:-1000}"
+      GID: "${PGID:-1000}"
+    volumes:
+      - ./data/bridge:/data
+    network_mode: host
+    depends_on:
+      tuwunel: {condition: service_healthy}
+      relay: {condition: service_started}
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:${BRIDGE_PORT:-29336}/_matrix/mau/live"]
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    logging: *logging
