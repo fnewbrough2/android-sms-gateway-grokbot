@@ -14,7 +14,9 @@ Do not commit personal phone numbers, names, emails, passphrases, real webhook U
 ./gradlew testDebugUnitTest lintDebug assembleDebug
 python3 -m unittest discover -s tools -v
 python3 -m unittest discover -s mcp/tests -v
-ruff check tools mcp
+python3 -m unittest discover -s companion/gmessages-bridge/tests -v
+(cd companion/gmessages-bridge/worker && node --test logic.test.mjs)
+ruff check tools mcp companion/gmessages-bridge
 ```
 
 `pip install -r tools/requirements.txt` installs what the config-tool tests import. `pip install -e "./mcp[images]"` installs the MCP server and Pillow, which the MMS resize tests need. `ruff` is the lint gate and is not a runtime dependency.

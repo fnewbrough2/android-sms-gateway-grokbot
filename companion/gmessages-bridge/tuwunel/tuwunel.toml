@@ -1,0 +1,47 @@
+# Homeserver for the Google Messages companion. One local user, no federation.
+# scripts/configure.py copies this file to data/tuwunel.toml and fills server_name
+# and port from .env. Run that before the first start: tuwunel stores server_name
+# in the database and will not boot again if the name changes.
+# The upstream example, which this file is not a copy of:
+# https://github.com/matrix-construct/tuwunel/blob/v2.1.1/tuwunel-example.toml
+[global]
+server_name = "gmbridge.local"
+database_path = "/var/lib/tuwunel"
+appservice_dir = "/etc/tuwunel/appservices"
+
+# Federation stays off. Set this before the first start; it is sticky.
+[global.federation]
+enable = false
+
+[global.rooms]
+federate_by_default = false
+
+[global.registration]
+enable = false
+
+[global.presence]
+allow_local = false
+allow_incoming = false
+allow_outgoing = false
+
+# Drop the startup catch-up burst. The relay also refuses old events.
+[global.sending]
+startup_netburst_keep = -1
+
+[global.rocksdb]
+cache_capacity_mb = 64.0
+write_buffer_capacity_mb = 16.0
+
+[global.cache]
+capacity_modifier = 0.25
+
+[global.admin.room]
+federate = false
+
+[global.http.listen]
+address = ["127.0.0.1"]
+port = 18008
+
+[global.logging]
+filter = "info"
+colors = false

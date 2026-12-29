@@ -1,0 +1,683 @@
+#!/usr/bin/env python3
+"""gmessages-bridge relay (stdlib only).
+
+1. Transparent appservice proxy: tuwunel -> relay (127.0.0.1:29337) -> mautrix-gmessages (35 s budget).
+2. After the bridge accepts a transaction, the owner's OUTGOING messages (sent by
+   the double-puppet MXID) go into a durable SQLite outbox and are POSTed to the
+   webhook, signed like the Android gateway (X-Hub-Signature-256).
+   Inbound messages (bridge ghosts) only bump a canary counter. They are never posted.
+3. Freshness filter + event-ID dedupe + high-water mark: catch-up after downtime,
+   re-pairing or initial chat sync is never posted (no backlog flood).
+4. Heartbeat to the Cloudflare watchdog every HEARTBEAT_INTERVAL seconds, carrying
+   metadata only plus a pre-signed outage alert (the router secret never leaves this box).
+Failure of any part never blocks the proxy path; the bridge keeps working.
+"""
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import sqlite3
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+VERSION = "1.0.0"
+E = os.environ.get
+BRIDGE_URL = E("BRIDGE_URL", "http://127.0.0.1:29336").rstrip("/")
+HS_URL = E("HS_URL", "http://127.0.0.1:18008").rstrip("/")
+HS_TOKEN = E("HS_TOKEN", "")
+AS_TOKEN = E("AS_TOKEN", "")
+OWNER_MXID = E("OWNER_MXID", "@owner:gmbridge.local")
+GHOST_PREFIX = E("GHOST_PREFIX", "@gmessages_")
+BOT_MXID = E("BOT_MXID", "@gmessagesbot:gmbridge.local")
+ROUTER_URL = E("ROUTER_WEBHOOK_URL", "")
+ROUTER_SECRET = E("ROUTER_WEBHOOK_SECRET", "")
+HB_URL = E("HEARTBEAT_URL", "")
+HB_SECRET = E("HEARTBEAT_SECRET", "")
+HB_INTERVAL = int(E("HEARTBEAT_INTERVAL", "300"))
+MAX_LAG = int(E("MAX_EVENT_LAG", "600"))          # seconds; older events are catch-up, not posted
+STATE_ALERT_AFTER = int(E("STATE_ALERT_AFTER", "900"))
+GIVE_UP_AFTER = int(E("OUTBOX_GIVE_UP_AFTER", str(48 * 3600)))
+DB_PATH = E("RELAY_DB", "/data/relay.db")
+PORT = int(E("PORT", "29337"))
+BIND = E("BIND", "127.0.0.1")
+TZ_NAME = E("REPORT_TZ", "America/New_York")
+WEBHOOK_ID = "gmessages-bridge"
+SELFTEST_MARK = "[bridge relay self-test]"
+BAD_STATES = {"BAD_CREDENTIALS", "LOGGED_OUT"}
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("relay")
+
+try:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+    _TZ = ZoneInfo(TZ_NAME)
+except ZoneInfoNotFoundError:  # tzdata missing: fall back to UTC labels
+    _TZ = None
+
+
+def iso(ts=None):
+    return datetime.fromtimestamp(ts if ts is not None else time.time(), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def local_label(ts):
+    if _TZ is None:
+        return datetime.fromtimestamp(ts, UTC).strftime("%-I:%M %p UTC, %b %-d")
+    d = datetime.fromtimestamp(ts, _TZ)
+    return d.strftime("%-I:%M %p ") + (d.tzname() or "ET") + d.strftime(", %b %-d")
+
+
+def sign_router(body: bytes) -> str:
+    return "sha256=" + hmac.new(ROUTER_SECRET.encode(), body, hashlib.sha256).hexdigest()
+
+
+def compact(obj) -> bytes:
+    return json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+# ---------------------------------------------------------------- storage
+class Store:
+    def __init__(self, path):
+        self.lock = threading.Lock()
+        self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=NORMAL")
+        self.db.executescript("""
+        CREATE TABLE IF NOT EXISTS seen (event_id TEXT PRIMARY KEY, ts INTEGER, verdict TEXT, at INTEGER);
+        CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, kind TEXT, body BLOB, created INTEGER,
+            attempts INTEGER DEFAULT 0, next_try INTEGER, status TEXT DEFAULT 'pending', last_error TEXT);
+        CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+        CREATE TABLE IF NOT EXISTS outgoing_msg (
+            event_id TEXT PRIMARY KEY, room_id TEXT, ts INTEGER, body TEXT,
+            root_id TEXT, posted INTEGER, at INTEGER);
+        CREATE INDEX IF NOT EXISTS outgoing_msg_room_ts ON outgoing_msg(room_id, ts);
+        """)
+
+    def get(self, k, default=None):
+        r = self.db.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()
+        return json.loads(r[0]) if r else default
+
+    def put(self, k, v):
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)", (k, json.dumps(v)))
+
+    def bump(self, k, n=1):
+        with self.lock:
+            cur = self.get(k, 0)
+            self.db.execute("INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)", (k, json.dumps(cur + n)))
+
+    def mark_seen(self, event_id, ts, verdict):
+        """Returns False when the event was already seen (dedupe)."""
+        with self.lock:
+            try:
+                self.db.execute("INSERT INTO seen(event_id,ts,verdict,at) VALUES(?,?,?,?)",
+                                (event_id, ts, verdict, int(time.time())))
+                return True
+            except sqlite3.IntegrityError:
+                return False
+
+    def enqueue(self, oid, kind, body: bytes):
+        with self.lock:
+            self.db.execute("INSERT OR IGNORE INTO outbox(id,kind,body,created,next_try) VALUES(?,?,?,?,?)",
+                            (oid, kind, body, int(time.time()), 0))
+
+    def due(self, limit=10):
+        return self.db.execute(
+            "SELECT id,kind,body,created,attempts FROM outbox WHERE status='pending' AND next_try<=? "
+            "ORDER BY created LIMIT ?", (int(time.time()), limit)).fetchall()
+
+    def done(self, oid, status, err=None, attempts=None, next_try=None):
+        with self.lock:
+            if status == "pending":
+                self.db.execute("UPDATE outbox SET attempts=?, next_try=?, last_error=? WHERE id=?",
+                                (attempts, next_try, err, oid))
+            else:
+                self.db.execute("UPDATE outbox SET status=?, last_error=? WHERE id=?", (status, err, oid))
+
+    def depth(self):
+        return self.db.execute("SELECT COUNT(*) FROM outbox WHERE status='pending'").fetchone()[0]
+
+    def prune(self):
+        cutoff = int(time.time()) - 30 * 86400
+        with self.lock:
+            self.db.execute("DELETE FROM seen WHERE at<?", (cutoff,))
+            self.db.execute("DELETE FROM outbox WHERE status!='pending' AND created<?", (cutoff,))
+            self.db.execute("DELETE FROM outgoing_msg WHERE at<?", (cutoff,))
+
+    def remember_outgoing(self, event_id, room_id, ts, body, root_id, posted):
+        with self.lock:
+            self.db.execute(
+                "INSERT OR REPLACE INTO outgoing_msg(event_id,room_id,ts,body,root_id,posted,at) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (event_id, room_id, int(ts), body, root_id, 1 if posted else 0, int(time.time())),
+            )
+
+    def outgoing_by_id(self, event_id):
+        return self.db.execute(
+            "SELECT event_id,room_id,ts,body,root_id,posted FROM outgoing_msg WHERE event_id=?",
+            (event_id,),
+        ).fetchone()
+
+    def latest_room_ts(self, room_id, ts):
+        if not room_id or not ts:
+            return None
+        return self.db.execute(
+            "SELECT event_id,room_id,ts,body,root_id,posted FROM outgoing_msg "
+            "WHERE room_id=? AND ts=? ORDER BY at DESC, rowid DESC LIMIT 1",
+            (room_id, int(ts)),
+        ).fetchone()
+
+    def first_posted(self, root_id):
+        if not root_id:
+            return None
+        return self.db.execute(
+            "SELECT event_id,body FROM outgoing_msg WHERE root_id=? AND posted=1 "
+            "ORDER BY at ASC, rowid ASC LIMIT 1",
+            (root_id,),
+        ).fetchone()
+
+    def latest_posted_body(self, root_id):
+        if not root_id:
+            return None
+        row = self.db.execute(
+            "SELECT body FROM outgoing_msg WHERE root_id=? AND posted=1 "
+            "ORDER BY at DESC, rowid DESC LIMIT 1",
+            (root_id,),
+        ).fetchone()
+        return None if row is None else row[0]
+
+
+STORE = None
+STARTED = time.time()
+BRIDGE_STATE = {"state_event": None, "error": None, "at": None, "remote": {}}
+_room_cache = {}
+
+# ---------------------------------------------------------------- filters
+OTP_WORDS = re.compile(r"\b(code|passcode|verification|verify|otp|one[- ]time|2fa|security code|login|pin)\b", re.IGNORECASE)
+OTP_DIGITS = re.compile(r"(?<!\d)(\d[ -]?){4,8}(?!\d)")
+
+
+def looks_sensitive(body: str) -> bool:
+    return bool(body and OTP_WORDS.search(body) and OTP_DIGITS.search(body))
+
+
+def is_short_code(num: str) -> bool:
+    digits = re.sub(r"\D", "", num or "")
+    return 0 < len(digits) <= 6
+
+
+# Network and parse failures. room_info must not raise; one bad profile is skipped.
+_LOOKUP_ERRORS = (urllib.error.URLError, TimeoutError, ValueError, OSError)
+
+
+def hs_get(path):
+    sep = "&" if "?" in path else "?"
+    url = HS_URL + path + sep + "user_id=" + urllib.parse.quote(BOT_MXID, safe="")
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + AS_TOKEN})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read())
+
+
+def room_info(room_id):
+    """Best-effort contact context for a portal room. Never raises."""
+    hit = _room_cache.get(room_id)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    info = {"title": None, "numbers": [], "ghosts": 0}
+    try:
+        state = hs_get("/_matrix/client/v3/rooms/{}/state".format(urllib.parse.quote(room_id, safe="")))
+        ghosts = []
+        for ev in state:
+            t, c = ev.get("type"), ev.get("content") or {}
+            if t == "m.room.name":
+                info["title"] = c.get("name")
+            elif t == "m.room.member" and c.get("membership") == "join" and ev.get("state_key", "").startswith(GHOST_PREFIX):
+                ghosts.append(ev["state_key"])
+        info["ghosts"] = len(ghosts)
+        for ghost in ghosts[:10]:
+            prof = None
+            try:
+                prof = hs_get("/_matrix/client/v3/profile/{}".format(urllib.parse.quote(ghost, safe="")))
+            except _LOOKUP_ERRORS as err:
+                log.info("profile unavailable (%s)", type(err).__name__)
+            if not isinstance(prof, dict):
+                continue
+            for ident in prof.get("com.beeper.bridge.identifiers") or []:
+                if isinstance(ident, str) and ident.startswith("tel:"):
+                    info["numbers"].append(ident[4:])
+            if not info["title"] and prof.get("displayname"):
+                info["title"] = prof["displayname"]
+    except _LOOKUP_ERRORS as err:
+        log.info("room_info unavailable for a room (%s)", type(err).__name__)
+    _room_cache[room_id] = (time.time(), info)
+    return info
+
+
+# ---------------------------------------------------------------- event handling
+def is_explicit_edit(content):
+    """mautrix-gmessages sends a Google Messages text change as a Matrix edit.
+
+    ConvertEdit in the bridge builds an m.room.message whose content has
+    m.relates_to.rel_type = m.replace and the new body in m.new_content. The
+    same function sets com.beeper.dont_render_edited on every such update,
+    including status and media updates that did not change the words, so that
+    flag is not a reason to drop the event. The new text is what matters.
+    """
+    if "m.new_content" in content:
+        return True
+    return (content.get("m.relates_to") or {}).get("rel_type") == "m.replace"
+
+
+def message_view(ev):
+    """Return (explicit, body, msgtype, replaces_event_id) for one message event."""
+    content = ev.get("content") or {}
+    new = content.get("m.new_content")
+    new = new if isinstance(new, dict) else None
+    explicit = is_explicit_edit(content)
+    if explicit:
+        if new is not None and new.get("body") is not None:
+            body = new.get("body") or ""
+        else:
+            body = content.get("body") or ""
+            body = body.removeprefix("* ")
+        msgtype = (new or {}).get("msgtype") or content.get("msgtype") or "m.text"
+        target = (content.get("m.relates_to") or {}).get("event_id") or ""
+        return True, body, msgtype, target
+    return False, content.get("body") or "", content.get("msgtype") or "m.text", ""
+
+
+def classify(ev):
+    if ev.get("type") != "m.room.message":
+        return None
+    content = ev.get("content") or {}
+    sender = ev.get("sender", "")
+    if sender == OWNER_MXID:
+        return "outgoing"
+    if sender.startswith(GHOST_PREFIX):
+        # Inbound edits are not posted and are not counted as inbound messages.
+        if is_explicit_edit(content):
+            return "inbound-edit"
+        return "inbound"
+    return None
+
+
+def resolve_outgoing(ev, body, explicit, target, ts_ms):
+    """Decide whether an outgoing event is a new message, an edit, or a repeat.
+
+    mautrix-gmessages normally bridges a Google Messages edit as m.replace.
+    In the December 2026 pilot an edit also arrived as a second ordinary
+    message: a new event id, the same room, and the same origin_server_ts as
+    the message it changed. A later event with that same timestamp is treated
+    as an edit. An edit whose text matches the text already posted for that
+    message is not posted again.
+
+    Returns (verdict, memory, replaces_message_id). memory is the outgoing_msg
+    row to store after the event is accepted, or None.
+    """
+    room = ev.get("room_id") or ""
+    eid = ev.get("event_id") or ""
+    if explicit and target:
+        prev = STORE.outgoing_by_id(target)
+        root = prev[4] if prev else target
+        posted = STORE.first_posted(root)
+        known = STORE.latest_posted_body(root)
+        if known is None and prev is not None:
+            known = prev[3]
+        if known is not None and known == body:
+            return "edit-identical-skipped", (eid, room, ts_ms, body, root, False), None
+        replaces = posted[0] if posted else target
+        return "queued", (eid, room, ts_ms, body, root, True), replaces
+    prev = STORE.latest_room_ts(room, ts_ms)
+    if prev is not None:
+        root = prev[4]
+        posted = STORE.first_posted(root)
+        if posted is not None:
+            latest = STORE.latest_posted_body(root)
+            if latest == body:
+                return "edit-identical-skipped", (eid, room, ts_ms, body, root, False), None
+            return "queued", (eid, room, ts_ms, body, root, True), posted[0]
+        if prev[3] == body:
+            return "edit-identical-skipped", (eid, room, ts_ms, body, root, False), None
+    return "queued", (eid, room, ts_ms, body, eid, True), None
+
+
+def handle_event(ev, now=None):
+    """Returns a verdict string (also used by tests)."""
+    now = now or time.time()
+    kind = classify(ev)
+    if kind is None:
+        return "ignored"
+    if kind == "inbound-edit":
+        return "edit-skipped"
+    eid = ev.get("event_id") or ""
+    ts_ms = int(ev.get("origin_server_ts") or 0)
+    if kind == "inbound":
+        if STORE.mark_seen(eid, ts_ms, "inbound"):
+            STORE.bump("inbound_seen")
+            STORE.put("last_inbound_ts", ts_ms // 1000)
+            return "inbound-counted"
+        return "duplicate"
+    explicit, body, msgtype, target = message_view(ev)
+    hwm = STORE.get("hwm_ms", 0)
+    memory = None
+    replaces = None
+    if now - ts_ms / 1000 > MAX_LAG or ts_ms < hwm - MAX_LAG * 1000:
+        verdict = "stale-skipped"
+    elif msgtype == "m.notice":
+        # Bridge placeholders such as "Waiting for attachment ..." are not the owner's words.
+        verdict = "notice-skipped"
+    elif looks_sensitive(body) and SELFTEST_MARK not in body:
+        verdict = "otp-skipped"
+    else:
+        verdict, memory, replaces = resolve_outgoing(ev, body, explicit, target, ts_ms)
+    if not STORE.mark_seen(eid, ts_ms, verdict):
+        STORE.bump("duplicates")
+        return "duplicate"
+    if memory is not None and verdict != "queued":
+        STORE.remember_outgoing(*memory)
+    if verdict != "queued":
+        STORE.bump(verdict.replace("-", "_"))
+        return verdict
+    info = room_info(ev.get("room_id", "")) if SELFTEST_MARK not in body else {"title": "self-test", "numbers": [], "ghosts": 1}
+    if any(is_short_code(n) for n in info["numbers"]):
+        STORE.bump("shortcode_skipped")
+        return "shortcode-skipped"
+    if memory is not None:
+        STORE.remember_outgoing(*memory)
+    payload = {
+        "messageId": eid,
+        "direction": "outgoing",
+        "source": "gmessages-bridge",
+        "sender": "me",
+        "recipient": info["numbers"][0] if len(info["numbers"]) == 1 else None,
+        "recipients": info["numbers"] or None,
+        "conversationTitle": info["title"],
+        "isGroup": info["ghosts"] > 1,
+        "message": body,
+        "msgType": msgtype,
+        "hasMedia": msgtype in ("m.image", "m.video", "m.audio", "m.file"),
+        "sentAt": iso(ts_ms / 1000),
+        "edited": True if replaces else None,
+        "replacesMessageId": replaces,
+        "selfTest": SELFTEST_MARK in body or None,
+    }
+    payload = {k: v for k, v in payload.items() if v is not None}
+    envelope = {"id": str(uuid.uuid4()), "webhookId": WEBHOOK_ID, "event": "gmessages:outgoing",
+                "deviceId": WEBHOOK_ID, "payload": payload}
+    STORE.enqueue(eid, "outgoing", compact(envelope))
+    STORE.put("hwm_ms", max(hwm, ts_ms))
+    STORE.put("last_outgoing_ts", ts_ms // 1000)
+    return verdict
+
+
+def alert_envelope(kind, message, extra=None):
+    payload = {"type": "bridge-alert", "kind": kind, "source": "gmessages-bridge", "message": message,
+               "detectedAt": iso()}
+    payload.update(extra or {})
+    return {"id": str(uuid.uuid4()), "webhookId": WEBHOOK_ID, "event": "bridge:alert",
+            "deviceId": WEBHOOK_ID, "payload": payload}
+
+
+def enqueue_alert(kind, message, extra=None):
+    env = alert_envelope(kind, message, extra)
+    STORE.enqueue("alert-" + env["id"], "alert", compact(env))
+    log.info("alert queued: %s", kind)
+
+
+# ---------------------------------------------------------------- outbox delivery
+def post_router(body: bytes):
+    req = urllib.request.Request(ROUTER_URL, data=body, method="POST", headers={
+        "Content-Type": "application/json; charset=utf-8",
+        "User-Agent": "gmessages-bridge-relay/" + VERSION,
+        "X-SMSGate-Delivery": str(uuid.uuid4()),
+        "X-Hub-Signature-256": sign_router(body),
+    })
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return r.status
+
+
+def deliver_once():
+    for oid, kind, body, created, attempts in STORE.due():
+        try:
+            if not ROUTER_URL or not ROUTER_SECRET:
+                raise RuntimeError("router not configured")
+            status = post_router(bytes(body))
+            STORE.done(oid, "sent")
+            STORE.bump("posted_" + kind)
+            log.info("delivered %s (HTTP %s)", kind, status)
+        except (urllib.error.URLError, TimeoutError, RuntimeError, OSError) as caught:
+            err = getattr(caught, "code", None) or type(caught).__name__
+            attempts += 1
+            if time.time() - created > GIVE_UP_AFTER:
+                STORE.done(oid, "expired", str(err))
+                log.warning("gave up on %s after %d attempts", kind, attempts)
+                continue
+            delay = min(3600, 5 * (2 ** min(attempts, 10)))
+            STORE.done(oid, "pending", str(err), attempts, int(time.time()) + delay)
+            log.info("delivery failed (%s); retry %d in %ds", err, attempts, delay)
+
+
+def outbox_loop():
+    n = 0
+    while True:
+        try:
+            deliver_once()
+            n += 1
+            if n % 20000 == 0:
+                STORE.prune()
+        except Exception:
+            log.exception("outbox loop error")
+        time.sleep(2)
+
+
+# ---------------------------------------------------------------- bridge state + heartbeat
+def note_bridge_state(st):
+    BRIDGE_STATE["at"] = int(time.time())
+    rid = st.get("remote_id")
+    entry = {"state_event": st.get("state_event"), "error": st.get("error"), "at": BRIDGE_STATE["at"]}
+    if rid:
+        BRIDGE_STATE["remote"]["login"] = entry  # never store remote_name / profile
+    else:
+        BRIDGE_STATE["state_event"] = entry["state_event"]
+        BRIDGE_STATE["error"] = entry["error"]
+    STORE.put("bridge_state", BRIDGE_STATE)  # survives relay restarts (bridge only pushes on change)
+    check_state_alert()
+
+
+def login_state():
+    return (BRIDGE_STATE["remote"].get("login") or {}).get("state_event")
+
+
+def check_state_alert(now=None):
+    now = now or time.time()
+    st = login_state()
+    open_ = STORE.get("state_alert_open", False)
+    if st in BAD_STATES:
+        since = STORE.get("bad_state_since") or now
+        STORE.put("bad_state_since", since)
+        if not open_ and now - since >= STATE_ALERT_AFTER:
+            STORE.put("state_alert_open", True)
+            enqueue_alert("bridge-logged-out",
+                          f"Google Messages bridge is logged out ({st}) since {local_label(since)}. Re-pair it when convenient. "
+                          "The SMS gateway is unaffected.",
+                          {"bridgeState": st})
+    else:
+        STORE.put("bad_state_since", None)
+        if open_ and st == "CONNECTED":
+            STORE.put("state_alert_open", False)
+            enqueue_alert("bridge-reconnected", "Google Messages bridge is connected again.", {"bridgeState": st})
+
+
+def counters():
+    g = STORE.get
+    now = time.time()
+    lo, li = g("last_outgoing_ts"), g("last_inbound_ts")
+    return {"outgoing_posted": g("posted_outgoing", 0), "inbound_seen": g("inbound_seen", 0),
+            "duplicates": g("duplicates", 0), "stale_skipped": g("stale_skipped", 0),
+            "otp_skipped": g("otp_skipped", 0), "shortcode_skipped": g("shortcode_skipped", 0),
+            "notice_skipped": g("notice_skipped", 0),
+            "edit_identical_skipped": g("edit_identical_skipped", 0),
+            "queue_depth": STORE.depth(),
+            "last_outgoing_age_s": int(now - lo) if lo else None,
+            "last_inbound_age_s": int(now - li) if li else None}
+
+
+def presigned_outage_alert(now):
+    env = alert_envelope("heartbeat-missing",
+                         f"Google Messages bridge watchdog: no heartbeat since {local_label(now)} (20+ minutes). The bridge "
+                         "may be down. The SMS gateway is unaffected; only outgoing-text capture is paused.",
+                         {"lastHeartbeatAt": iso(now), "origin": "cloudflare-watchdog"})
+    body = compact(env)
+    return {"body": body.decode("utf-8"), "signature": sign_router(body)}
+
+
+def heartbeat_once(now=None):
+    now = now or time.time()
+    hb = {"service": "gmessages-bridge", "relay_version": VERSION, "ts": int(now), "uptime_s": int(now - STARTED),
+          "bridge": {"global": BRIDGE_STATE["state_event"], "login": BRIDGE_STATE["remote"].get("login"),
+                     "last_status_at": BRIDGE_STATE["at"]},
+          "counters": counters()}
+    if ROUTER_SECRET:
+        hb["presigned_alert"] = presigned_outage_alert(now)
+    body = compact(hb)
+    ts = str(int(now))
+    path = urllib.parse.urlsplit(HB_URL).path or "/"
+    canon = f"{ts}.POST.{path}.{hashlib.sha256(body).hexdigest()}"
+    sig = "sha256=" + hmac.new(HB_SECRET.encode(), canon.encode(), hashlib.sha256).hexdigest()
+    req = urllib.request.Request(HB_URL, data=body, method="POST", headers={
+        "Content-Type": "application/json", "X-GrokBot-Timestamp": ts, "X-GrokBot-Signature": sig,
+        "User-Agent": "gmessages-bridge-relay/" + VERSION})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        resp = json.loads(r.read() or b"{}")
+    STORE.put("last_heartbeat_ok", int(now))
+    rec = resp.get("recovered")
+    if rec:
+        enqueue_alert("heartbeat-recovered",
+                      "Google Messages bridge watchdog: heartbeats are back (silent since {}).".format(local_label(rec.get("downSince", now))), {"recovered": rec})
+    return resp
+
+
+def heartbeat_loop():
+    while True:
+        if HB_URL and HB_SECRET:
+            try:
+                heartbeat_once()
+            except (urllib.error.URLError, TimeoutError, ValueError, OSError) as err:
+                log.info("heartbeat failed (%s)", getattr(err, "code", None) or type(err).__name__)
+        time.sleep(HB_INTERVAL)
+
+
+# ---------------------------------------------------------------- HTTP
+def token_of(handler):
+    auth = handler.headers.get("Authorization", "")
+    if auth.startswith("Bearer "):
+        return auth[7:]
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(handler.path).query)
+    return (q.get("access_token") or [""])[0]
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "gmessages-relay"
+
+    def log_message(self, fmt, *args):  # quiet: no paths with tokens in logs
+        pass
+
+    def _send(self, code, body=b"{}", ctype="application/json"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(n) if n else b""
+
+    def _internal(self, method):
+        path = urllib.parse.urlsplit(self.path).path
+        if path == "/_relay/health" and method == "GET":
+            self._send(200, compact({"ok": True, "version": VERSION, "bridge": BRIDGE_STATE["state_event"],
+                                     "login": login_state(), "counters": counters()}))
+            return True
+        if path == "/_relay/bridge-status" and method == "POST":
+            body = self._body()
+            if not hmac.compare_digest(token_of(self), AS_TOKEN):
+                self._send(401)
+                return True
+            try:
+                st = json.loads(body or b"{}")
+                for item in (st if isinstance(st, list) else [st]):
+                    note_bridge_state(item)
+            except Exception:
+                log.exception("bad bridge status")
+            self._send(200)
+            return True
+        return False
+
+    def _proxy(self, method):
+        if self.path.startswith("/_relay/") and self._internal(method):
+            return
+        body = self._body() if method in ("PUT", "POST") else None
+        headers = {k: v for k, v in self.headers.items() if k.lower() in ("authorization", "content-type")}
+        req = urllib.request.Request(BRIDGE_URL + self.path, data=body, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=35) as r:
+                code, rbody, ctype = r.status, r.read(), r.headers.get("Content-Type", "application/json")
+        except urllib.error.HTTPError as e:
+            code, rbody, ctype = e.code, e.read(), e.headers.get("Content-Type", "application/json")
+        except (urllib.error.URLError, TimeoutError, OSError) as err:
+            log.info("bridge unreachable (%s)", type(err).__name__)
+            self._send(502, b'{"errcode":"M_UNKNOWN","error":"bridge unreachable via relay"}')
+            return
+        self._send(code, rbody, ctype)
+        if method == "PUT" and "/transactions/" in self.path and 200 <= code < 300 and body:
+            try:
+                if hmac.compare_digest(token_of(self), HS_TOKEN):
+                    txn = json.loads(body)
+                    for ev in txn.get("events") or []:
+                        handle_event(ev)
+            except Exception:
+                log.exception("event handling error (proxy unaffected)")
+
+    def do_GET(self):
+        self._proxy("GET")
+
+    def do_PUT(self):
+        self._proxy("PUT")
+
+    def do_POST(self):
+        self._proxy("POST")
+
+    def do_DELETE(self):
+        self._proxy("DELETE")
+
+
+def init(db_path=DB_PATH):
+    global STORE
+    STORE = Store(db_path)
+    saved = STORE.get("bridge_state")
+    if isinstance(saved, dict):
+        BRIDGE_STATE.update(saved)
+    return STORE
+
+
+def main():
+    init()
+    for fn in (outbox_loop, heartbeat_loop):
+        threading.Thread(target=fn, daemon=True).start()
+    log.info("relay %s listening on :%d (router %s, heartbeat %s)", VERSION, PORT,
+             "configured" if ROUTER_URL and ROUTER_SECRET else "MISSING",
+             "configured" if HB_URL and HB_SECRET else "off")
+    ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
