@@ -52,6 +52,27 @@ TZ_NAME = E("REPORT_TZ", "America/New_York")
 WEBHOOK_ID = "gmessages-bridge"
 SELFTEST_MARK = "[bridge relay self-test]"
 BAD_STATES = {"BAD_CREDENTIALS", "LOGGED_OUT"}
+MEDIA_TYPES = {"m.image", "m.video", "m.audio", "m.file", "m.sticker"}
+MEDIA_DIR = E("MEDIA_DIR", "data/media")
+MEDIA_MAX_BYTES = int(E("MEDIA_MAX_BYTES", str(25 * 1024 * 1024)))
+MEDIA_RETENTION_DAYS = int(E("MEDIA_RETENTION_DAYS", "14"))
+MEDIA_FETCH_SECONDS = float(E("MEDIA_FETCH_SECONDS", "20"))
+PLACEHOLDER_PREFIXES = ("Waiting for attachment", "Failed to transfer attachment")
+_MIME_EXT = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+    "image/heic": ".heic",
+    "video/mp4": ".mp4",
+    "video/webm": ".webm",
+    "audio/mpeg": ".mp3",
+    "audio/ogg": ".ogg",
+    "audio/mp4": ".m4a",
+    "application/pdf": ".pdf",
+}
+_last_media_prune = 0.0
+_profile_cache = {}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("relay")
@@ -260,6 +281,243 @@ def room_info(room_id):
     return info
 
 
+# ---------------------------------------------------------------- media
+def is_media_type(msgtype):
+    return msgtype in MEDIA_TYPES
+
+
+def active_content(ev):
+    content = ev.get("content") or {}
+    new = content.get("m.new_content")
+    if isinstance(new, dict) and is_explicit_edit(content):
+        return new
+    return content
+
+
+def split_caption(content):
+    """Filename and caption from a Matrix media event.
+
+    mautrix-gmessages sets body to the Google media name. A separate filename
+    means body is the caption when the two differ.
+    """
+    filename = content.get("filename") if isinstance(content.get("filename"), str) else ""
+    body = content.get("body") if isinstance(content.get("body"), str) else ""
+    if filename:
+        caption = "" if body == filename else body
+        return caption, filename
+    return "", body
+
+
+def media_url(content):
+    url = content.get("url")
+    if isinstance(url, str) and url.startswith("mxc://"):
+        return url
+    fileobj = content.get("file")
+    if isinstance(fileobj, dict):
+        nested = fileobj.get("url")
+        if isinstance(nested, str) and nested.startswith("mxc://"):
+            return nested
+    return ""
+
+
+def media_info(content):
+    info = content.get("info") if isinstance(content.get("info"), dict) else {}
+    mime = info.get("mimetype") if isinstance(info.get("mimetype"), str) else ""
+    size = info.get("size")
+    if isinstance(size, bool) or not isinstance(size, int):
+        return mime, None
+    return mime, size
+
+
+def ext_for(mime):
+    if mime in _MIME_EXT:
+        return _MIME_EXT[mime]
+    if mime and "/" in mime:
+        sub = mime.split("/", 1)[1].split(";", 1)[0].strip().lower()
+        sub = re.sub(r"[^a-z0-9]", "", sub)[:8]
+        if sub and sub != "octetstream":
+            return "." + sub
+    return ".bin"
+
+
+def safe_event_id(event_id):
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", (event_id or "event").lstrip("$"))
+    cleaned = cleaned.strip("._") or "event"
+    return cleaned[:80]
+
+
+def parse_mxc(url):
+    if not isinstance(url, str) or not url.startswith("mxc://"):
+        return None
+    server, sep, media_id = url[6:].partition("/")
+    if not sep or not server or not media_id or "/" in media_id:
+        return None
+    return server, media_id
+
+
+def prune_media(now=None):
+    """Delete saved media older than MEDIA_RETENTION_DAYS. Returns how many files went."""
+    now = time.time() if now is None else now
+    root = os.path.abspath(MEDIA_DIR)
+    if MEDIA_RETENTION_DAYS < 0 or not os.path.isdir(root):
+        return 0
+    cutoff = now - MEDIA_RETENTION_DAYS * 86400
+    removed = 0
+    for folder, _dirs, files in os.walk(root, topdown=False):
+        for name in files:
+            path = os.path.join(folder, name)
+            try:
+                stale = os.path.getmtime(path) < cutoff
+            except OSError:
+                stale = False
+            if not stale:
+                continue
+            try:
+                os.remove(path)
+                removed += 1
+            except OSError:
+                pass
+        if os.path.abspath(folder) != root:
+            try:
+                if not os.listdir(folder):
+                    os.rmdir(folder)
+            except OSError:
+                pass
+    return removed
+
+
+def _read_capped(resp, limit):
+    chunks = []
+    total = 0
+    while True:
+        block = resp.read(65536)
+        if not block:
+            break
+        total += len(block)
+        if total > limit:
+            return None, "too large"
+        chunks.append(block)
+    return b"".join(chunks), None
+
+
+def fetch_mxc(mxc):
+    """Download Matrix media. Tries the authenticated client endpoint, then the legacy one.
+
+    Gives up after MEDIA_FETCH_SECONDS so the webhook post is not held longer than that.
+    """
+    parsed = parse_mxc(mxc)
+    if not parsed:
+        return None, "no media url"
+    if not AS_TOKEN or not HS_URL:
+        return None, "homeserver token missing"
+    server, media_id = parsed
+    quoted = urllib.parse.quote(server, safe=""), urllib.parse.quote(media_id, safe="")
+    paths = (
+        f"/_matrix/client/v1/media/download/{quoted[0]}/{quoted[1]}",
+        f"/_matrix/media/v3/download/{quoted[0]}/{quoted[1]}",
+    )
+    deadline = time.monotonic() + MEDIA_FETCH_SECONDS
+    last = "download failed"
+    for path in paths:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None, "download timed out"
+        req = urllib.request.Request(
+            HS_URL + path,
+            headers={"Authorization": "Bearer " + AS_TOKEN},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=remaining) as resp:
+                length = resp.headers.get("Content-Length")
+                if length:
+                    try:
+                        if int(length) > MEDIA_MAX_BYTES:
+                            return None, "too large"
+                    except ValueError:
+                        pass
+                data, err = _read_capped(resp, MEDIA_MAX_BYTES)
+                if err:
+                    return None, err
+                return data, None
+        except urllib.error.HTTPError as err:
+            last = f"HTTP {err.code}"
+            try:
+                err.close()
+            except OSError:
+                pass
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+            last = "download failed"
+    return None, last
+
+
+def _write_private(path, data):
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    os.chmod(folder, 0o700)
+    partial = path + ".partial"
+    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.chmod(partial, 0o600)
+        os.replace(partial, path)
+        os.chmod(path, 0o600)
+    except OSError:
+        try:
+            os.remove(partial)
+        except OSError:
+            pass
+        raise
+    return os.path.abspath(path)
+
+
+def save_mxc(mxc, event_id, mime, size_hint, when):
+    if size_hint is not None and size_hint > MEDIA_MAX_BYTES:
+        return None, "too large"
+    data, err = fetch_mxc(mxc)
+    if err or data is None:
+        return None, err or "download failed"
+    when = when or time.time()
+    day = datetime.fromtimestamp(when, UTC).strftime("%Y-%m-%d")
+    dest = os.path.join(MEDIA_DIR, day, safe_event_id(event_id) + ext_for(mime))
+    try:
+        return _write_private(dest, data), None
+    except OSError:
+        return None, "could not save media"
+
+
+def profile_of(mxid):
+    hit = _profile_cache.get(mxid)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    info = {"phone": None, "name": None}
+    try:
+        prof = hs_get("/_matrix/client/v3/profile/" + urllib.parse.quote(mxid, safe=""))
+        if isinstance(prof.get("displayname"), str):
+            info["name"] = prof["displayname"]
+        for ident in prof.get("com.beeper.bridge.identifiers") or []:
+            if isinstance(ident, str) and ident.startswith("tel:"):
+                info["phone"] = ident[4:]
+                break
+    except _LOOKUP_ERRORS as err:
+        log.info("profile unavailable (%s)", type(err).__name__)
+    _profile_cache[mxid] = (time.time(), info)
+    return info
+
+
+def _placeholder_target(target):
+    """A media m.replace of a notice that was never posted, or of an event we never saw."""
+    if not target:
+        return False
+    prev = STORE.outgoing_by_id(target)
+    if prev is None:
+        return True
+    if prev[5]:
+        return False
+    body = prev[3] or ""
+    return body.startswith(PLACEHOLDER_PREFIXES)
+
+
 # ---------------------------------------------------------------- event handling
 def is_explicit_edit(content):
     """mautrix-gmessages sends a Google Messages text change as a Matrix edit.
@@ -293,16 +551,26 @@ def message_view(ev):
     return False, content.get("body") or "", content.get("msgtype") or "m.text", ""
 
 
+def view_type(ev):
+    """message_view plus m.sticker, which is its own event type and has no msgtype."""
+    explicit, body, msgtype, target = message_view(ev)
+    if ev.get("type") == "m.sticker":
+        msgtype = "m.sticker"
+    return explicit, body, msgtype, target
+
+
 def classify(ev):
-    if ev.get("type") != "m.room.message":
+    if ev.get("type") not in ("m.room.message", "m.sticker"):
         return None
-    content = ev.get("content") or {}
+    _explicit, _body, msgtype, _target = view_type(ev)
     sender = ev.get("sender", "")
     if sender == OWNER_MXID:
         return "outgoing"
     if sender.startswith(GHOST_PREFIX):
-        # Inbound edits are not posted and are not counted as inbound messages.
-        if is_explicit_edit(content):
+        if is_media_type(msgtype):
+            return "inbound-media"
+        # Inbound text edits are not posted and are not counted as inbound messages.
+        if is_explicit_edit(ev.get("content") or {}):
             return "inbound-edit"
         return "inbound"
     return None
@@ -348,6 +616,126 @@ def resolve_outgoing(ev, body, explicit, target, ts_ms):
     return "queued", (eid, room, ts_ms, body, eid, True), None
 
 
+def _seen_once(eid, ts_ms, verdict):
+    if STORE.mark_seen(eid, ts_ms, verdict):
+        return True
+    STORE.bump("duplicates")
+    return False
+
+
+def handle_media_event(ev, now, incoming):
+    """Save one media file and queue one webhook. The placeholder notice is not an edit."""
+    explicit, _body, msgtype, target = view_type(ev)
+    content = active_content(ev)
+    caption, filename = split_caption(content)
+    eid = ev.get("event_id") or ""
+    ts_ms = int(ev.get("origin_server_ts") or 0)
+    room = ev.get("room_id") or ""
+    hwm = STORE.get("hwm_ms", 0)
+    stale = now - ts_ms / 1000 > MAX_LAG or (ts_ms and ts_ms < hwm - MAX_LAG * 1000)
+    if stale:
+        if not _seen_once(eid, ts_ms, "stale-skipped"):
+            return "duplicate"
+        STORE.bump("stale_skipped")
+        return "stale-skipped"
+    if not incoming and looks_sensitive(caption) and SELFTEST_MARK not in caption:
+        if not _seen_once(eid, ts_ms, "otp-skipped"):
+            return "duplicate"
+        STORE.bump("otp_skipped")
+        return "otp-skipped"
+    placeholder_id = None
+    replaces = None
+    root = eid
+    if explicit and target and _placeholder_target(target):
+        placeholder_id = target
+        root = target
+        if STORE.first_posted(root):
+            if not _seen_once(eid, ts_ms, "media-duplicate"):
+                return "duplicate"
+            STORE.bump("media_duplicate")
+            return "media-duplicate"
+    elif explicit and target:
+        prev = STORE.outgoing_by_id(target)
+        root = prev[4] if prev else target
+        posted = STORE.first_posted(root)
+        replaces = posted[0] if posted else target
+    if not _seen_once(eid, ts_ms, "queued"):
+        return "duplicate"
+    named = SELFTEST_MARK not in caption and SELFTEST_MARK not in filename
+    if incoming or named:
+        info = room_info(room)
+    else:
+        info = {"title": "self-test", "numbers": [], "ghosts": 1}
+    if not incoming and any(is_short_code(n) for n in info["numbers"]):
+        STORE.bump("shortcode_skipped")
+        return "shortcode-skipped"
+    mime, size = media_info(content)
+    when = ts_ms / 1000 if ts_ms else now
+    path, err = save_mxc(media_url(content), eid, mime, size, when)
+    if path and size is None:
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            size = None
+    google_ms = None
+    if placeholder_id:
+        prev = STORE.outgoing_by_id(placeholder_id)
+        if prev and prev[2]:
+            google_ms = prev[2]
+    elif ts_ms:
+        google_ms = ts_ms
+    sender_mxid = ev.get("sender", "")
+    who = profile_of(sender_mxid) if incoming else {"phone": None, "name": None}
+    phone = who["phone"]
+    if incoming and not phone and len(info["numbers"]) == 1:
+        phone = info["numbers"][0]
+    payload = {
+        "messageId": eid,
+        "direction": "incoming" if incoming else "outgoing",
+        "source": "gmessages-bridge",
+        "sender": phone if incoming else "me",
+        "senderName": who["name"] if incoming else None,
+        "recipient": None if incoming or len(info["numbers"]) != 1 else info["numbers"][0],
+        "recipients": None if incoming or not info["numbers"] else info["numbers"],
+        "conversationId": room or None,
+        "conversationTitle": info["title"],
+        "isGroup": info["ghosts"] > 1,
+        "message": None if incoming else caption,
+        "caption": caption if incoming else None,
+        "msgType": msgtype,
+        "hasMedia": True,
+        "mimetype": mime or None,
+        "fileName": filename,
+        "sizeBytes": size,
+        "mediaPath": path,
+        "mediaError": err,
+        "sentAt": iso(ts_ms / 1000 if ts_ms else now),
+        "originServerTs": ts_ms or None,
+        "googleMessageAt": iso(google_ms / 1000) if google_ms else None,
+        "edited": True if replaces and not placeholder_id else None,
+        "replacesMessageId": None if placeholder_id else replaces,
+        "replacesPlaceholderId": placeholder_id,
+        "selfTest": SELFTEST_MARK in (caption or filename) or None,
+    }
+    payload = {k: v for k, v in payload.items() if v is not None or k == "mediaPath"}
+    event_name = "gmessages:incoming-media" if incoming else "gmessages:outgoing"
+    envelope = {
+        "id": str(uuid.uuid4()),
+        "webhookId": WEBHOOK_ID,
+        "event": event_name,
+        "deviceId": WEBHOOK_ID,
+        "payload": payload,
+    }
+    STORE.remember_outgoing(eid, room, ts_ms, caption or filename, root, True)
+    STORE.enqueue(eid, "incoming_media" if incoming else "outgoing", compact(envelope))
+    if not incoming:
+        STORE.put("hwm_ms", max(hwm, ts_ms))
+        STORE.put("last_outgoing_ts", ts_ms // 1000 if ts_ms else int(now))
+    else:
+        STORE.put("last_inbound_ts", ts_ms // 1000 if ts_ms else int(now))
+    return "incoming-media" if incoming else "queued"
+
+
 def handle_event(ev, now=None):
     """Returns a verdict string (also used by tests)."""
     now = now or time.time()
@@ -358,13 +746,21 @@ def handle_event(ev, now=None):
         return "edit-skipped"
     eid = ev.get("event_id") or ""
     ts_ms = int(ev.get("origin_server_ts") or 0)
+    if kind == "inbound-media":
+        return handle_media_event(ev, now, True)
     if kind == "inbound":
-        if STORE.mark_seen(eid, ts_ms, "inbound"):
-            STORE.bump("inbound_seen")
-            STORE.put("last_inbound_ts", ts_ms // 1000)
-            return "inbound-counted"
-        return "duplicate"
-    explicit, body, msgtype, target = message_view(ev)
+        if not STORE.mark_seen(eid, ts_ms, "inbound"):
+            STORE.bump("duplicates")
+            return "duplicate"
+        _explicit, body, msgtype, _target = view_type(ev)
+        if msgtype == "m.notice":
+            STORE.remember_outgoing(eid, ev.get("room_id") or "", ts_ms, body, eid, False)
+        STORE.bump("inbound_seen")
+        STORE.put("last_inbound_ts", ts_ms // 1000)
+        return "inbound-counted"
+    explicit, body, msgtype, target = view_type(ev)
+    if is_media_type(msgtype):
+        return handle_media_event(ev, now, False)
     hwm = STORE.get("hwm_ms", 0)
     memory = None
     replaces = None
@@ -373,6 +769,7 @@ def handle_event(ev, now=None):
     elif msgtype == "m.notice":
         # Bridge placeholders such as "Waiting for attachment ..." are not the owner's words.
         verdict = "notice-skipped"
+        memory = (eid, ev.get("room_id") or "", ts_ms, body, eid, False)
     elif looks_sensitive(body) and SELFTEST_MARK not in body:
         verdict = "otp-skipped"
     else:
@@ -465,6 +862,7 @@ def deliver_once():
 
 
 def outbox_loop():
+    global _last_media_prune
     n = 0
     while True:
         try:
@@ -472,6 +870,10 @@ def outbox_loop():
             n += 1
             if n % 20000 == 0:
                 STORE.prune()
+            now = time.time()
+            if now - _last_media_prune >= 86400:
+                prune_media(now)
+                _last_media_prune = now
         except Exception:
             log.exception("outbox loop error")
         time.sleep(2)
@@ -661,11 +1063,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def init(db_path=DB_PATH):
-    global STORE
+    global STORE, _last_media_prune
     STORE = Store(db_path)
     saved = STORE.get("bridge_state")
     if isinstance(saved, dict):
         BRIDGE_STATE.update(saved)
+    prune_media()
+    _last_media_prune = time.time()
     return STORE
 
 

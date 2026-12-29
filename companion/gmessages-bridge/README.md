@@ -16,9 +16,13 @@ The bridge program itself is [mautrix-gmessages](https://github.com/mautrix/gmes
 
 ## What gets posted
 
-Outgoing texts only, from the double-puppet user in `.env`. Incoming messages increment a counter and are discarded. One-time codes and short codes are not posted. Bridge placeholders (`m.notice`, such as "Waiting for attachment ...") are not posted. A catch-up after downtime, a re-pair, or the first chat sync is not posted: an event older than `MAX_EVENT_LAG` seconds (default 10 minutes), or more than that far behind the newest posted message, is skipped.
+Outgoing texts come from the double-puppet user in `.env`. Incoming text is counted and not posted: the Android gateway remains the source of inbound words, so a stopped bridge does not stop those texts. Pictures and files are the exception in both directions. One-time codes and short codes are not posted. A bare bridge placeholder (`m.notice`, such as "Waiting for attachment ...") is not posted. A catch-up after downtime, a re-pair, or the first chat sync is not posted: an event older than `MAX_EVENT_LAG` seconds (default 10 minutes), or more than that far behind the newest posted outgoing message, is skipped.
 
-Edits are posted once, as edits. mautrix-gmessages turns a change to an existing Google message into a Matrix edit (`m.replace`, with the new text in `m.new_content`). The bridge also sets `com.beeper.dont_render_edited` on those events, including updates that did not change the words, so the relay looks at the text. In practice an edit has also arrived as a second ordinary message with the **same timestamp** and a new event id. The relay treats that as an edit of the earlier message in that room. A timestamp of zero is ignored for this guess, so a missing timestamp does not glue unrelated messages together. If the new text is the same as the text already posted, the edit is not posted.
+Edits of text are posted once, as edits. mautrix-gmessages turns a change to an existing Google message into a Matrix edit (`m.replace`, with the new text in `m.new_content`). The bridge also sets `com.beeper.dont_render_edited` on those events, including updates that did not change the words, so the relay looks at the text. In practice an edit has also arrived as a second ordinary message with the **same timestamp** and a new event id. The relay treats that as an edit of the earlier message in that room. A timestamp of zero is ignored for this guess, so a missing timestamp does not glue unrelated messages together. If the new text is the same as the text already posted, the edit is not posted.
+
+Pictures and files are different. At the pinned bridge commit, a photo starts as an `m.notice` whose body is `Waiting for attachment <name>`. When the bytes are ready, the bridge sends an `m.replace` whose `m.new_content` is `m.image`, `m.video`, `m.audio`, or `m.file`, with an `mxc://` URL, `info.mimetype`, `info.size`, and the file name in `body` or `filename`. A caption, when the bridge merged one, is the body beside a separate `filename`. The same event can also arrive already as media, with no placeholder. The relay downloads that file and posts it once. Replacing a placeholder is a new message, not an edit, because the placeholder was never posted. `replacesPlaceholderId` is the notice's event id. The file is saved under `MEDIA_DIR` (default `data/media`, `/data/media` in Compose) as `YYYY-MM-DD/<event id>.<ext>`, mode `600`. Nothing larger than `MEDIA_MAX_BYTES` (default 25 MB) is kept. A failed or oversized download still posts, with `mediaPath` null and `mediaError` set. The download gives up after about 20 seconds. Files older than `MEDIA_RETENTION_DAYS` (default 14) are deleted at startup and once a day.
+
+A contact's picture is the same download, posted as `gmessages:incoming-media` instead of `gmessages:outgoing`. Inbound text still posts nothing.
 
 ## Layout
 
@@ -130,7 +134,7 @@ While the containers are paused for a backup, Docker may mark them unhealthy for
 
 ## Backup
 
-`scripts/backup.sh` pauses the containers, writes `gmessages-bridge-YYYY-MM-DD_HHMMSS.tar.zst` under `BACKUP_DIR` (default `~/gmessages-bridge-backups`), checks the archive with `zstd -t`, and keeps the newest 7. The archive is mode `600`. It contains `.env` and the Google session. Do not commit it, and do not put it somewhere shared.
+`scripts/backup.sh` pauses the containers, writes `gmessages-bridge-YYYY-MM-DD_HHMMSS.tar.zst` under `BACKUP_DIR` (default `~/gmessages-bridge-backups`), checks the archive with `zstd -t`, and keeps the newest 7. The archive is mode `600`. It contains `.env`, the Google session, and `data/media` (the saved pictures and files). Set `BACKUP_EXCLUDE_MEDIA=1` to leave `data/media` out. Do not commit an archive, and do not put it somewhere shared.
 
 Restore onto a new directory, then `sudo docker compose up -d` and `python3 scripts/pair.py --status`. If the cookies were rotated, status shows `BAD_CREDENTIALS`. Re-pair. Do not use a restore as a version rollback.
 
@@ -185,7 +189,74 @@ Outgoing text, event `gmessages:outgoing`:
 }
 ```
 
-`recipient` is omitted unless the room has exactly one phone number. `recipients` is omitted when none were found. An edit adds `"edited": true` and `"replacesMessageId"` set to the `messageId` of the message it changes. The `message` is the new text. A self-test body contains `[bridge relay self-test]` and then `selfTest` is true.
+`recipient` is omitted unless the room has exactly one phone number. `recipients` is omitted when none were found. An edit of text adds `"edited": true` and `"replacesMessageId"` set to the `messageId` of the message it changes. The `message` is the new text. A self-test body contains `[bridge relay self-test]` and then `selfTest` is true.
+
+Outgoing picture or file, still `gmessages:outgoing`. `message` is the caption, or `""` when there is none. This is not `edited`, because the placeholder was never posted:
+
+```json
+{
+  "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "webhookId": "gmessages-bridge",
+  "deviceId": "gmessages-bridge",
+  "event": "gmessages:outgoing",
+  "payload": {
+    "messageId": "$media_event",
+    "direction": "outgoing",
+    "source": "gmessages-bridge",
+    "sender": "me",
+    "conversationId": "!room:gmbridge.local",
+    "conversationTitle": "Ada",
+    "isGroup": false,
+    "message": "",
+    "msgType": "m.image",
+    "hasMedia": true,
+    "mimetype": "image/jpeg",
+    "fileName": "photo.jpg",
+    "sizeBytes": 4,
+    "mediaPath": "/data/media/2026-12-28/media_event.jpg",
+    "sentAt": "2026-12-28T18:04:11Z",
+    "originServerTs": 1766945051000,
+    "googleMessageAt": "2026-12-28T18:04:01Z",
+    "replacesPlaceholderId": "$notice_event"
+  }
+}
+```
+
+`replacesPlaceholderId` is omitted when the media event was not an edit of a placeholder. On failure, `mediaPath` is null and `mediaError` is `too large`, `HTTP 404`, `download timed out`, or `download failed`.
+
+Incoming picture or file, event `gmessages:incoming-media`. Inbound text does not use this event.
+
+```json
+{
+  "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "webhookId": "gmessages-bridge",
+  "deviceId": "gmessages-bridge",
+  "event": "gmessages:incoming-media",
+  "payload": {
+    "messageId": "$media_event",
+    "direction": "incoming",
+    "source": "gmessages-bridge",
+    "sender": "+15555550100",
+    "senderName": "Ada",
+    "conversationId": "!room:gmbridge.local",
+    "conversationTitle": "Ada",
+    "isGroup": false,
+    "caption": "Look",
+    "msgType": "m.image",
+    "hasMedia": true,
+    "mimetype": "image/jpeg",
+    "fileName": "photo.jpg",
+    "sizeBytes": 4,
+    "mediaPath": "/data/media/2026-12-28/media_event.jpg",
+    "sentAt": "2026-12-28T18:05:02Z",
+    "originServerTs": 1766945102000,
+    "googleMessageAt": "2026-12-28T18:04:40Z",
+    "replacesPlaceholderId": "$notice_event"
+  }
+}
+```
+
+`sender` is the phone number the bridge put on the ghost (`tel:`). `senderName` is the ghost's display name. `sentAt` and `originServerTs` are the Matrix event time. `googleMessageAt` is the phone's message time when the bridge copied it onto the event, or the placeholder's time when the file arrived as an edit. Give `gmessages:incoming-media` to the same agent as the gateway's inbound post for that person. Match `sender` or `senderName` and a timestamp within about two minutes of the gateway's `receivedAt`. The gateway stays the source of the words. The Android app already includes MMS attachment bytes on `mms:downloaded` (Base64, omitted above 1 MiB). An RCS photo or file is only `hasMedia: true` on `sms:received` with `source: rcs_notification`, without the file. This event is the file for that RCS message, and a second copy of an MMS file. If the bridge is down, the gateway text still arrives and this file does not.
 
 Alert, event `bridge:alert`:
 

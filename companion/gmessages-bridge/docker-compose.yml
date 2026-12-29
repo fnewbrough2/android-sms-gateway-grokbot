@@ -58,9 +58,13 @@ services:
       BIND: 127.0.0.1
       BRIDGE_URL: http://127.0.0.1:${BRIDGE_PORT:-29336}
       HS_URL: http://127.0.0.1:${TUWUNEL_PORT:-18008}
+      MEDIA_DIR: /data/media
+      MEDIA_MAX_BYTES: "${MEDIA_MAX_BYTES:-26214400}"
+      MEDIA_RETENTION_DAYS: "${MEDIA_RETENTION_DAYS:-14}"
     volumes:
       - ./relay:/app:ro
       - ./data/relay:/data
+      - ./data/media:/data/media
     network_mode: host
     mem_limit: 96m
     healthcheck:

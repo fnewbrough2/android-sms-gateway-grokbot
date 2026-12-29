@@ -16,6 +16,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -43,6 +44,59 @@ class FakeRouter(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+MEDIA = {}
+V1_MISS = set()
+MEDIA_HITS = {"v1": 0, "v3": 0}
+
+
+class FakeHS(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        return
+
+    def _send(self, code, body, content_type="application/octet-stream"):
+        raw = body if isinstance(body, bytes) else body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if "/media/download/" in path or "/media/v3/download/" in path:
+            media_id = urllib.parse.unquote(path.rstrip("/").split("/")[-1])
+            if "/client/v1/media/" in path:
+                MEDIA_HITS["v1"] += 1
+                if media_id in V1_MISS:
+                    self._send(404, b"")
+                    return
+            else:
+                MEDIA_HITS["v3"] += 1
+            body = MEDIA.get(media_id)
+            if body is None:
+                self._send(404, b"")
+                return
+            self._send(200, body)
+            return
+        if "/profile/" in path:
+            self._send(200, json.dumps({
+                "displayname": "Ada",
+                "com.beeper.bridge.identifiers": ["tel:+15555550100"],
+            }), "application/json")
+            return
+        if path.endswith("/state") and "media" in path:
+            self._send(200, json.dumps([
+                {"type": "m.room.name", "content": {"name": "Ada"}},
+                {
+                    "type": "m.room.member",
+                    "state_key": "@gmessages_abc.123:gmbridge.local",
+                    "content": {"membership": "join"},
+                },
+            ]), "application/json")
+            return
+        self._send(404, b"")
+
+
 class FakeBridge(BaseHTTPRequestHandler):
     def log_message(self, *args):
         return
@@ -67,16 +121,20 @@ def serve(handler):
 
 router = serve(FakeRouter)
 bridge = serve(FakeBridge)
+homeserver = serve(FakeHS)
 os.environ.update({
     "ROUTER_WEBHOOK_URL": f"http://127.0.0.1:{router.server_port}/hook",
     "ROUTER_WEBHOOK_SECRET": "test-secret",
     "BRIDGE_URL": f"http://127.0.0.1:{bridge.server_port}",
-    "HS_URL": "http://127.0.0.1:1",
+    "HS_URL": f"http://127.0.0.1:{homeserver.server_port}",
     "HS_TOKEN": "hs",
     "AS_TOKEN": "as",
     "HEARTBEAT_URL": "",
     "PORT": "0",
     "OWNER_MXID": "@owner:gmbridge.local",
+    "MEDIA_DIR": os.path.join(TMP, "media"),
+    "MEDIA_MAX_BYTES": "26214400",
+    "MEDIA_RETENTION_DAYS": "14",
 })
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "relay"))
@@ -328,6 +386,217 @@ class RelayTests(unittest.TestCase):
         self.drain()
         self.assertEqual(ROUTER["posts"][1]["payload"]["message"], "beta")
         self.assertEqual(ROUTER["posts"][1]["payload"]["replacesMessageId"], orig["event_id"])
+
+    def test_17_placeholder_alone_posts_nothing(self):
+        notice = ev(OWNER, "Waiting for attachment photo.jpg", room="!outmedia:gmbridge.local")
+        notice["content"]["msgtype"] = "m.notice"
+        self.assertEqual(relay.handle_event(notice), "notice-skipped")
+        self.drain()
+        self.assertEqual(ROUTER["posts"], [])
+
+    def test_18_placeholder_then_image_posts_once(self):
+        room = "!outmedia:gmbridge.local"
+        notice = ev(OWNER, "Waiting for attachment photo.jpg", room=room)
+        notice["content"]["msgtype"] = "m.notice"
+        self.assertEqual(relay.handle_event(notice), "notice-skipped")
+        MEDIA["photo1"] = b"jpeg"
+        edited = replace_edit(notice, "photo.jpg")
+        edited["content"]["m.new_content"] = {
+            "msgtype": "m.image",
+            "body": "photo.jpg",
+            "url": "mxc://gmbridge.local/photo1",
+            "info": {"mimetype": "image/jpeg", "size": 4},
+        }
+        self.assertEqual(relay.handle_event(edited), "queued")
+        self.assertEqual(relay.handle_event(edited), "duplicate")
+        again = replace_edit(notice, "photo.jpg")
+        again["content"]["m.new_content"] = dict(edited["content"]["m.new_content"])
+        self.assertEqual(relay.handle_event(again), "media-duplicate")
+        self.drain()
+        self.assertEqual(len(ROUTER["posts"]), 1)
+        posted = ROUTER["posts"][0]
+        self.assertEqual(posted["event"], "gmessages:outgoing")
+        payload = posted["payload"]
+        self.assertTrue(payload["hasMedia"])
+        self.assertNotIn("edited", payload)
+        self.assertNotIn("replacesMessageId", payload)
+        self.assertEqual(payload["replacesPlaceholderId"], notice["event_id"])
+        self.assertEqual(payload["message"], "")
+        self.assertEqual(payload["msgType"], "m.image")
+        self.assertEqual(payload["mimetype"], "image/jpeg")
+        self.assertEqual(payload["fileName"], "photo.jpg")
+        self.assertEqual(payload["sizeBytes"], 4)
+        self.assertIsNone(payload.get("mediaError"))
+        self.assertTrue(os.path.isfile(payload["mediaPath"]))
+        self.assertEqual(os.stat(payload["mediaPath"]).st_mode & 0o777, 0o600)
+        with open(payload["mediaPath"], "rb") as handle:
+            self.assertEqual(handle.read(), b"jpeg")
+        self.assertTrue(payload["googleMessageAt"])
+
+    def test_19_direct_image_uses_legacy_download(self):
+        V1_MISS.add("direct1")
+        MEDIA["direct1"] = b"png!"
+        image = ev(OWNER, "shot.png", room="!outmedia:gmbridge.local")
+        image["content"] = {
+            "msgtype": "m.image",
+            "body": "A sunset",
+            "filename": "shot.png",
+            "url": "mxc://gmbridge.local/direct1",
+            "info": {"mimetype": "image/png", "size": 4},
+        }
+        self.assertEqual(relay.handle_event(image), "queued")
+        self.drain()
+        payload = ROUTER["posts"][0]["payload"]
+        self.assertEqual(payload["message"], "A sunset")
+        self.assertEqual(payload["fileName"], "shot.png")
+        self.assertEqual(payload["msgType"], "m.image")
+        self.assertNotIn("replacesPlaceholderId", payload)
+        self.assertNotIn("edited", payload)
+        self.assertTrue(payload["mediaPath"].endswith(".png"))
+        with open(payload["mediaPath"], "rb") as handle:
+            self.assertEqual(handle.read(), b"png!")
+        self.assertGreaterEqual(MEDIA_HITS["v3"], 1)
+
+    def test_20_download_failure_still_posts(self):
+        image = ev(OWNER, "gone.jpg", room="!outmedia:gmbridge.local")
+        image["content"] = {
+            "msgtype": "m.image",
+            "body": "gone.jpg",
+            "url": "mxc://gmbridge.local/missing-file",
+            "info": {"mimetype": "image/jpeg", "size": 10},
+        }
+        self.assertEqual(relay.handle_event(image), "queued")
+        self.drain()
+        payload = ROUTER["posts"][0]["payload"]
+        self.assertIsNone(payload["mediaPath"])
+        self.assertEqual(payload["mediaError"], "HTTP 404")
+        self.assertTrue(payload["hasMedia"])
+
+    def test_21_oversized_media_is_not_saved(self):
+        old = relay.MEDIA_MAX_BYTES
+        relay.MEDIA_MAX_BYTES = 8
+        try:
+            image = ev(OWNER, "big.jpg", room="!outmedia:gmbridge.local")
+            image["content"] = {
+                "msgtype": "m.image",
+                "body": "big.jpg",
+                "url": "mxc://gmbridge.local/big1",
+                "info": {"mimetype": "image/jpeg", "size": 50},
+            }
+            MEDIA["big1"] = b"y" * 50
+            before = MEDIA_HITS["v1"]
+            self.assertEqual(relay.handle_event(image), "queued")
+            self.drain()
+            payload = ROUTER["posts"][0]["payload"]
+            self.assertIsNone(payload["mediaPath"])
+            self.assertEqual(payload["mediaError"], "too large")
+            self.assertEqual(MEDIA_HITS["v1"], before)
+            image2 = ev(OWNER, "stream.jpg", room="!outmedia:gmbridge.local")
+            image2["content"] = {
+                "msgtype": "m.image",
+                "body": "stream.jpg",
+                "url": "mxc://gmbridge.local/stream1",
+                "info": {"mimetype": "image/jpeg"},
+            }
+            MEDIA["stream1"] = b"z" * 20
+            self.assertEqual(relay.handle_event(image2), "queued")
+            self.drain()
+            payload2 = ROUTER["posts"][1]["payload"]
+            self.assertIsNone(payload2["mediaPath"])
+            self.assertEqual(payload2["mediaError"], "too large")
+        finally:
+            relay.MEDIA_MAX_BYTES = old
+
+    def test_22_retention_deletes_old_files_only(self):
+        old_dir = os.path.join(relay.MEDIA_DIR, "2000-01-01")
+        new_dir = os.path.join(relay.MEDIA_DIR, "2099-01-01")
+        os.makedirs(old_dir, exist_ok=True)
+        os.makedirs(new_dir, exist_ok=True)
+        old = os.path.join(old_dir, "old.jpg")
+        new = os.path.join(new_dir, "new.jpg")
+        with open(old, "wb") as handle:
+            handle.write(b"old")
+        with open(new, "wb") as handle:
+            handle.write(b"new")
+        aged = time.time() - 30 * 86400
+        os.utime(old, (aged, aged))
+        self.assertGreaterEqual(relay.prune_media(), 1)
+        self.assertFalse(os.path.exists(old))
+        self.assertTrue(os.path.exists(new))
+        with open(new, "rb") as handle:
+            self.assertEqual(handle.read(), b"new")
+
+    def test_23_inbound_text_posts_nothing(self):
+        self.assertEqual(relay.handle_event(ev(GHOST, "hello from ada")), "inbound-counted")
+        self.drain()
+        self.assertEqual(ROUTER["posts"], [])
+
+    def test_24_inbound_placeholder_then_image(self):
+        room = "!inboundmedia:gmbridge.local"
+        notice = ev(GHOST, "Waiting for attachment photo.jpg", room=room)
+        notice["content"]["msgtype"] = "m.notice"
+        self.assertEqual(relay.handle_event(notice), "inbound-counted")
+        self.drain()
+        self.assertEqual(ROUTER["posts"], [])
+        MEDIA["in1"] = b"jpeg"
+        edited = replace_edit(notice, "photo.jpg")
+        edited["content"]["m.new_content"] = {
+            "msgtype": "m.image",
+            "body": "Look",
+            "filename": "photo.jpg",
+            "url": "mxc://gmbridge.local/in1",
+            "info": {"mimetype": "image/jpeg", "size": 4},
+        }
+        self.assertEqual(relay.handle_event(edited), "incoming-media")
+        self.assertEqual(relay.handle_event(edited), "duplicate")
+        self.drain()
+        self.assertEqual(len(ROUTER["posts"]), 1)
+        posted = ROUTER["posts"][0]
+        self.assertEqual(posted["event"], "gmessages:incoming-media")
+        payload = posted["payload"]
+        self.assertEqual(payload["sender"], "+15555550100")
+        self.assertEqual(payload["senderName"], "Ada")
+        self.assertEqual(payload["conversationId"], room)
+        self.assertFalse(payload["isGroup"])
+        self.assertEqual(payload["caption"], "Look")
+        self.assertEqual(payload["fileName"], "photo.jpg")
+        self.assertEqual(payload["replacesPlaceholderId"], notice["event_id"])
+        self.assertNotIn("edited", payload)
+        self.assertTrue(os.path.isfile(payload["mediaPath"]))
+        with open(payload["mediaPath"], "rb") as handle:
+            self.assertEqual(handle.read(), b"jpeg")
+        self.assertIn("sentAt", payload)
+        self.assertIn("originServerTs", payload)
+        self.assertIn("googleMessageAt", payload)
+
+    def test_25_inbound_direct_image_and_download_failure(self):
+        room = "!inboundmedia:gmbridge.local"
+        MEDIA["in2"] = b"png!"
+        direct = ev(GHOST, "pic.png", room=room)
+        direct["content"] = {
+            "msgtype": "m.image",
+            "body": "pic.png",
+            "url": "mxc://gmbridge.local/in2",
+            "info": {"mimetype": "image/png", "size": 4},
+        }
+        self.assertEqual(relay.handle_event(direct), "incoming-media")
+        failed = ev(GHOST, "nope.jpg", room=room)
+        failed["content"] = {
+            "msgtype": "m.image",
+            "body": "nope.jpg",
+            "url": "mxc://gmbridge.local/in-missing",
+            "info": {"mimetype": "image/jpeg", "size": 3},
+        }
+        self.assertEqual(relay.handle_event(failed), "incoming-media")
+        self.drain()
+        self.assertEqual([p["event"] for p in ROUTER["posts"]], [
+            "gmessages:incoming-media",
+            "gmessages:incoming-media",
+        ])
+        self.assertTrue(ROUTER["posts"][0]["payload"]["mediaPath"])
+        self.assertIsNone(ROUTER["posts"][1]["payload"]["mediaPath"])
+        self.assertEqual(ROUTER["posts"][1]["payload"]["mediaError"], "HTTP 404")
+        self.assertEqual(ROUTER["posts"][1]["payload"]["sender"], "+15555550100")
 
 
 if __name__ == "__main__":
