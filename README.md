@@ -331,7 +331,9 @@ The signature covers the exact bytes of the request body. Redirects are not foll
 - `mms:downloaded` contains the text and the attachments as Base64. Two limits apply, and you can change both:
   - One attachment: 1 MiB (Settings > Inbox). A larger one is listed without its `data`.
   - One request: 1 MiB (*Largest request* in the bot). If it would be larger, the largest attachments lose their `data` and get `dataOmitted`. Base64 adds a third, so about 750 KB of photos fit.
-- Other events: `mms:received`, `sms:sent`, `sms:delivered`, `sms:failed` with a `reason`, `sms:cancelled`, `sms:data-received`, `system:ping`, `app:started`. Choose them per bot.
+- Other events: `mms:received`, `message:sent`, `message:delivered`, `message:failed` with a `reason`, `message:cancelled`, `sms:data-received`, `system:ping`, `app:started`. Choose them per bot.
+- `message:sent`, `message:delivered`, `message:failed` and `message:cancelled` are the names to use for outgoing messages. The phone sends each of those states twice, once under the new name and once under the older name `sms:sent`, `sms:delivered`, `sms:failed` or `sms:cancelled`, with the same payload. A bot that listens to the older name keeps working. A bot that listens to both gets two requests. Incoming events are unchanged: an SMS or RCS message is still `sms:received`, and an MMS is still `mms:received` or `mms:downloaded`.
+- `payload.messageId` is the same string as the message's `id` in the app and in `GET /inbox`, and the key for an MMS attachment. An SMS id looks like `text:` followed by hex. An RCS notification looks like `rcs:` followed by hex. An MMS id looks like `mms:` or `mms-header:` followed by hex. See [MMS](docs/MMS.md#message-id-and-deduplication).
 
 **No doubles.** A plain SMS reaches the app as an SMS and as a Google Messages notification. The app compares sender and text over 30 seconds (Grok Bot > Filters) and forwards it once. The notification waits 3 to 8 seconds so that the SMS or MMS, which contains more, goes first. RCS messages therefore arrive a few seconds late.
 

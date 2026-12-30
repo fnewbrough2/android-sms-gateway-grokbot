@@ -117,6 +117,110 @@ val MIGRATION_21_22 = object : Migration(21, 22) {
  * A bot without rules used to get every message. Now it gets none unless it is the default, so the
  * bots that relied on it get a rule that says the same.
  */
+/**
+ * Re-keys SMS, data-SMS and RCS inbox rows (and pending SMS/data cloud-upload
+ * rows) from the legacy `<prefix>:<signed-decimal hashCode>` form to
+ * `<prefix>:<unsigned-hex hashCode>`. Both encode the same 32 bits, so a row
+ * re-exported after the upgrade dedupes instead of duplicating. Pending
+ * SMS/data uploads that were queued under the bare unsigned-hex hashCode gain
+ * the `text:` or `data:` prefix. MMS rows keep their legacy ids; refresh
+ * dedupe probes those through the provider `_id`.
+ *
+ * Upstream shipped this as database 25 to 26. This fork already used version
+ * 26 for the bot directory, so the same data change is version 36 to 37.
+ */
+val MIGRATION_36_37 = object : Migration(36, 37) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        rekeyLegacyTextDataIds(
+            database,
+            "incoming_messages",
+            "id",
+            "type IN ('SMS', 'DATA_SMS', 'RCS')",
+        )
+        rekeyLegacyTextDataIds(
+            database,
+            "gateway__inbox_upload",
+            "message_id",
+            "type IN ('SMS', 'DATA_SMS')",
+        )
+        prefixBareHexUploadIds(database)
+    }
+}
+
+private fun rekeyLegacyTextDataIds(
+    database: SupportSQLiteDatabase,
+    table: String,
+    idColumn: String,
+    where: String,
+) {
+    val updates = mutableListOf<Triple<Long, String, String>>()
+    database.query(
+        "SELECT rowid, $idColumn FROM $table WHERE $where AND ($idColumn GLOB '*:[0-9]*' OR $idColumn GLOB '*:-[0-9]*')",
+    ).use { cursor ->
+        while (cursor.moveToNext()) {
+            val legacyId = cursor.getString(1) ?: continue
+            val value = legacyId.substringAfter(':').toLongOrNull() ?: continue
+            val newId = "${legacyId.substringBefore(':')}:${value.toUInt().toString(16)}"
+            updates += Triple(cursor.getLong(0), legacyId, newId)
+        }
+    }
+    assignFinalIds(database, table, idColumn, updates)
+}
+
+/**
+ * Prefixes pending SMS/data upload rows queued under the legacy bare
+ * unsigned-hex hashCode with `text:` or `data:`. Runs after
+ * [rekeyLegacyTextDataIds], whose finals are visible to the collision guard.
+ */
+private fun prefixBareHexUploadIds(database: SupportSQLiteDatabase) {
+    val table = "gateway__inbox_upload"
+    val idColumn = "message_id"
+    val updates = mutableListOf<Triple<Long, String, String>>()
+    database.query(
+        "SELECT rowid, $idColumn, type FROM $table " +
+            "WHERE type IN ('SMS', 'DATA_SMS') AND $idColumn NOT GLOB '*:*'",
+    ).use { cursor ->
+        while (cursor.moveToNext()) {
+            val legacyId = cursor.getString(1) ?: continue
+            if (!legacyId.matches(Regex("[0-9a-f]+"))) continue
+            val prefix = if (cursor.getString(2) == "SMS") "text:" else "data:"
+            updates += Triple(cursor.getLong(0), legacyId, prefix + legacyId)
+        }
+    }
+    assignFinalIds(database, table, idColumn, updates)
+}
+
+/**
+ * Parks every selected row under a rowid-unique temp key before assigning
+ * finals, so a new key that still belongs to another legacy row cannot skip
+ * or strand a row. A final id that already exists outside this batch restores
+ * the legacy id. No row is left parked.
+ */
+private fun assignFinalIds(
+    database: SupportSQLiteDatabase,
+    table: String,
+    idColumn: String,
+    updates: List<Triple<Long, String, String>>,
+) {
+    fun tempKey(rowid: Long) = "\u0001mig32:$rowid-x"
+    updates.forEach { (rowid, _, _) ->
+        database.execSQL(
+            "UPDATE $table SET $idColumn = ? WHERE rowid = ?",
+            arrayOf<Any>(tempKey(rowid), rowid),
+        )
+    }
+    updates.forEach { (rowid, legacyId, newId) ->
+        database.execSQL(
+            "UPDATE $table SET $idColumn = ? WHERE $idColumn = ? AND NOT EXISTS (SELECT 1 FROM $table WHERE $idColumn = ?)",
+            arrayOf<Any>(newId, tempKey(rowid), newId),
+        )
+        database.execSQL(
+            "UPDATE $table SET $idColumn = ? WHERE rowid = ? AND $idColumn = ?",
+            arrayOf<Any>(legacyId, rowid, tempKey(rowid)),
+        )
+    }
+}
+
 class KeepCatchAllTargets : AutoMigrationSpec {
     override fun onPostMigrate(db: SupportSQLiteDatabase) = db.execSQL(
         """

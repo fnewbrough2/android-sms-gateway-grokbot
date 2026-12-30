@@ -90,6 +90,9 @@ class SchemaFixturesTest(unittest.TestCase):
         self.assertIn("valid/v1-with-voice-intros.json", files)
         self.assertIn("valid/v1-with-reply-relay.json", files)
         self.assertIn("valid/v1-exported.json", files)
+        self.assertIn("valid/v1-legacy-events.json", files)
+        self.assertIn("valid/v1-message-events.json", files)
+        self.assertIn("valid/v1-mixed-events.json", files)
         for case in self.manifest["valid"]:
             with self.subTest(case["name"]):
                 config = self.load(case["file"])
@@ -121,6 +124,29 @@ class SchemaFixturesTest(unittest.TestCase):
                     self.assertEqual(config["replyRelay"]["url"], "https://example.com/reply-relay")
                     self.assertEqual(config["replyRelay"]["secret"], "relay-secret")
                     self.assertNotIn("replyRelay", self.load("valid/v1-bots-only.json"))
+
+    def test_event_names_accept_both_families_and_reject_unknown(self):
+        legacy = self.load("valid/v1-legacy-events.json")
+        fresh = self.load("valid/v1-message-events.json")
+        mixed = self.load("valid/v1-mixed-events.json")
+        unknown = self.load("invalid/unknown-event.json")
+        for config in (legacy, fresh, mixed):
+            self.validator.validate(config)
+            gen.validate(config)
+        self.assertEqual(
+            legacy["bots"][0]["events"],
+            ["sms:received", "sms:sent", "sms:delivered", "sms:failed", "sms:cancelled"],
+        )
+        self.assertEqual(
+            fresh["bots"][0]["events"],
+            ["sms:received", "message:sent", "message:delivered", "message:failed", "message:cancelled"],
+        )
+        self.assertEqual(mixed["bots"][0]["events"], ["sms:received", "sms:sent", "message:delivered"])
+        self.assertIn("sms:batch:received", unknown["bots"][0]["events"])
+        with self.assertRaises(gen.ConfigError):
+            gen.validate(unknown)
+        with self.assertRaises(ValidationError):
+            self.validator.validate(unknown)
 
     def test_invalid_fixtures(self):
         self.assertGreaterEqual(len(self.manifest["invalid"]), 1)

@@ -151,11 +151,13 @@
           "type": ["array", "null"],
           "items": {
             "enum": [
-              "sms:received", "mms:downloaded", "mms:received", "sms:sent", "sms:delivered",
-              "sms:failed", "sms:cancelled", "sms:data-received", "system:ping", "app:started"
+              "sms:received", "mms:downloaded", "mms:received",
+              "message:sent", "message:delivered", "message:failed", "message:cancelled",
+              "sms:sent", "sms:delivered", "sms:failed", "sms:cancelled",
+              "sms:data-received", "system:ping", "app:started"
             ]
           },
-          "description": "What this bot gets. Null or absent keeps the phone's setting. A new bot starts with sms:received and mms:downloaded."
+          "description": "What this bot gets. message:sent, message:delivered, message:failed and message:cancelled are the names to use for outgoing messages. The sms:sent, sms:delivered, sms:failed and sms:cancelled names are older and still accepted. Null or absent keeps the phone's setting. A new bot starts with sms:received and mms:downloaded."
         }
       }
     },

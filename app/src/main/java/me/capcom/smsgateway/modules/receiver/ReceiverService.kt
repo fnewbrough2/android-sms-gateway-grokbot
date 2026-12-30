@@ -227,8 +227,10 @@ class ReceiverService : KoinComponent {
         }
 
         if (incomingMessagesService.isMessageProcessed(message)) {
-            // An export repeats old messages on purpose, for example for a new cloud account.
-            if (channel == null) upload()
+            // A message already saved (received while cloud upload was off, or with no
+            // passphrase) must still reach the cloud when it is seen again. Re-enqueue
+            // is idempotent while a copy is pending, and the server ignores a second copy.
+            upload()
             logsService.insert(
                 LogEntry.Priority.DEBUG,
                 MODULE_NAME,
@@ -276,7 +278,7 @@ class ReceiverService : KoinComponent {
 
         val (event, payload) = when (message) {
             is InboxMessage.Text -> WebHookEvent.SmsReceived to SmsEventPayload.SmsReceived(
-                messageId = message.hashCode().toUInt().toString(16),
+                messageId = incoming.id,
                 message = message.text,
                 sender = incoming.sender,
                 simNumber = simNumber,
@@ -285,7 +287,7 @@ class ReceiverService : KoinComponent {
             )
 
             is InboxMessage.Notification -> WebHookEvent.SmsReceived to SmsEventPayload.SmsReceived(
-                messageId = message.hashCode().toUInt().toString(16),
+                messageId = incoming.id,
                 message = message.text,
                 sender = incoming.sender,
                 simNumber = null,
@@ -303,7 +305,7 @@ class ReceiverService : KoinComponent {
             )
 
             is InboxMessage.Data -> WebHookEvent.SmsDataReceived to SmsEventPayload.SmsDataReceived(
-                messageId = message.hashCode().toUInt().toString(16),
+                messageId = incoming.id,
                 data = Base64.encodeToString(message.data, Base64.NO_WRAP),
                 simNumber = simNumber,
                 receivedAt = message.date,
@@ -312,7 +314,7 @@ class ReceiverService : KoinComponent {
             )
 
             is InboxMessage.MmsHeaders -> WebHookEvent.MmsReceived to MmsReceivedPayload(
-                messageId = message.messageId ?: message.transactionId,
+                messageId = incoming.id,
                 simNumber = simNumber,
                 transactionId = message.transactionId,
                 subject = message.subject,
@@ -324,7 +326,7 @@ class ReceiverService : KoinComponent {
             )
 
             is InboxMessage.MMS -> WebHookEvent.MmsDownloaded to MmsDownloadedPayload(
-                messageId = message.messageId,
+                messageId = incoming.id,
                 sender = incoming.sender,
                 recipient = recipient,
                 simNumber = simNumber,
@@ -660,6 +662,7 @@ class ReceiverService : KoinComponent {
     private fun InboxMessage.MMS.withoutInlineData(): InboxMessage.MMS {
         return InboxMessage.MMS(
             messageId = messageId,
+            transactionId = transactionId,
             body = body,
             subject = subject,
             attachments = attachments.map {
@@ -672,9 +675,12 @@ class ReceiverService : KoinComponent {
                     omitted = true,
                 )
             },
+            recipients = recipients,
             address = address,
             date = date,
             subscriptionId = subscriptionId,
+            providerId = providerId,
+            threadId = threadId,
             group = group,
         )
     }

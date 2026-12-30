@@ -84,6 +84,8 @@ class ReceiverPipelineTest {
         val payload = event["payload"].asJsonObject
         assertEquals("sms_received", payload["source"].asString)
         assertEquals("Atlas: hi", payload["message"].asString)
+        assertEquals(saved().single().id, payload["messageId"].asString)
+        assertTrue(payload["messageId"].asString.startsWith("text:"))
         assertEquals("+15551234567", payload["sender"].asString)
         assertEquals(1, saved().size)
     }
@@ -208,6 +210,21 @@ class ReceiverPipelineTest {
         receiver.process(gateway.context, sms("hi"), channel = null)
 
         assertEquals(listOf("SMS"), uploads())
+    }
+
+    @Test
+    fun `a message already saved is uploaded when it is seen again`() = runBlocking {
+        turnOnCloudInbox()
+        val message = sms("hi")
+        receive(MessageChannel.SmsBroadcast, message)
+        val repository = gateway.get<InboxUploadRepository>()
+        uploads()
+        repository.complete(repository.getPending().map { it.id })
+
+        receive(MessageChannel.SmsBroadcast, message)
+
+        assertEquals(listOf("SMS"), uploads())
+        assertEquals(message.id, repository.getPending().single().messageId)
     }
 
     @Test

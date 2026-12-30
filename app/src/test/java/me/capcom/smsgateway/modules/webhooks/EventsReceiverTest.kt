@@ -14,6 +14,8 @@ import me.capcom.smsgateway.modules.health.domain.Status
 import me.capcom.smsgateway.modules.messages.events.MessageStateChangedEvent
 import me.capcom.smsgateway.modules.ping.events.PingEvent
 import me.capcom.smsgateway.testing.GatewayRule
+import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,6 +56,21 @@ class EventsReceiverTest {
 
         val ping = PingEvent(HealthResponse(HealthResult(Status.PASS, emptyMap())))
         emitUntil(sent("m2"), ping) { queued("sms:sent") > 0 && queued("system:ping") > 0 }
+        receiver.stop()
+    }
+
+    @Test
+    fun `a sent message reaches both the legacy name and the message name`() = runBlocking {
+        gateway.addTarget(path = "/legacy") { copy(events = listOf("sms:sent")) }
+        gateway.addTarget(path = "/next") { copy(events = listOf("message:sent")) }
+        val receiver = EventsReceiver()
+        receiver.start()
+
+        emitUntil(sent("m1")) { queued("sms:sent") == 1 && queued("message:sent") == 1 }
+        assertEquals(
+            listOf(WebHookEvent.SmsSent, WebHookEvent.MessageSent),
+            EventsReceiver.eventsForState(ProcessingState.Sent),
+        )
         receiver.stop()
     }
 

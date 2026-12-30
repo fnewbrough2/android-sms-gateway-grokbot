@@ -1,6 +1,30 @@
 # Changelog
 
-The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) at commit `7c56ca2` (after v1.80.3). Upstream's own history is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
+The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) at commit `91fa8a4` (v1.81.1). Upstream's own history is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
+
+## 1.8.0
+
+Older `.gbconfig` and `.gbconfig.enc` files import as before, and an update keeps all bots, pictures, introductions and settings. Nothing new has to be turned on.
+
+This release brings in upstream v1.80.4, v1.81.0 and v1.81.1 (commits `1b948c6`, `d5c5a11`, `a9db8cb`, `2974073` and `91fa8a4`, on top of v1.80.3 at `7c56ca2`).
+
+### Added
+
+- **Outgoing webhook names.** A sent, delivered, failed or cancelled message is announced as `message:sent`, `message:delivered`, `message:failed` or `message:cancelled`. The same announcement is still sent as `sms:sent`, `sms:delivered`, `sms:failed` or `sms:cancelled`, with the same payload. Use the `message:` names for a new bot. A bot that already listens to the `sms:` names keeps receiving them. A bot that listens to both gets two requests. Incoming events are unchanged.
+- The same four `message:` names are accepted in a version 1 `.gbconfig` file, in the bot editor and on `POST /webhooks`. Any other unknown event name is still rejected. The file stays version 1, so an existing file imports unchanged.
+
+### Changed
+
+- **One id per message.** The webhook `messageId`, the row in the incoming list, the cloud inbox upload and an MMS attachment download all use the same id. An SMS id looks like `text:` and hex. An RCS notification looks like `rcs:` and hex. An MMS id looks like `mms:` or `mms-header:` and hex, taken from the carrier Message-ID when the message has one. Without that header, the id is a digest that also includes the Android conversation, so two conversations that share a second and the same text stay apart. See [docs/MMS.md](docs/MMS.md#message-id-and-deduplication).
+- An update rewrites stored SMS, data-SMS and RCS ids, and pending SMS and data uploads, from the older signed number to that hex form. MMS rows already on the phone keep their older `mms:` id. A later refresh does not save them a second time, and an attachment stored under the older id can still be downloaded with it.
+- A message that was saved while cloud upload was off, or while no encryption passphrase was set, is uploaded when the phone sees it again. A second upload of the same id is ignored.
+- A delivery report that arrives with no status PDU is treated as delivered. A report that contains a PDU the app cannot read still leaves the message as it was.
+
+### Migration
+
+- No new config file is required. Bots, routes, filters, pictures and voice introductions import as before.
+- A routine that only understands `sms:received` and `mms:downloaded` does not need a change. Those events are the same.
+- A routine that stored the old SMS `messageId` (hex with no `text:` prefix) or the MMS provider row number will see new ids after the update. Match on `deviceId` and `messageId` together. Do not subscribe a bot to both `sms:sent` and `message:sent` unless two requests are wanted.
 
 ## 1.7.1
 

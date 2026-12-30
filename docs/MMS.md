@@ -26,6 +26,7 @@ This document covers:
     - [Flow](#flow)
     - [Webhook: `mms:received`](#webhook-mmsreceived)
     - [Webhook: `mms:downloaded`](#webhook-mmsdownloaded)
+    - [Message ID and deduplication](#message-id-and-deduplication)
     - [MMS groups](#mms-groups)
     - [Fetching attachment bytes](#fetching-attachment-bytes)
   - [Inbox API](#inbox-api)
@@ -184,7 +185,7 @@ downloaded.
 {
   "event": "mms:received",
   "payload": {
-    "messageId": "hex-derived-id",
+    "messageId": "mms-header:a1b2c3d4e5f60718293a4b5c",
     "sender": "+15550009999",
     "recipient": "+15551234567",
     "simNumber": 1,
@@ -209,7 +210,7 @@ the gateway.
 {
   "event": "mms:downloaded",
   "payload": {
-    "messageId": "hex-derived-id",
+    "messageId": "mms:9f86d081884c7d659a2feaa0c55ad015a1b2",
     "sender": "+15550009999",
     "recipient": "+15551234567",
     "simNumber": 1,
@@ -228,6 +229,24 @@ the gateway.
   }
 }
 ```
+
+### Message ID and deduplication
+
+`mms:received` and `mms:downloaded` build their ids from the same key, and only the prefix differs:
+
+1. **Carrier `Message-ID`**, hashed when the MMS carries it.
+2. **`transaction-id`**, hashed when the `Message-ID` is absent.
+3. **Content digest**, for `mms:downloaded` only, when neither header is present. It is the first 16 bytes of the SHA-256 of the sender, timestamp, subject, body, sorted recipients, sorted attachment metadata (type, name and size) and the Android thread id. Attachment bytes, the provider row id and part ids are left out. Recipients include To and Cc, because both are members of the conversation. The thread id keeps two conversations apart when they share a second and the same text.
+
+| Event | Prefix | Key | Total length |
+| --- | --- | --- | --- |
+| `mms:received` | `mms-header:` | 24 hex digits | 35 characters |
+| `mms:downloaded` with a carrier key | `mms:` | 24 hex digits | 28 characters |
+| `mms:downloaded` with a content digest | `mms:` | 32 hex digits | 36 characters |
+
+When the notification and the downloaded row carry the same carrier `Message-ID`, the hex after `mms-header:` and `mms:` matches, so the two events can be paired. Pairing is unavailable when either side falls back. The same string is the webhook `messageId`, the cloud upload id, the `id` from `GET /inbox`, and the attachment key.
+
+Deduplicate on `deviceId` plus `messageId`. The content digest is a hash, not a unique identity: two different MMS with the same sender, recipients, timestamp, subject, body and attachment metadata collide, and the second is treated as already processed. Messages saved before 1.8.0 keep their older `mms:<hash>` id. Attachment downloads still accept that older id.
 
 ### MMS groups
 
@@ -258,9 +277,9 @@ curl -u "<user>:<pass>" \
   -o photo.jpg
 ```
 
-`<messageId>` accepts either the `messageId` from the `mms:downloaded`
-payload (the MMS provider id, the same value the cloud inbox upload uses)
-or the message's `id` from `GET /inbox` responses.
+`<messageId>` is the `messageId` from the `mms:downloaded` payload. That is
+also the `id` from `GET /inbox` and the id used by the cloud inbox upload.
+Messages saved before 1.8.0 remain addressable by their earlier `mms:<hash>` id.
 
 `Content-Type` reflects the attachment's MIME type; `Content-Disposition`
 carries the original filename when one was present.
@@ -296,7 +315,7 @@ Default response (attachments excluded):
 ```json
 [
   {
-    "id": "hex-derived-id",
+    "id": "mms:9f86d081884c7d659a2feaa0c55ad015a1b2",
     "type": "MMS_DOWNLOADED",
     "sender": "+15550009999",
     "recipient": "+15551234567",
@@ -313,7 +332,7 @@ Pass `?includeAttachments=true` to include attachment metadata:
 ```json
 [
   {
-    "id": "hex-derived-id",
+    "id": "mms:9f86d081884c7d659a2feaa0c55ad015a1b2",
     "type": "MMS_DOWNLOADED",
     "sender": "+15550009999",
     "recipient": "+15551234567",
@@ -476,6 +495,7 @@ Answers:
   `mms:downloaded`.** The app likely isn't the default SMS app, or the
   device dropped the MMS APN while downloading. Check the app's log
   screen for `MMS download failed` entries.
+- **An MMS disappears while the webhook says it was delivered.** A dedupe keyed on `messageId` alone can drop a different message whose content hash collides, including one from another phone. Key dedupe on `deviceId` and `messageId`. See [Message ID and deduplication](#message-id-and-deduplication).
 - **A large attachment is missing from the `mms:downloaded` payload.** The
   part is larger than the *Max inline attachment size* setting, so only its
   metadata is reported. The bytes are kept on the device — fetch them with
