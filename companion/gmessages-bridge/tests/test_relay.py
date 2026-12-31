@@ -209,6 +209,12 @@ class RelayTests(unittest.TestCase):
     def setUp(self):
         ROUTER.update(up=True, posts=[], sigs=[])
         BRIDGE["up"] = True
+        # The suite shares one database. A message from an earlier test in the
+        # same millisecond would be treated as the message this test is editing.
+        with relay.STORE.lock:
+            relay.STORE.db.executescript(
+                "DELETE FROM seen; DELETE FROM outbox; DELETE FROM outgoing_msg; DELETE FROM meta;"
+            )
 
     def drain(self):
         relay.deliver_once()

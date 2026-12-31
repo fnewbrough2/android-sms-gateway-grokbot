@@ -121,6 +121,11 @@ class GrokBotAutoStatusServiceTest {
         waitFor(STATE_PLAYING)
     }
 
+    /** Play publishes the Talk action in the same state as PLAYING, a task later on a busy looper. */
+    private fun waitForTalk() = waitUntil("talk action") {
+        state.customActions.any { it.action == GrokBotAutoStatusService.ACTION_TALK }
+    }
+
     private fun assertQuiet() {
         assertEquals(STATE_STOPPED, state.state)
         assertFalse(service.session.isActive)
@@ -356,6 +361,7 @@ class GrokBotAutoStatusServiceTest {
         waitFor(STATE_STOPPED)
 
         speak("bots/${atlas.id}")
+        waitForTalk()
         val talk = state.customActions.single()
         assertEquals(GrokBotAutoStatusService.ACTION_TALK, talk.action)
         assertEquals("Talk", talk.name.toString())
@@ -370,6 +376,7 @@ class GrokBotAutoStatusServiceTest {
         awaitVoiceCard(atlas.id)
         val notification = voiceCards().single { it.id == AutoVoiceNotifications.notificationId(atlas.id) }.notification
         assertEquals(0, notification.flags and Notification.FLAG_ONLY_ALERT_ONCE)
+        waitForTalk()
         assertEquals(GrokBotAutoStatusService.ACTION_TALK, state.customActions.single().action)
 
         voice.enabled = false
