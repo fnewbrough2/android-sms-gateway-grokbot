@@ -2,6 +2,15 @@
 
 The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) at commit `91fa8a4` (v1.81.1). Upstream's own history is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
 
+## 1.8.1
+
+The same app as 1.8.0. The signed 1.8.0 package was not published.
+
+### Fixed
+
+- A voice-card reply that finishes late no longer replaces the card with an older copy, so a later spoken turn stays on the card.
+- The release tests no longer fail when an earlier relay message shares a millisecond with the one under test, or when the Talk action arrives a moment after playback starts.
+
 ## 1.8.0
 
 Older `.gbconfig` and `.gbconfig.enc` files import as before, and an update keeps all bots, pictures, introductions and settings. Nothing new has to be turned on. How to move from 1.7.x, including the export and the way back, is in [Upgrading from 1.7.x to 1.8.0](README.md#upgrading-from-17x-to-180).
