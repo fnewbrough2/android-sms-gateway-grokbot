@@ -85,6 +85,9 @@ class GbConfigSchemaFixturesTest {
         assertTrue(files.contains("valid/v1-with-voice-intros.json"))
         assertTrue(files.contains("valid/v1-with-reply-relay.json"))
         assertTrue(files.contains("valid/v1-exported.json"))
+        assertTrue(files.contains("valid/v1-legacy-events.json"))
+        assertTrue(files.contains("valid/v1-message-events.json"))
+        assertTrue(files.contains("valid/v1-mixed-events.json"))
 
         valid.forEach { element ->
             val case = element.asJsonObject

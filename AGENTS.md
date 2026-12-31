@@ -26,6 +26,7 @@ ruff check tools mcp companion/gmessages-bridge
 - Cloud Server is on by default after a new install. Its login is on the Home tab. An update from a build that had it off leaves it off.
 - Local Server is off by default. Turn it on in Settings > Advanced.
 - `.gbconfig` files are version 1. `schemas/gbconfig.v1.schema.json` is the contract, including `bots`, optional `filters`, and optional `routes`. `GbConfigReader` and `tools/gbconfig_gen.py` both enforce it. `schemas/fixtures/` is the shared golden set.
+- Upstream is synced through [capcom6/android-sms-gateway](https://github.com/capcom6/android-sms-gateway) v1.81.1 (`91fa8a4`). Outgoing webhooks use `message:sent`, `message:delivered`, `message:failed` and `message:cancelled`. The older `sms:sent`, `sms:delivered`, `sms:failed` and `sms:cancelled` names are still accepted and still sent. A `.gbconfig` stays version 1: its event list includes both families and still rejects any other name.
 - The default config directory on the phone is `Documents/GrokBot/`.
 - Do not move or retag a published release. `v1.0.0` and `v1.1.0` stay on the commits they already point at.
 

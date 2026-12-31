@@ -203,6 +203,23 @@ class ListBotsTest(unittest.TestCase):
         self.assertEqual(result["bots"][0]["name"], "Atlas")
         self.assertNotIn("example.com", json.dumps(result))
 
+    def test_message_events_are_accepted_and_unknown_events_are_not(self):
+        fixtures = FIXTURE.parents[1]
+        legacy = list_bots_tool(env={"SMS_GATEWAY_GBCONFIG_PATH": str(fixtures / "valid" / "v1-legacy-events.json")})
+        fresh = list_bots_tool(env={"SMS_GATEWAY_GBCONFIG_PATH": str(fixtures / "valid" / "v1-message-events.json")})
+        mixed = list_bots_tool(env={"SMS_GATEWAY_GBCONFIG_PATH": str(fixtures / "valid" / "v1-mixed-events.json")})
+        unknown = list_bots_tool(env={"SMS_GATEWAY_GBCONFIG_PATH": str(fixtures / "invalid" / "unknown-event.json")})
+        self.assertTrue(legacy["ok"])
+        self.assertTrue(fresh["ok"])
+        self.assertTrue(mixed["ok"])
+        self.assertEqual(legacy["bots"][0]["id"], "atlas")
+        self.assertFalse(unknown["ok"])
+        self.assertIn("sms:batch:received", unknown["error"])
+        self.assertIn("Message sent", unknown["error"])
+        self.assertIn("Older: SMS sent", unknown["error"])
+        self.assertLess(unknown["error"].index("Message sent"), unknown["error"].index("Older:"))
+        self.assertNotIn("example.com", unknown["error"])
+
     def test_missing_path(self):
         result = list_bots_tool(env={})
         self.assertIn("SMS_GATEWAY_GBCONFIG_PATH", result["error"])

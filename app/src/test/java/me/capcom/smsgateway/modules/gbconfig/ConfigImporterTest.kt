@@ -68,7 +68,7 @@ class ConfigImporterTest {
     private fun named(name: String) = targets.getAll().single { it.name == name }
 
     private fun route(text: String) = MessageRouter
-        .route(WebHookEvent.SmsReceived, MessageFacts("+15550000000", null, text), targets.getAll())
+        .route(WebHookEvent.SmsReceived, MessageFacts("+15555550180", null, text), targets.getAll())
         .map { it.bot.name }
 
     @Test
@@ -76,7 +76,7 @@ class ConfigImporterTest {
         val atlas = gateway.addTarget("/old") {
             copy(
                 name = "Old name", isDefault = false, prefixes = listOf("Atlas:", "D:"),
-                keywords = listOf("urgent"), senders = listOf("+15551234567"),
+                keywords = listOf("urgent"), senders = listOf("+15555550167"),
                 events = listOf("sms:received"), maxBodyBytes = 64 * 1024,
             )
         }
@@ -267,11 +267,11 @@ class ConfigImporterTest {
 
     @Test
     fun `filters are merged`() {
-        filters.rules = FilterRules(blockedSenders = listOf("Spam"), allowedSenders = listOf("+15550000001"))
+        filters.rules = FilterRules(blockedSenders = listOf("Spam"), allowedSenders = listOf("+15555550181"))
 
         import("", """{"dropOtp": true}""")
         assertEquals(
-            FilterRules(listOf("Spam"), listOf("+15550000001"), dropOneTimeCodes = true), filters.rules
+            FilterRules(listOf("Spam"), listOf("+15555550181"), dropOneTimeCodes = true), filters.rules
         )
         assertEquals(30, filters.dedupWindowSeconds)
 

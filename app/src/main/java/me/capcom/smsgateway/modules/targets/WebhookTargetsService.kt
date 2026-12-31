@@ -149,6 +149,10 @@ class WebhookTargetsService(
             WebHookEvent.SmsReceived,
             WebHookEvent.MmsDownloaded,
             WebHookEvent.MmsReceived,
+            WebHookEvent.MessageSent,
+            WebHookEvent.MessageDelivered,
+            WebHookEvent.MessageFailed,
+            WebHookEvent.MessageCancelled,
             WebHookEvent.SmsSent,
             WebHookEvent.SmsDelivered,
             WebHookEvent.SmsFailed,
@@ -163,5 +167,17 @@ class WebhookTargetsService(
             WebHookEvent.SmsReceived.value,
             WebHookEvent.MmsDownloaded.value,
         )
+
+        /** The same outgoing state under the older name and the new name. */
+        val DUPLICATE_EVENT_PAIRS = listOf(
+            WebHookEvent.SmsSent.value to WebHookEvent.MessageSent.value,
+            WebHookEvent.SmsDelivered.value to WebHookEvent.MessageDelivered.value,
+            WebHookEvent.SmsFailed.value to WebHookEvent.MessageFailed.value,
+            WebHookEvent.SmsCancelled.value to WebHookEvent.MessageCancelled.value,
+        )
+
+        /** Pairs this list subscribes to twice. A bot that has both gets two requests. */
+        fun duplicateEventNames(events: Collection<String>): List<Pair<String, String>> =
+            DUPLICATE_EVENT_PAIRS.filter { (legacy, modern) -> legacy in events && modern in events }
     }
 }

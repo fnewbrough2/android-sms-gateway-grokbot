@@ -321,17 +321,20 @@ class AutoStatusLibraryTest {
         gateway.addTarget("/fail", "whk_other") { copy(name = "+1 555 555 0177", senders = listOf("*")) }
         gateway.addTarget("/named") { copy(name = "Hook example.com/abc whk_inname", senders = listOf("*")) }
 
-        receive("Dinner at eight, gate word is swordfish", "+15555550123")
-        receive("Your login code is 482913", "Bank")
-        receive("Your code is 771 204", "+15555550124")
-        receive("A confidential offer", "+1 (555) 555-0125")
-        receive("Hi there", "Mallory +15555550126")
-        receive("Hi again", "https://example.com/phish")
-        receive("Use 604118 now", "604118 is your code")
-        receive("Short code text", "55501")
+        // Recent line ids are the message time. A wall clock that happens to
+        // contain "771" used to fail this test. These times never do.
+        val shownAt = 1_700_000_000_000L
+        receive("Dinner at eight, gate word is swordfish", "+15555550123", shownAt)
+        receive("Your login code is 482913", "Bank", shownAt + 1)
+        receive("Your code is 771 204", "+15555550124", shownAt + 2)
+        receive("A confidential offer", "+1 (555) 555-0125", shownAt + 3)
+        receive("Hi there", "Mallory +15555550126", shownAt + 4)
+        receive("Hi again", "https://example.com/phish", shownAt + 5)
+        receive("Use 604118 now", "604118 is your code", shownAt + 6)
+        receive("Short code text", "55501", shownAt + 7)
         deliver()
 
-        val entries = AutoTab.entries.flatMap { entries(it) }
+        val entries = AutoTab.entries.flatMap { entries(it, shownAt + 30_000) }
         assertEquals(4 + 3 + 8, entries.size)
         entries.forEach { entry ->
             val item = "${entry.id}\n${entry.title}\n${entry.subtitle}\n${entry.speech}"

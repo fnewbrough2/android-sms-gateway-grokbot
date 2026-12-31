@@ -23,8 +23,8 @@ class MessageWithRecipientsTest {
             priority = Message.PRIORITY_DEFAULT,
         )
         val recipients = listOf(
-            MessageRecipient("1", "1234567890", ProcessingState.Pending, null),
-            MessageRecipient("1", "9876543210", ProcessingState.Processed, null)
+            MessageRecipient("1", "+15555550100", ProcessingState.Pending, null),
+            MessageRecipient("1", "+15555550101", ProcessingState.Processed, null)
         )
         val messageWithRecipients = MessageWithRecipients(message, recipients)
 
@@ -48,8 +48,8 @@ class MessageWithRecipientsTest {
             priority = Message.PRIORITY_DEFAULT,
         )
         val recipients = listOf(
-            MessageRecipient("1", "1234567890", ProcessingState.Delivered, null),
-            MessageRecipient("1", "9876543210", ProcessingState.Sent, null)
+            MessageRecipient("1", "+15555550100", ProcessingState.Delivered, null),
+            MessageRecipient("1", "+15555550101", ProcessingState.Sent, null)
         )
         val messageWithRecipients = MessageWithRecipients(message, recipients)
 
@@ -73,8 +73,8 @@ class MessageWithRecipientsTest {
             priority = Message.PRIORITY_DEFAULT,
         )
         val recipients = listOf(
-            MessageRecipient("2", "1234567890", ProcessingState.Delivered, null),
-            MessageRecipient("2", "9876543210", ProcessingState.Delivered, null)
+            MessageRecipient("2", "+15555550100", ProcessingState.Delivered, null),
+            MessageRecipient("2", "+15555550101", ProcessingState.Delivered, null)
         )
         val messageWithRecipients = MessageWithRecipients(message, recipients)
 

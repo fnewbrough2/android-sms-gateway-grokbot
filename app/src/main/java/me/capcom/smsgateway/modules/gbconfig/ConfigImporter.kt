@@ -75,6 +75,7 @@ class ConfigImporter(
             defaultBot?.takeIf { it.enabled },
             config.routes?.let { mergeRoutes(it, planned, saved) },
             config.replyRelay,
+            config.warnings,
         )
     }
 

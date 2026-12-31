@@ -68,6 +68,7 @@ class TargetEditFragment : Fragment() {
                 id = event.ordinal + 1
                 setText(EVENT_LABELS.getValue(event))
                 minHeight = resources.getDimensionPixelSize(R.dimen.min_touch_target)
+                setOnCheckedChangeListener { _, _ -> refreshEventWarning() }
             }
             binding.layoutEvents.addView(box)
             eventBoxes[event] = box
@@ -77,7 +78,7 @@ class TargetEditFragment : Fragment() {
         binding.buttonRemovePhoto.setOnClickListener { changePicture(ByteArray(0)) }
 
         binding.buttonSave.setOnClickListener {
-            if (save()) {
+            confirmDuplicates {
                 toast(getString(R.string.saved))
                 requireActivity().finish()
             }
@@ -95,6 +96,7 @@ class TargetEditFragment : Fragment() {
             ?: targets.newTarget().let { new -> id?.let { new.copy(id = it) } ?: new }
 
         if (savedInstanceState == null) show() else form.showSecretState(targets.hasSecret(target.id))
+        refreshEventWarning()
         binding.buttonDelete.isVisible = targets.get(target.id) != null
         changePicture(savedInstanceState?.getByteArray(STATE_PICTURE))
         binding.connection.editName.doAfterTextChanged { showPicture() }
@@ -166,6 +168,41 @@ class TargetEditFragment : Fragment() {
     }
     //endregion
 
+    /** The warning stays on screen, and Save asks before it closes the editor. */
+    private fun refreshEventWarning() {
+        val pairs = selectedDuplicates()
+        binding.textEventWarning.isVisible = pairs.isNotEmpty()
+        if (pairs.isNotEmpty()) binding.textEventWarning.text = duplicateMessage(pairs)
+    }
+
+    private fun selectedDuplicates(): List<Pair<String, String>> =
+        WebhookTargetsService.duplicateEventNames(
+            eventBoxes.filterValues { it.isChecked }.keys.map { it.value }
+        )
+
+    private fun duplicateMessage(pairs: List<Pair<String, String>>): String {
+        val names = pairs.joinToString(", and ") { (legacy, modern) ->
+            "${boxText(modern)} and ${boxText(legacy)}"
+        }
+        return getString(R.string.event_both_names, names)
+    }
+
+    private fun boxText(value: String): CharSequence =
+        eventBoxes.entries.first { it.key.value == value }.value.text
+
+    private fun confirmDuplicates(andThen: () -> Unit) {
+        val pairs = selectedDuplicates()
+        if (pairs.isEmpty()) {
+            if (save()) andThen()
+            return
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setMessage(duplicateMessage(pairs))
+            .setPositiveButton(R.string.event_keep_both) { _, _ -> if (save()) andThen() }
+            .setNegativeButton(R.string.event_go_back, null)
+            .show()
+    }
+
     private fun save(): Boolean {
         val maxBodyKb = number(binding.editMaxBody, MAX_BODY_RANGE_KB, R.string.target_max_body_error)
             ?: return false
@@ -220,8 +257,10 @@ class TargetEditFragment : Fragment() {
     private fun sendPing() {
         // Saving resets the key field. While focused, it would pull the scroll position back up.
         requireActivity().currentFocus?.clearFocus()
-        if (!save()) return
+        confirmDuplicates { startPing() }
+    }
 
+    private fun startPing() {
         binding.buttonPing.isEnabled = false
         binding.pingResult.showSending()
         viewLifecycleOwner.lifecycleScope.launch {
@@ -262,6 +301,10 @@ class TargetEditFragment : Fragment() {
             WebHookEvent.SmsReceived to R.string.event_sms_received,
             WebHookEvent.MmsDownloaded to R.string.event_mms_downloaded,
             WebHookEvent.MmsReceived to R.string.event_mms_received,
+            WebHookEvent.MessageSent to R.string.event_message_sent,
+            WebHookEvent.MessageDelivered to R.string.event_message_delivered,
+            WebHookEvent.MessageFailed to R.string.event_message_failed,
+            WebHookEvent.MessageCancelled to R.string.event_message_cancelled,
             WebHookEvent.SmsSent to R.string.event_sms_sent,
             WebHookEvent.SmsDelivered to R.string.event_sms_delivered,
             WebHookEvent.SmsFailed to R.string.event_sms_failed,

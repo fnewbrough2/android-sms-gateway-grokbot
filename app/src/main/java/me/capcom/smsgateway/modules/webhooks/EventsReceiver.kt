@@ -38,13 +38,9 @@ class EventsReceiver : EventsReceiver() {
                 collectSafely<MessageStateChangedEvent>(eventBus) { event ->
                     Log.d("EventsReceiver", "Event: $event")
 
-                    val webhookEventType = when (event.state) {
-                        ProcessingState.Sent -> WebHookEvent.SmsSent
-                        ProcessingState.Delivered -> WebHookEvent.SmsDelivered
-                        ProcessingState.Failed -> WebHookEvent.SmsFailed
-                        ProcessingState.Cancelled -> WebHookEvent.SmsCancelled
-                        else -> return@collectSafely
-                    }
+                    // Legacy sms:* first, then message:*. Each registration matches one name.
+                    val eventsToEmit = eventsForState(event.state)
+                    if (eventsToEmit.isEmpty()) return@collectSafely
 
                     // Get sender's device number using SubscriptionsHelper
                     val context = get<android.content.Context>()
@@ -53,7 +49,7 @@ class EventsReceiver : EventsReceiver() {
                     }
 
                     event.phoneNumbers.forEach { destination ->
-                        val payload = when (webhookEventType) {
+                        val payload = when (eventsToEmit.first()) {
                             WebHookEvent.SmsSent -> SmsEventPayload.SmsSent(
                                 messageId = event.id,
                                 simNumber = event.simNumber,
@@ -91,16 +87,36 @@ class EventsReceiver : EventsReceiver() {
                             else -> return@forEach
                         }
 
-                        get<WebHooksService>().emit(
-                            get(),
-                            webhookEventType,
-                            payload,
-                            // Receipts are routed by the other party of the conversation.
-                            MessageFacts(sender = destination)
-                        )
+                        eventsToEmit.forEach { eventType ->
+                            get<WebHooksService>().emit(
+                                get(),
+                                eventType,
+                                payload,
+                                // Receipts are routed by the other party of the conversation.
+                                MessageFacts(sender = destination)
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+
+    companion object {
+        fun eventsForState(state: ProcessingState): List<WebHookEvent> = when (state) {
+            ProcessingState.Sent -> listOf(WebHookEvent.SmsSent, WebHookEvent.MessageSent)
+            ProcessingState.Delivered -> listOf(
+                WebHookEvent.SmsDelivered,
+                WebHookEvent.MessageDelivered,
+            )
+
+            ProcessingState.Failed -> listOf(WebHookEvent.SmsFailed, WebHookEvent.MessageFailed)
+            ProcessingState.Cancelled -> listOf(
+                WebHookEvent.SmsCancelled,
+                WebHookEvent.MessageCancelled,
+            )
+
+            else -> emptyList()
         }
     }
 

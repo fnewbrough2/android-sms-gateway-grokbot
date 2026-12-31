@@ -13,6 +13,8 @@ class ImportPlan(
     val routes: List<RoutingRule>? = null,
     /** Null when the file has no `replyRelay`, so the relay on the phone stays as it is. */
     val replyRelay: ConfigReplyRelay? = null,
+    /** Notes that do not stop the import. */
+    val warnings: List<String> = emptyList(),
 ) {
     val newBots: Int
         get() = bots.count { it.isNew }

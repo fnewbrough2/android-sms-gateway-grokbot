@@ -320,10 +320,10 @@ Use webhooks to receive notifications for messaging events (e.g., incoming SMS a
 | ------------------------- | --------------------------------------------------------------------------- |
 | `sms:received`            | Triggered when an SMS message is received                                   |
 | `sms:batch:received`      | Triggered when multiple SMS messages are received at once (batched)         |
-| `sms:sent`                | Triggered when an SMS message is sent                                       |
-| `sms:delivered`           | Triggered when an SMS message is delivered                                  |
-| `sms:failed`              | Triggered when an SMS message fails to send                                 |
-| `sms:cancelled`           | Triggered when a pending SMS message is cancelled                           |
+| `message:sent`            | Triggered when a message is sent                                            |
+| `message:delivered`       | Triggered when a message is delivered                                       |
+| `message:failed`          | Triggered when a message fails to send                                      |
+| `message:cancelled`       | Triggered when a pending message is cancelled                               |
 | `sms:data-received`       | Triggered when a data SMS is received                                       |
 | `sms:batch:data-received` | Triggered when multiple data SMS messages are received at once (batched)    |
 | `mms:received`            | Triggered when an MMS notification is received (before download)            |
@@ -332,6 +332,8 @@ Use webhooks to receive notifications for messaging events (e.g., incoming SMS a
 | `mms:batch:downloaded`    | Triggered when multiple MMS messages are fully downloaded (batched)         |
 | `app:started`             | Triggered when the app is started, with the list of active SIM cards        |
 | `system:ping`             | Periodic heartbeat event                                                    |
+
+*Note*: The legacy outgoing names `sms:sent`, `sms:delivered`, `sms:failed`, and `sms:cancelled` are deprecated but still accepted and emitted with identical payloads alongside the `message:*` events, so existing webhook registrations keep working unchanged - no migration is required and no removal is scheduled. All other events are unchanged.
 
 #### Setting Up Webhooks
 

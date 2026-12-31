@@ -54,7 +54,7 @@ import me.capcom.smsgateway.modules.gateway.inbox.InboxUploadEntity
         RoutingRule::class,
         WebhookFilterRule::class,
     ],
-    version = 36,
+    version = 37,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -90,6 +90,7 @@ import me.capcom.smsgateway.modules.gateway.inbox.InboxUploadEntity
         AutoMigration(from = 32, to = 33),
         AutoMigration(from = 33, to = 34),
         AutoMigration(from = 34, to = 35),
+        // AutoMigration(from = 36, to = 37), // manual migration
     ]
 )
 
@@ -121,6 +122,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_13_14,
                     MIGRATION_21_22,
                     MIGRATION_35_36,
+                    MIGRATION_36_37,
                 )
                 .allowMainThreadQueries()
                 .build()

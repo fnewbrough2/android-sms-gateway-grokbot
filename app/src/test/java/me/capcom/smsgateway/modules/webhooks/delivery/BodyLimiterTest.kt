@@ -13,7 +13,7 @@ import java.util.Date
 class BodyLimiterTest {
     private fun mms(vararg sizes: Int) = MmsDownloadedPayload(
         messageId = "1",
-        sender = "+15551234567",
+        sender = "+15555550167",
         recipient = null,
         simNumber = 1,
         body = "Look",

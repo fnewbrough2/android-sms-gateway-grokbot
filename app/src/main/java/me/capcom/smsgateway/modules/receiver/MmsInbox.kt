@@ -18,24 +18,6 @@ class MmsInbox(
             ownNumbers = SubscriptionsHelper.getActiveSimCards(context).mapNotNull { it.phoneNumber },
             nameOf = contacts::nameOf,
         )
-        return InboxMessage.MMS(
-            messageId = message.id.toString(),
-            body = message.body,
-            subject = message.subject,
-            attachments = message.attachments.map {
-                InboxMessage.MMS.Attachment(
-                    partId = it.partId,
-                    contentType = it.contentType,
-                    name = it.name,
-                    size = it.size,
-                    data = it.data,
-                    omitted = it.omitted,
-                )
-            },
-            address = message.sender,
-            date = message.date,
-            subscriptionId = message.subscriptionId,
-            group = group,
-        )
+        return message.toInboxMessage(group)
     }
 }

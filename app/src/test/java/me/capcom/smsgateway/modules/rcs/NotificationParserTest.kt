@@ -16,7 +16,7 @@ class NotificationParserTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val me = Person.Builder().setName("You").setKey("self").build()
     private val atlas =
-        Person.Builder().setName("Atlas").setKey("1").setUri("tel:+15551234567").build()
+        Person.Builder().setName("Atlas").setKey("1").setUri("tel:+15555550167").build()
     private val juno = Person.Builder().setName("Juno").setKey("2").build()
 
     private fun build(change: NotificationCompat.Builder.() -> Unit): Notification =
@@ -46,7 +46,7 @@ class NotificationParserTest {
         val message = parse(conversation { addMessage("On my way", 1000, atlas) }).single()
 
         assertEquals(
-            NotificationMessage("tel:+15551234567", "Atlas", "On my way", 1000, false, null, false),
+            NotificationMessage("tel:+15555550167", "Atlas", "On my way", 1000, false, null, false),
             message
         )
     }
@@ -125,7 +125,7 @@ class NotificationParserTest {
                     // Another Sam, from the contacts.
                     .addMessage(
                         "Hi son", 3000,
-                        Person.Builder().setName("Sam").setUri("tel:+15550001111").build()
+                        Person.Builder().setName("Sam").setUri("tel:+15555550111").build()
                     )
             )
         })
@@ -149,13 +149,13 @@ class NotificationParserTest {
     fun `a plain message notification works without a messaging style`() {
         val message = parse(build {
             setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            setContentTitle("+1 555-123-4567")
+            setContentTitle("+1 555-555-0167")
             setContentText("Short…")
             setStyle(NotificationCompat.BigTextStyle().bigText("Short but complete"))
             setWhen(1234)
         }).single()
 
-        assertEquals("+1 555-123-4567", message.senderName)
+        assertEquals("+1 555-555-0167", message.senderName)
         assertEquals("Short but complete", message.text)
         assertEquals(1234, message.timestamp)
     }

@@ -17,6 +17,8 @@ data class GbConfig(
     val routes: List<ConfigRoute>? = null,
     /** Null when the file says nothing about the voice-reply relay, so an import leaves it. */
     val replyRelay: ConfigReplyRelay? = null,
+    /** Notes that do not stop the import. Empty when the file has none. */
+    val warnings: List<String> = emptyList(),
 ) {
     fun wipe() {
         bots.forEach { it.secret?.wipe() }

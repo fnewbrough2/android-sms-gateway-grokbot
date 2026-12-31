@@ -144,6 +144,10 @@
                 "description": "Message subject line.",
                 "nullable": true,
                 "type": "string"
+              },
+              "messageId": {
+                "description": "`mms:` followed by a lowercase hex key: first the carrier Message-ID header (24 hex digits), then the transaction-id (24 hex digits), and when neither header is present a content digest of 32 hex digits. This is also the id in GET /inbox and the key for attachment downloads. Combine with deviceId when deduplicating.",
+                "type": "string"
               }
             },
             "required": [
@@ -183,6 +187,10 @@
               },
               "transactionId": {
                 "description": "Unique MMS transaction identifier",
+                "type": "string"
+              },
+              "messageId": {
+                "description": "`mms-header:` followed by 24 lowercase hex digits: of the carrier Message-ID when the notification carries one, otherwise of the transaction-id. When both events carry the same Message-ID, this key equals the text after the `mms:` prefix of mms:downloaded.",
                 "type": "string"
               }
             },
@@ -1727,7 +1735,11 @@
           "sms:batch:received",
           "sms:batch:data-received",
           "mms:batch:received",
-          "mms:batch:downloaded"
+          "mms:batch:downloaded",
+          "message:sent",
+          "message:delivered",
+          "message:failed",
+          "message:cancelled"
         ],
         "type": "string",
         "x-enum-comments": {
@@ -1744,7 +1756,11 @@
           "WebhookEventSmsFailed": "Triggered when an SMS processing fails.",
           "WebhookEventSmsReceived": "Triggered when an SMS is received.",
           "WebhookEventSmsSent": "Triggered when an SMS is sent.",
-          "WebhookEventSystemPing": "Triggered when the device pings the server."
+          "WebhookEventSystemPing": "Triggered when the device pings the server.",
+          "WebhookEventMessageSent": "Triggered when a message is sent. Shares the sms:sent payload. The legacy sms:sent name is still emitted.",
+          "WebhookEventMessageDelivered": "Triggered when a message is delivered. Shares the sms:delivered payload. The legacy sms:delivered name is still emitted.",
+          "WebhookEventMessageFailed": "Triggered when a message fails to send. Shares the sms:failed payload. The legacy sms:failed name is still emitted.",
+          "WebhookEventMessageCancelled": "Triggered when a pending message is cancelled. Shares the sms:cancelled payload. The legacy sms:cancelled name is still emitted."
         },
         "x-enum-descriptions": [
           "Triggered when an SMS is received.",
@@ -1760,7 +1776,11 @@
           "Triggered when a batch of SMS messages is received.",
           "Triggered when a batch of data SMS messages is received.",
           "Triggered when a batch of MMS messages is received.",
-          "Triggered when a batch of MMS messages is downloaded."
+          "Triggered when a batch of MMS messages is downloaded.",
+          "Triggered when a message is sent. Shares the sms:sent payload.",
+          "Triggered when a message is delivered. Shares the sms:delivered payload.",
+          "Triggered when a message fails to send. Shares the sms:failed payload.",
+          "Triggered when a pending message is cancelled. Shares the sms:cancelled payload."
         ],
         "x-enum-varnames": [
           "WebhookEventSmsReceived",
@@ -1776,7 +1796,11 @@
           "WebhookEventSmsBatchReceived",
           "WebhookEventSmsBatchDataReceived",
           "WebhookEventMmsBatchReceived",
-          "WebhookEventMmsBatchDownloaded"
+          "WebhookEventMmsBatchDownloaded",
+          "WebhookEventMessageSent",
+          "WebhookEventMessageDelivered",
+          "WebhookEventMessageFailed",
+          "WebhookEventMessageCancelled"
         ]
       },
       "SmsReceivedPayload": {

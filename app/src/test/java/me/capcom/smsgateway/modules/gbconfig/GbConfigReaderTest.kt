@@ -29,7 +29,7 @@ class GbConfigReaderTest {
                  "webhookUrl": "https://example.com/d", "enabled": false, "isDefault": true, "secret": "whk_d"},
                 {"id": "juno", "webhookUrl": "https://example.com/l", "authMode": "hmac-sha256", "prefix": ""}
               ],
-              "filters": {"allowedSenders": ["+15551234567", " Mum ", ""], "dropOtp": true, "dedupWindowSeconds": 45}
+              "filters": {"allowedSenders": ["+15555550167", " Mum ", ""], "dropOtp": true, "dedupWindowSeconds": 45}
             }"""
         )
 
@@ -51,8 +51,42 @@ class GbConfigReaderTest {
         assertNull(juno.isDefault)
         assertNull(juno.secret)
 
-        assertEquals(ConfigFilters(listOf("+15551234567", "Mum"), true, 45), config.filters)
+        assertEquals(ConfigFilters(listOf("+15555550167", "Mum"), true, 45), config.filters)
         assertNull(config.routes)
+    }
+
+    @Test
+    fun `both names of one state are kept and noted`() {
+        val config = read(
+            """{"version":1,"bots":[{"id":"atlas","name":"Atlas","webhookUrl":"https://example.com/hooks/atlas",
+              "events":["sms:sent","message:sent","message:delivered"]}]}"""
+        )
+        assertEquals(listOf("sms:sent", "message:sent", "message:delivered"), config.bots.single().events)
+        assertEquals(
+            listOf(
+                "Atlas gets two notifications when a message is sent, " +
+                    "from Message sent and SMS sent (older name). " +
+                    "Keep one of those. The person who received the text is not notified twice.",
+                "Atlas uses Message sent · Message delivered. " +
+                    "This file imports fine on this phone. " +
+                    "That only matters if you take the file back to a phone with version 1.7, " +
+                    "which will refuse those names.",
+            ),
+            config.warnings,
+        )
+    }
+
+    @Test
+    fun `an unknown event is named with the events a bot can get`() {
+        val message = error(
+            """{"version":1,"bots":[{"id":"atlas","name":"Atlas","webhookUrl":"https://example.com/hooks/atlas",
+              "events":["sms:received","sms:batch:received"]}]}"""
+        )
+        assertTrue(message, message.contains("Atlas has sms:batch:received"))
+        assertTrue(message, message.contains("Message sent"))
+        assertTrue(message, message.contains("Older: SMS sent"))
+        assertTrue(message.indexOf("Message sent") < message.indexOf("Older:"))
+        assertFalse(message.contains("bots[0]"))
     }
 
     @Test

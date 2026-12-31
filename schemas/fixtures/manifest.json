@@ -8,7 +8,10 @@
     {"name": "v1 with avatars", "file": "valid/v1-with-avatars.json"},
     {"name": "v1 with voice intros", "file": "valid/v1-with-voice-intros.json"},
     {"name": "v1 with reply relay", "file": "valid/v1-with-reply-relay.json"},
-    {"name": "v1 as the app exports it", "file": "valid/v1-exported.json"}
+    {"name": "v1 as the app exports it", "file": "valid/v1-exported.json"},
+    {"name": "v1 legacy sms events", "file": "valid/v1-legacy-events.json"},
+    {"name": "v1 message events", "file": "valid/v1-message-events.json"},
+    {"name": "v1 mixed sms and message events", "file": "valid/v1-mixed-events.json"}
   ],
   "invalid": [
     {"name": "version 2", "file": "invalid/version-2.json", "schemaValid": false},

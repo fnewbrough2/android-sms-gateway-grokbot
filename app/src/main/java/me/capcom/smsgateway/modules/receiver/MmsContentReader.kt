@@ -24,6 +24,10 @@ object MmsContentReader {
         val recipients: List<String> = emptyList(),
         /** Id of the conversation in the message store of Android. */
         val threadId: Long? = null,
+        /** Carrier `Message-ID` header (`m_id`), when the provider row carries one. */
+        val messageId: String? = null,
+        /** MMS `transaction-id` header (`tr_id`), when the provider row carries one. */
+        val transactionId: String? = null,
     )
 
     data class MmsAttachment(
@@ -67,7 +71,7 @@ object MmsContentReader {
 
         // 1. Message-level fields
         val mmsUri = Uri.parse("content://mms/$mmsId")
-        val projection = mutableListOf("sub", "date", "thread_id")
+        val projection = mutableListOf("sub", "date", "thread_id", "m_id", "tr_id")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
             projection += "sub_id"
         }
@@ -82,14 +86,18 @@ object MmsContentReader {
         val date: Date
         val subscriptionId: Int?
         val threadId: Long?
+        val messageId: String?
+        val transactionId: String?
         mmsCursor.use { c ->
             if (!c.moveToFirst()) return null
             subject = recoverSubjectEncoding(c.getString(0))
             // MMS dates are in seconds, not milliseconds
             date = Date(c.getLong(1) * 1000)
             threadId = c.getLong(2).takeIf { it > 0 }
+            messageId = c.getString(3)?.takeIf { it.isNotBlank() }
+            transactionId = c.getString(4)?.takeIf { it.isNotBlank() }
             subscriptionId = when {
-                projection.size > 3 -> c.getInt(3).takeIf { it >= 0 }
+                projection.size > 5 -> c.getInt(5).takeIf { it >= 0 }
                 else -> null
             }
         }
@@ -199,6 +207,8 @@ object MmsContentReader {
             textOmitted = textOmitted,
             recipients = recipients,
             threadId = threadId,
+            messageId = messageId,
+            transactionId = transactionId,
         )
     }
 

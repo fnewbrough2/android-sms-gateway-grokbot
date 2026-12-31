@@ -113,8 +113,13 @@ object GbConfigReader {
 
         val entries = root.array("bots", "").orEmpty()
         if (entries.size() > MAX_BOTS) fail("The config has more than $MAX_BOTS bots")
+        val warnings = mutableListOf<String>()
         val bots = entries.mapIndexed { index, element ->
-            bot(element as? JsonObject ?: fail("bots[$index] must be an object"), "bots[$index].")
+            bot(
+                element as? JsonObject ?: fail("bots[$index] must be an object"),
+                "bots[$index].",
+                warnings,
+            )
         }
         val filters = root.value("filters")?.let {
             filters(it as? JsonObject ?: fail("filters must be an object"))
@@ -136,7 +141,7 @@ object GbConfigReader {
             replyRelay(it as? JsonObject ?: fail("replyRelay must be an object"))
         }
 
-        return GbConfig(bots, filters, routes, replyRelay)
+        return GbConfig(bots, filters, routes, replyRelay, warnings)
     }
 
     private fun replyRelay(json: JsonObject): ConfigReplyRelay {
@@ -153,7 +158,7 @@ object GbConfigReader {
         return ConfigReplyRelay(normalized, secret?.let(::ConfigSecret))
     }
 
-    private fun bot(json: JsonObject, path: String): ConfigBot {
+    private fun bot(json: JsonObject, path: String, warnings: MutableList<String>): ConfigBot {
         val id = json.text("id", path)?.ifEmpty { null }
         if (id != null && !ID.matches(id)) {
             fail("${path}id can have up to 64 letters, digits, dots, dashes and underscores")
@@ -205,7 +210,22 @@ object GbConfigReader {
             morePrefixes = json.texts("morePrefixes", path),
             events = json.texts("events", path)?.onEach { event ->
                 if (WebhookTargetsService.EVENTS.none { it.value == event }) {
-                    fail("${path}events has an event that a bot can't get")
+                    fail("${json.who(path)} has $event, which a bot can't get. Use one of: ${validEvents()}.")
+                }
+            }.also { events ->
+                val names = events.orEmpty()
+                val who = json.who(path)
+                WebhookTargetsService.duplicateEventNames(names).forEach { (legacy, modern) ->
+                    warnings += "$who gets two notifications when a message is ${stateWord(modern)}, " +
+                        "from ${eventTitle(modern)} and ${eventTitle(legacy)}. " +
+                        "Keep one of those. The person who received the text is not notified twice."
+                }
+                val modern = names.filter { it.startsWith("message:") }
+                if (modern.isNotEmpty()) {
+                    warnings += "$who uses ${modern.joinToString(" · ") { eventTitle(it) }}. " +
+                        "This file imports fine on this phone. " +
+                        "That only matters if you take the file back to a phone with version 1.7, " +
+                        "which will refuse those names."
                 }
             },
             avatar = json.text("avatar", path)?.let { ConfigAvatar.parse(it, "${path}avatar") },
@@ -326,6 +346,59 @@ object GbConfigReader {
     }
 
     private fun JsonObject.value(name: String): JsonElement? = get(name)?.takeUnless { it.isJsonNull }
+
+    /** The name a person gave the bot, or its id, so a warning is not a field path. */
+    private fun JsonObject.who(path: String): String =
+        text("name", path)?.takeIf { it.isNotEmpty() }
+            ?: text("id", path)?.takeIf { it.isNotEmpty() }
+            ?: text("prefix", path)?.takeIf { it.isNotEmpty() }
+            ?: "This bot"
+
+    /** The same words as the checkboxes in the bot editor. */
+    private fun eventTitle(event: String): String = when (event) {
+        "sms:received" -> "SMS and RCS received"
+        "mms:downloaded" -> "MMS received, with attachments"
+        "mms:received" -> "MMS announced, before its download"
+        "message:sent" -> "Message sent"
+        "message:delivered" -> "Message delivered"
+        "message:failed" -> "Message failed, with the reason"
+        "message:cancelled" -> "Message cancelled"
+        "sms:sent" -> "SMS sent (older name)"
+        "sms:delivered" -> "SMS delivered (older name)"
+        "sms:failed" -> "SMS failed, with the reason (older name)"
+        "sms:cancelled" -> "SMS cancelled (older name)"
+        "sms:data-received" -> "Data SMS received"
+        "system:ping" -> "Heartbeat"
+        "app:started" -> "Gateway started"
+        else -> event
+    }
+
+    /** Recommended names first. The four older outgoing names are a separate group. */
+    private fun validEvents(): String {
+        val recommended = listOf(
+            "sms:received",
+            "mms:downloaded",
+            "mms:received",
+            "message:sent",
+            "message:delivered",
+            "message:failed",
+            "message:cancelled",
+            "sms:data-received",
+            "system:ping",
+            "app:started",
+        )
+        val older = listOf("sms:sent", "sms:delivered", "sms:failed", "sms:cancelled")
+        return recommended.joinToString(" · ") { eventTitle(it) } +
+            ". Older: " + older.joinToString(" · ") { eventTitle(it).substringBefore(" (") }
+    }
+
+    private fun stateWord(modern: String): String = when (modern) {
+        "message:sent" -> "sent"
+        "message:delivered" -> "delivered"
+        "message:failed" -> "failed"
+        "message:cancelled" -> "cancelled"
+        else -> modern
+    }
 
     private fun JsonObject.text(name: String, path: String): String? =
         value(name)?.let { text(it, path + name) }

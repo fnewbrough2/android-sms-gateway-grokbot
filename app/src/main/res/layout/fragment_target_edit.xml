@@ -131,11 +131,28 @@
             android:text="@string/target_events"
             android:textAppearance="?attr/textAppearanceSubtitle1" />
 
+        <TextView
+            android:id="@+id/textEventsHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/event_family_hint"
+            android:textAppearance="?attr/textAppearanceCaption"
+            android:textColor="?android:textColorSecondary" />
+
         <LinearLayout
             android:id="@+id/layoutEvents"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical" />
+
+        <TextView
+            android:id="@+id/textEventWarning"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="4dp"
+            android:textAppearance="?attr/textAppearanceBody2"
+            android:textColor="@color/status_error"
+            android:visibility="gone" />
 
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/layoutMaxBody"

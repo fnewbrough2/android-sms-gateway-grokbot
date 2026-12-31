@@ -22,7 +22,7 @@ internal class PostMessageRequestTest {
     @Test
     fun duplicatePhoneNumbersThrows() {
         val e = assertThrows(IllegalArgumentException::class.java) {
-            request(listOf("0123456789", "0123456789")).validate()
+            request(listOf("+15555550100", "+15555550100")).validate()
         }
 
         assertEquals("phone numbers must be unique", e.message)
@@ -31,7 +31,7 @@ internal class PostMessageRequestTest {
     @Test
     fun duplicatePhoneNumbersNonAdjacentThrows() {
         val e = assertThrows(IllegalArgumentException::class.java) {
-            request(listOf("0123456789", "0987654321", "0123456789")).validate()
+            request(listOf("+15555550100", "+15555550101", "+15555550100")).validate()
         }
 
         assertEquals("phone numbers must be unique", e.message)
@@ -39,14 +39,14 @@ internal class PostMessageRequestTest {
 
     @Test
     fun distinctPhoneNumbersPass() {
-        val request = request(listOf("0123456789", "0987654321", "+79111111111"))
+        val request = request(listOf("+15555550100", "+15555550101", "+15555550102"))
 
         assertSame(request, request.validate())
     }
 
     @Test
     fun singlePhoneNumberPasses() {
-        val request = request(listOf("0123456789"))
+        val request = request(listOf("+15555550100"))
 
         assertSame(request, request.validate())
     }

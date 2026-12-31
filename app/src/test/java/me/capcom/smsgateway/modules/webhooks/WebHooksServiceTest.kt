@@ -8,6 +8,7 @@ import me.capcom.smsgateway.testing.GatewayRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,6 +77,22 @@ class WebHooksServiceTest {
         register(mode = WebhookAuthMode.GROKBOT_HMAC)
         webhooks.replace(EntitySource.Cloud, webhook(mode = WebhookAuthMode.BEARER))
         assertFalse(webhooks.hasOwnSecret("w1"))
+    }
+
+    @Test
+    fun `auto voice cannot be registered as an api webhook`() {
+        val voice = webhook(id = "voice").copy(event = WebHookEvent.AutoVoice)
+        try {
+            webhooks.replace(EntitySource.Local, voice)
+            fail("auto:voice was accepted")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message, e.message!!.contains("auto:voice"))
+            assertTrue(e.message, e.message!!.contains("POST /webhooks"))
+        }
+        assertEquals(emptyList<String>(), webhooks.select(null).map { it.id })
+
+        webhooks.sync(EntitySource.Cloud, listOf(voice, webhook()))
+        assertEquals(listOf("w1"), webhooks.select(EntitySource.Cloud).map { it.id })
     }
 
     @Test

@@ -47,7 +47,10 @@ class ImportTextsTest {
             "New address, and the stored key will be used for it. Until now: ${gateway.url("/juno")}",
             texts.warning(plan.bots[1])
         )
-        assertEquals("hermes: · Signature", texts.details(plan.bots[2]))
+        assertEquals(
+            "hermes: · Signature · Will get: SMS and RCS received, MMS received, with attachments",
+            texts.details(plan.bots[2])
+        )
     }
 
     @Test
@@ -63,9 +66,9 @@ class ImportTextsTest {
         )
         assertEquals(
             listOf(
-                "No prefix · Signature · New picture",
-                "No prefix · Signature · Removes the picture",
-                "No prefix · Signature",
+                "No prefix · Signature · Will get: SMS and RCS received, MMS received, with attachments · New picture",
+                "No prefix · Signature · Will get: SMS and RCS received, MMS received, with attachments · Removes the picture",
+                "No prefix · Signature · Will get: SMS and RCS received, MMS received, with attachments",
             ),
             plan.bots.map(texts::details)
         )
@@ -79,13 +82,13 @@ class ImportTextsTest {
         )
 
         val filters = plan(
-            """{"version": 1, "bots": [], "filters": {"allowedSenders": ["+15550000001"], "dropOtp": true, "dedupWindowSeconds": 45}}"""
+            """{"version": 1, "bots": [], "filters": {"allowedSenders": ["+15555550181"], "dropOtp": true, "dedupWindowSeconds": 45}}"""
         )
         assertEquals("Importing message filters", texts.title(filters))
         assertEquals(
             """
             No default bot. Messages without a prefix go nowhere.
-            Only messages from these senders are forwarded: +15550000001
+            Only messages from these senders are forwarded: +15555550181
             One-time codes are dropped.
             """.trimIndent(),
             texts.summary(filters).lines().take(3).joinToString("\n")
