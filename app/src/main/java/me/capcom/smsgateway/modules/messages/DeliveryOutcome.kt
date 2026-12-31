@@ -30,7 +30,7 @@ internal fun deliveryOutcome(
     format: String?,
     rawStatus: Int?,
     serviceCenterAddress: String?,
-    isStatusReport: Boolean = true,
+    isStatusReport: Boolean,
 ): DeliveryOutcome {
     if (pdu == null) {
         // The log already records why. The error field is what clients print as a failure.

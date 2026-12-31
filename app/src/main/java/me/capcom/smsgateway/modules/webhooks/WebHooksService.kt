@@ -82,6 +82,16 @@ class WebHooksService(
         }
 
         val synced = webHooks.mapNotNull {
+            if (it.event == WebHookEvent.AutoVoice) {
+                logsService.insert(
+                    LogEntry.Priority.WARN,
+                    NAME,
+                    "Ignoring an auto:voice webhook from the server. " +
+                        "That event is sent only to the bot tapped in Android Auto",
+                    mapOf("id" to it.id, "url" to WebhookUrls.redact(it.url))
+                )
+                return@mapNotNull null
+            }
             val id = requireNotNull(it.id) { "ID is required for sync" }
             WebHook(
                 id = id,
@@ -137,6 +147,12 @@ class WebHooksService(
         if (webHook.event !in WebHookEvent.values()) {
             throw IllegalArgumentException(
                 "Unsupported event"
+            )
+        }
+        if (webHook.event == WebHookEvent.AutoVoice) {
+            throw IllegalArgumentException(
+                "auto:voice is sent only to the bot that was tapped in Android Auto " +
+                    "and cannot be registered with POST /webhooks"
             )
         }
 

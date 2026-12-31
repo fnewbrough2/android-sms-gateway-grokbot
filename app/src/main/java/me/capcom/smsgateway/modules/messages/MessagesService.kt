@@ -450,7 +450,7 @@ class MessagesService(
                     "data" to intent.dataString,
                 )
             )
-            return deliveryOutcome(null, format, null, null)
+            return deliveryOutcome(null, format, null, null, isStatusReport = true)
         }
 
         val message = try {

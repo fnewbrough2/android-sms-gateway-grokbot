@@ -84,20 +84,27 @@ sealed class InboxMessage(
 
         /**
          * Used when the notification has neither a carrier Message-ID nor a
-         * transaction id. Sender, time, subject, size and content class keep
-         * two such notifications from sharing one id.
+         * transaction id. Sender, time, subject, size, content class and the
+         * SIM keep two such notifications from sharing one id.
          */
         private fun headerDigest(): String = hashHex(
-            encode(address, date.time.toString(), subject, size.toString(), contentClass),
+            encode(
+                address,
+                date.time.toString(),
+                subject,
+                size.toString(),
+                contentClass,
+                subscriptionId?.toString(),
+            ),
             12,
         )
 
         override fun equals(other: Any?): Boolean {
-            return other is MmsHeaders && other.transactionId == this.transactionId
+            return other is MmsHeaders && id == other.id
         }
 
         override fun hashCode(): Int {
-            return transactionId.hashCode()
+            return id.hashCode()
         }
     }
 

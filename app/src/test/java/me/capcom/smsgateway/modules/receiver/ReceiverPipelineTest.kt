@@ -223,7 +223,17 @@ class ReceiverPipelineTest {
 
         receive(MessageChannel.SmsProvider, message)
 
-        assertEquals(emptyList<String>(), repository.getPending().map { it.type })
+        // The upload is encrypted and inserted on a background dispatcher. The
+        // queue stays empty until that work runs, so reading it immediately
+        // passes even when this second sight is uploaded. Give that work a
+        // second, and fail as soon as a row shows up.
+        val deadline = System.currentTimeMillis() + 1_000
+        var pending = repository.getPending().map { it.type }
+        while (pending.isEmpty() && System.currentTimeMillis() < deadline) {
+            delay(20)
+            pending = repository.getPending().map { it.type }
+        }
+        assertEquals(emptyList<String>(), pending)
     }
 
     @Test

@@ -236,7 +236,7 @@ the gateway.
 
 1. **Carrier `Message-ID`**, hashed when the MMS carries it.
 2. **`transaction-id`**, hashed when the `Message-ID` is absent.
-3. **Content digest**, for `mms:downloaded` only, when neither header is present. It is the first 16 bytes of the SHA-256 of the sender, timestamp, subject, body, sorted recipients, sorted attachment metadata (type, name and size) and the Android thread id. Attachment bytes, the provider row id and part ids are left out. Recipients include To and Cc, because both are members of the conversation. The thread id keeps two conversations apart when they share a second and the same text.
+3. **Content digest**, when neither header is present. For `mms:downloaded` it is the first 16 bytes of the SHA-256 of the sender, timestamp, subject, body, sorted recipients, sorted attachment metadata (type, name and size) and the Android thread id. Attachment bytes, the provider row id and part ids are left out. Recipients include To and Cc, because both are members of the conversation. The thread id keeps two conversations apart when they share a second and the same text. For `mms:received` it is the first 12 bytes of the SHA-256 of the sender, timestamp, subject, size, content class and SIM subscription id. Two notifications compare equal only when these ids match.
 
 | Event | Prefix | Key | Total length |
 | --- | --- | --- | --- |

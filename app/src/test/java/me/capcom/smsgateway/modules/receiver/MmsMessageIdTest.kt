@@ -170,9 +170,54 @@ internal class MmsMessageIdTest {
         val otherSender = headers("+15555550101", 1_700_000_000_000L)
 
         assertEquals(first.id, same.id)
+        assertEquals(first, same)
+        assertEquals(first.hashCode(), same.hashCode())
         assertNotEquals(first.id, otherSender.id)
+        assertNotEquals(first, otherSender)
         assertTrue(first.id.startsWith("mms-header:"))
         assertEquals(35, first.id.length)
+    }
+
+    @Test
+    fun blankHeadersCompareEqualOnlyWhenTheirIdsMatch() {
+        fun headers(subject: String, sim: Int?) = InboxMessage.MmsHeaders(
+            messageId = null,
+            transactionId = "",
+            subject = subject,
+            size = 1024,
+            contentClass = null,
+            address = "+15555550100",
+            date = Date(1_700_000_000_000L),
+            subscriptionId = sim,
+        )
+
+        val photos = headers("Photos", 1)
+        val same = headers("Photos", 1)
+        val otherSubject = headers("Video", 1)
+        val otherSim = headers("Photos", 2)
+
+        assertEquals(photos, same)
+        assertNotEquals(photos.id, otherSubject.id)
+        assertNotEquals(photos, otherSubject)
+        assertNotEquals(photos.id, otherSim.id)
+        assertNotEquals(photos, otherSim)
+    }
+
+    @Test
+    fun aSharedCarrierHeaderStaysEqualWhenTheSubjectDiffers() {
+        fun headers(subject: String) = InboxMessage.MmsHeaders(
+            messageId = null,
+            transactionId = "notify-txn",
+            subject = subject,
+            size = 1024,
+            contentClass = null,
+            address = "+15555550100",
+            date = Date(1_700_000_000_000L),
+            subscriptionId = 1,
+        )
+
+        assertEquals(headers("Photos").id, headers("Video").id)
+        assertEquals(headers("Photos"), headers("Video"))
     }
 
     @Test
