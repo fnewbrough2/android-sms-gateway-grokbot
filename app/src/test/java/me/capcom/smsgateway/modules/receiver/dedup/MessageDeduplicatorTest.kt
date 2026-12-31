@@ -10,7 +10,7 @@ class MessageDeduplicatorTest {
 
     private fun duplicate(
         channel: MessageChannel,
-        sender: String = "+15551234567",
+        sender: String = "+15555550167",
         text: String? = "Atlas: on my way",
         senderName: String? = null,
         hasMedia: Boolean = false,
@@ -40,7 +40,7 @@ class MessageDeduplicatorTest {
     fun `the window can change while it runs`() {
         var windowMs = 30_000L
         val changing = MessageDeduplicator(window = { windowMs }, clock = { now })
-        val message = MessageFingerprint("+15551234567", null, "hi")
+        val message = MessageFingerprint("+15555550167", null, "hi")
 
         assertFalse(changing.isDuplicate(MessageChannel.SmsBroadcast, message))
         now += 45_000
@@ -66,8 +66,8 @@ class MessageDeduplicatorTest {
 
     @Test
     fun `number formatting and country code don't matter`() {
-        assertFalse(duplicate(MessageChannel.SmsBroadcast, sender = "+1 (555) 123-4567"))
-        assertTrue(duplicate(MessageChannel.Notification, sender = "5551234567"))
+        assertFalse(duplicate(MessageChannel.SmsBroadcast, sender = "+1 (555) 555-0167"))
+        assertTrue(duplicate(MessageChannel.Notification, sender = "5555550167"))
     }
 
     @Test
@@ -79,7 +79,7 @@ class MessageDeduplicatorTest {
     @Test
     fun `other senders and other texts are other messages`() {
         assertFalse(duplicate(MessageChannel.SmsBroadcast))
-        assertFalse(duplicate(MessageChannel.Notification, sender = "+15559999999"))
+        assertFalse(duplicate(MessageChannel.Notification, sender = "+15555550189"))
         assertFalse(duplicate(MessageChannel.Notification, text = "Atlas: almost there"))
     }
 
@@ -91,8 +91,8 @@ class MessageDeduplicatorTest {
 
     @Test
     fun `two people with the same name stay apart`() {
-        assertFalse(duplicate(MessageChannel.SmsBroadcast, sender = "+15551111111", senderName = "Mum"))
-        assertFalse(duplicate(MessageChannel.Notification, sender = "+15552222222", senderName = "Mum"))
+        assertFalse(duplicate(MessageChannel.SmsBroadcast, sender = "+15555550171", senderName = "Mum"))
+        assertFalse(duplicate(MessageChannel.Notification, sender = "+15555550172", senderName = "Mum"))
     }
 
     @Test
@@ -118,7 +118,7 @@ class MessageDeduplicatorTest {
     fun `the buffer drops the oldest message when it is full`() {
         val small = MessageDeduplicator(capacity = 2, clock = { now })
         fun check(channel: MessageChannel, text: String) =
-            small.isDuplicate(channel, MessageFingerprint("+15551234567", null, text))
+            small.isDuplicate(channel, MessageFingerprint("+15555550167", null, text))
 
         listOf("a", "b", "c").forEach { check(MessageChannel.SmsBroadcast, it) }
 
@@ -131,7 +131,7 @@ class MessageDeduplicatorTest {
     fun `messages from before a restart are remembered`() {
         deduplicator.seed(
             setOf(MessageChannel.SmsBroadcast, MessageChannel.SmsProvider),
-            MessageFingerprint("+15551234567", null, "Atlas: on my way"),
+            MessageFingerprint("+15555550167", null, "Atlas: on my way"),
             seenAt = now - 10_000
         )
         assertTrue(duplicate(MessageChannel.Notification))

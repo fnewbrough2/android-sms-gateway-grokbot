@@ -36,12 +36,12 @@ class MessageRouterTest {
     private val fallback = target("fallback", isDefault = true)
     private val atlas = target("atlas", prefixes = listOf("Atlas:"))
     private val juno = target("juno", prefixes = listOf("Juno:"))
-    private val mum = target("mum", senders = listOf("+15551234567"))
+    private val mum = target("mum", senders = listOf("+15555550167"))
     private val all = listOf(fallback, atlas, juno, mum)
 
     private fun route(
         text: String?,
-        sender: String = "+15550000000",
+        sender: String = "+15555550180",
         targets: List<WebhookTarget> = all,
         event: WebHookEvent = WebHookEvent.SmsReceived,
         rules: List<RoutingRule> = emptyList(),
@@ -56,7 +56,7 @@ class MessageRouterTest {
 
     private fun routes(
         text: String?,
-        sender: String = "+15550000000",
+        sender: String = "+15555550180",
         targets: List<WebhookTarget> = all,
         event: WebHookEvent = WebHookEvent.SmsReceived,
         rules: List<RoutingRule> = emptyList(),
@@ -112,7 +112,7 @@ class MessageRouterTest {
 
     @Test
     fun `a sender picks its bot`() {
-        assertEquals(listOf("mum"), route("hi", sender = "(555) 123-4567"))
+        assertEquals(listOf("mum"), route("hi", sender = "(555) 555-0167"))
     }
 
     @Test
@@ -128,15 +128,15 @@ class MessageRouterTest {
 
     @Test
     fun `every matching bot gets the message`() {
-        assertEquals(listOf("atlas", "mum"), route("Atlas: hi", sender = "+15551234567"))
+        assertEquals(listOf("atlas", "mum"), route("Atlas: hi", sender = "+15555550167"))
     }
 
     @Test
     fun `sender and prefix rules both have to match`() {
-        val strict = target("strict", senders = listOf("+15551234567"), prefixes = listOf("Bot:"))
-        assertEquals(listOf("strict"), route("Bot: go", "+15551234567", listOf(fallback, strict)))
-        assertEquals(listOf("fallback"), route("go", "+15551234567", listOf(fallback, strict)))
-        assertEquals(listOf("fallback"), route("Bot: go", "+15550000000", listOf(fallback, strict)))
+        val strict = target("strict", senders = listOf("+15555550167"), prefixes = listOf("Bot:"))
+        assertEquals(listOf("strict"), route("Bot: go", "+15555550167", listOf(fallback, strict)))
+        assertEquals(listOf("fallback"), route("go", "+15555550167", listOf(fallback, strict)))
+        assertEquals(listOf("fallback"), route("Bot: go", "+15555550180", listOf(fallback, strict)))
     }
 
     @Test
@@ -178,11 +178,11 @@ class MessageRouterTest {
     fun `delivery receipts ignore text rules but respect senders`() {
         assertEquals(
             listOf("fallback", "atlas", "juno"),
-            route(null, sender = "+15550000000", event = WebHookEvent.SmsFailed)
+            route(null, sender = "+15555550180", event = WebHookEvent.SmsFailed)
         )
         assertEquals(
             listOf("fallback", "atlas", "juno", "mum"),
-            route(null, sender = "+15551234567", event = WebHookEvent.SmsFailed)
+            route(null, sender = "+15555550167", event = WebHookEvent.SmsFailed)
         )
     }
 
@@ -218,10 +218,10 @@ class MessageRouterTest {
 
     @Test
     fun `a prefix still shares the message with a sender rule`() {
-        val contact = rule("ada", RoutingRule.KIND_CONTACT, "juno", phone = "+15551234567")
+        val contact = rule("ada", RoutingRule.KIND_CONTACT, "juno", phone = "+15555550167")
         assertEquals(
             listOf("atlas", "mum"),
-            route("Atlas: hi", sender = "+15551234567", rules = listOf(contact))
+            route("Atlas: hi", sender = "+15555550167", rules = listOf(contact))
         )
     }
 
@@ -337,7 +337,7 @@ class MessageRouterTest {
         val bots = listOf(fallback, atlas, mum, words)
         assertEquals(
             mapOf("atlas" to RoutedBy.Prefix, "mum" to RoutedBy.SenderRule, "words" to RoutedBy.KeywordRule),
-            routes("Atlas: urgent", sender = "+15551234567", targets = bots).reasons()
+            routes("Atlas: urgent", sender = "+15555550167", targets = bots).reasons()
         )
         assertEquals(mapOf("words" to RoutedBy.Prefix), routes("bot: urgent", targets = bots).reasons())
         assertEquals(mapOf("fallback" to RoutedBy.Default), routes("hello").reasons())

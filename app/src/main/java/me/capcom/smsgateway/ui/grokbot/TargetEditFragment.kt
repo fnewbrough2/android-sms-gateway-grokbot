@@ -78,7 +78,14 @@ class TargetEditFragment : Fragment() {
 
         binding.buttonSave.setOnClickListener {
             if (save()) {
-                toast(getString(R.string.saved))
+                val both = WebhookTargetsService.duplicateEventNames(target.events)
+                toast(
+                    if (both.isEmpty()) getString(R.string.saved)
+                    else getString(
+                        R.string.event_both_names,
+                        both.joinToString { (legacy, modern) -> "$legacy and $modern" },
+                    )
+                )
                 requireActivity().finish()
             }
         }

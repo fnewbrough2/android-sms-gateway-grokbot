@@ -142,6 +142,23 @@ class SchemaFixturesTest(unittest.TestCase):
             ["sms:received", "message:sent", "message:delivered", "message:failed", "message:cancelled"],
         )
         self.assertEqual(mixed["bots"][0]["events"], ["sms:received", "sms:sent", "message:delivered"])
+        self.assertEqual(gen.duplicate_event_notes(legacy), [])
+        self.assertEqual(gen.duplicate_event_notes(fresh), [])
+        self.assertEqual(gen.duplicate_event_notes(mixed), [])
+        both = {
+            "version": 1,
+            "bots": [{
+                "id": "atlas",
+                "name": "Atlas",
+                "webhookUrl": "https://example.com/hooks/atlas",
+                "events": ["sms:sent", "message:sent", "sms:failed", "message:delivered"],
+            }],
+        }
+        gen.validate(both)
+        self.assertEqual(
+            gen.duplicate_event_notes(both),
+            ["Note: Atlas listens to both sms:sent and message:sent, so it gets two requests."],
+        )
         self.assertIn("sms:batch:received", unknown["bots"][0]["events"])
         with self.assertRaises(gen.ConfigError):
             gen.validate(unknown)

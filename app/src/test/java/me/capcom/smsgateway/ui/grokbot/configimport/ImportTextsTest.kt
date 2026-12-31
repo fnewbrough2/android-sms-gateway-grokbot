@@ -79,13 +79,13 @@ class ImportTextsTest {
         )
 
         val filters = plan(
-            """{"version": 1, "bots": [], "filters": {"allowedSenders": ["+15550000001"], "dropOtp": true, "dedupWindowSeconds": 45}}"""
+            """{"version": 1, "bots": [], "filters": {"allowedSenders": ["+15555550181"], "dropOtp": true, "dedupWindowSeconds": 45}}"""
         )
         assertEquals("Importing message filters", texts.title(filters))
         assertEquals(
             """
             No default bot. Messages without a prefix go nowhere.
-            Only messages from these senders are forwarded: +15550000001
+            Only messages from these senders are forwarded: +15555550181
             One-time codes are dropped.
             """.trimIndent(),
             texts.summary(filters).lines().take(3).joinToString("\n")

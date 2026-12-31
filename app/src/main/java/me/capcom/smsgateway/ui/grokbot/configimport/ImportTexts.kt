@@ -83,6 +83,7 @@ class ImportTexts(private val context: Context) {
     fun summary(plan: ImportPlan): String {
         val filters = plan.filters
         return listOfNotNull(
+            *plan.warnings.toTypedArray(),
             plan.defaultBot?.let { context.getString(R.string.import_default, it.name) }
                 ?: context.getString(R.string.import_no_default),
             filters?.allowedSenders?.let {

@@ -312,9 +312,9 @@ The signature covers the exact bytes of the request body. Redirects are not foll
   "payload": {
     "messageId": "abc123",
     "message": "Atlas: are we still on for tonight?",
-    "sender": "+15551234567",
-    "phoneNumber": "+15551234567",
-    "recipient": "+15557654321",
+    "sender": "+15555550167",
+    "phoneNumber": "+15555550167",
+    "recipient": "+15555550121",
     "simNumber": 1,
     "receivedAt": "2026-12-22T19:07:03.000Z",
     "source": "sms_received",

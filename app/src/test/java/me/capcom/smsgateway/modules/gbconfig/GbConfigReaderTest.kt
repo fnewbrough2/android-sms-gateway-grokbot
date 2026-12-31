@@ -29,7 +29,7 @@ class GbConfigReaderTest {
                  "webhookUrl": "https://example.com/d", "enabled": false, "isDefault": true, "secret": "whk_d"},
                 {"id": "juno", "webhookUrl": "https://example.com/l", "authMode": "hmac-sha256", "prefix": ""}
               ],
-              "filters": {"allowedSenders": ["+15551234567", " Mum ", ""], "dropOtp": true, "dedupWindowSeconds": 45}
+              "filters": {"allowedSenders": ["+15555550167", " Mum ", ""], "dropOtp": true, "dedupWindowSeconds": 45}
             }"""
         )
 
@@ -51,8 +51,21 @@ class GbConfigReaderTest {
         assertNull(juno.isDefault)
         assertNull(juno.secret)
 
-        assertEquals(ConfigFilters(listOf("+15551234567", "Mum"), true, 45), config.filters)
+        assertEquals(ConfigFilters(listOf("+15555550167", "Mum"), true, 45), config.filters)
         assertNull(config.routes)
+    }
+
+    @Test
+    fun `both names of one state are kept and noted`() {
+        val config = read(
+            """{"version":1,"bots":[{"id":"atlas","webhookUrl":"https://example.com/hooks/atlas",
+              "events":["sms:sent","message:sent","message:delivered"]}]}"""
+        )
+        assertEquals(listOf("sms:sent", "message:sent", "message:delivered"), config.bots.single().events)
+        assertEquals(
+            listOf("bots[0].events listens to both sms:sent and message:sent, so this bot gets two requests for one state"),
+            config.warnings,
+        )
     }
 
     @Test

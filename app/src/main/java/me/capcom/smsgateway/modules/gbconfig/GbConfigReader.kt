@@ -113,8 +113,13 @@ object GbConfigReader {
 
         val entries = root.array("bots", "").orEmpty()
         if (entries.size() > MAX_BOTS) fail("The config has more than $MAX_BOTS bots")
+        val warnings = mutableListOf<String>()
         val bots = entries.mapIndexed { index, element ->
-            bot(element as? JsonObject ?: fail("bots[$index] must be an object"), "bots[$index].")
+            bot(
+                element as? JsonObject ?: fail("bots[$index] must be an object"),
+                "bots[$index].",
+                warnings,
+            )
         }
         val filters = root.value("filters")?.let {
             filters(it as? JsonObject ?: fail("filters must be an object"))
@@ -136,7 +141,7 @@ object GbConfigReader {
             replyRelay(it as? JsonObject ?: fail("replyRelay must be an object"))
         }
 
-        return GbConfig(bots, filters, routes, replyRelay)
+        return GbConfig(bots, filters, routes, replyRelay, warnings)
     }
 
     private fun replyRelay(json: JsonObject): ConfigReplyRelay {
@@ -153,7 +158,7 @@ object GbConfigReader {
         return ConfigReplyRelay(normalized, secret?.let(::ConfigSecret))
     }
 
-    private fun bot(json: JsonObject, path: String): ConfigBot {
+    private fun bot(json: JsonObject, path: String, warnings: MutableList<String>): ConfigBot {
         val id = json.text("id", path)?.ifEmpty { null }
         if (id != null && !ID.matches(id)) {
             fail("${path}id can have up to 64 letters, digits, dots, dashes and underscores")
@@ -206,6 +211,10 @@ object GbConfigReader {
             events = json.texts("events", path)?.onEach { event ->
                 if (WebhookTargetsService.EVENTS.none { it.value == event }) {
                     fail("${path}events has an event that a bot can't get")
+                }
+            }.also { events ->
+                WebhookTargetsService.duplicateEventNames(events.orEmpty()).forEach { (legacy, modern) ->
+                    warnings += "${path}events listens to both $legacy and $modern, so this bot gets two requests for one state"
                 }
             },
             avatar = json.text("avatar", path)?.let { ConfigAvatar.parse(it, "${path}avatar") },

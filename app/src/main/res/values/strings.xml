@@ -344,6 +344,7 @@
     <string name="event_sms_received">SMS and RCS received</string>
     <string name="event_mms_downloaded">MMS received, with attachments</string>
     <string name="event_mms_received">MMS announced, before its download</string>
+    <string name="event_both_names">Saved. This bot gets two requests for each of these, because it listens to both names: %1$s</string>
     <string name="event_message_sent">Message sent</string>
     <string name="event_message_delivered">Message delivered</string>
     <string name="event_message_failed">Message failed, with the reason</string>

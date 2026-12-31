@@ -1,9 +1,11 @@
 package me.capcom.smsgateway.data
 
 import android.content.Context
+import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -154,6 +156,30 @@ class MessageIdMigrationTest {
             assertFalse(ids(db, "incoming_messages", "id").any { it.startsWith("\u0001") })
         } finally {
             db.close()
+        }
+    }
+
+    @Test
+    fun roomMigratesTheExportedSchema() {
+        val helper = MigrationTestHelper(
+            InstrumentationRegistry.getInstrumentation(),
+            AppDatabase::class.java,
+        )
+        val name = "mig36-room-schema"
+        helper.createDatabase(name, 36).use { db ->
+            db.execSQL(
+                "INSERT INTO incoming_messages (id, type, sender, contentPreview, createdAt) " +
+                    "VALUES ('text:-5', 'SMS', '+15555550100', 'hi', 1)",
+            )
+            db.execSQL(
+                "INSERT INTO gateway__inbox_upload " +
+                    "(message_id, type, sender_encrypted, message_created_at, content_encrypted) " +
+                    "VALUES ('deadbeef', 'SMS', 'x', 0, 'x')",
+            )
+        }
+        helper.runMigrationsAndValidate(name, 37, true, MIGRATION_36_37).use { db ->
+            assertEquals(setOf("text:fffffffb"), ids(db, "incoming_messages", "id"))
+            assertEquals(setOf("text:deadbeef"), ids(db, "gateway__inbox_upload", "message_id"))
         }
     }
 }

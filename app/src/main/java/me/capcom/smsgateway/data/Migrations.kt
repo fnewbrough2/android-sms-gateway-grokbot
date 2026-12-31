@@ -114,10 +114,6 @@ val MIGRATION_21_22 = object : Migration(21, 22) {
 }
 
 /**
- * A bot without rules used to get every message. Now it gets none unless it is the default, so the
- * bots that relied on it get a rule that says the same.
- */
-/**
  * Re-keys SMS, data-SMS and RCS inbox rows (and pending SMS/data cloud-upload
  * rows) from the legacy `<prefix>:<signed-decimal hashCode>` form to
  * `<prefix>:<unsigned-hex hashCode>`. Both encode the same 32 bits, so a row
@@ -202,7 +198,7 @@ private fun assignFinalIds(
     idColumn: String,
     updates: List<Triple<Long, String, String>>,
 ) {
-    fun tempKey(rowid: Long) = "\u0001mig32:$rowid-x"
+    fun tempKey(rowid: Long) = "\u0001mig37:$rowid-x"
     updates.forEach { (rowid, _, _) ->
         database.execSQL(
             "UPDATE $table SET $idColumn = ? WHERE rowid = ?",
@@ -221,6 +217,10 @@ private fun assignFinalIds(
     }
 }
 
+/**
+ * A bot without rules used to get every message. Now it gets none unless it is the default, so the
+ * bots that relied on it get a rule that says the same.
+ */
 class KeepCatchAllTargets : AutoMigrationSpec {
     override fun onPostMigrate(db: SupportSQLiteDatabase) = db.execSQL(
         """

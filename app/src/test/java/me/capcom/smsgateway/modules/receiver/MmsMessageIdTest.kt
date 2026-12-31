@@ -42,7 +42,7 @@ internal class MmsMessageIdTest {
     fun contentChangesChangeId() {
         val original = id(message())
 
-        assertNotEquals(original, id(message().copy(sender = "+15550008888")))
+        assertNotEquals(original, id(message().copy(sender = "+15555550188")))
         assertNotEquals(original, id(message().copy(date = Date(2_000_000_000_000L))))
         assertNotEquals(original, id(message().copy(subject = "Other")))
         assertNotEquals(original, id(message().copy(body = "Other")))
@@ -73,14 +73,14 @@ internal class MmsMessageIdTest {
 
         assertNotEquals(
             id(original),
-            id(original.copy(recipients = listOf("+15551234568"))),
+            id(original.copy(recipients = listOf("+15555550168"))),
         )
     }
 
     @Test
     fun recipientOrderDoesNotChangeId() {
-        val first = message().copy(recipients = listOf("+15551234567", "+15551234568"))
-        val second = message().copy(recipients = listOf("+15551234568", "+15551234567"))
+        val first = message().copy(recipients = listOf("+15555550167", "+15555550168"))
+        val second = message().copy(recipients = listOf("+15555550168", "+15555550167"))
 
         assertEquals(id(first), id(second))
     }
@@ -98,7 +98,7 @@ internal class MmsMessageIdTest {
         val first = message().copy(messageId = "<id1@example.com>", transactionId = "txn-1")
         val later = first.copy(
             body = "Hi! more text arrived after the observer accepted the row",
-            recipients = listOf("+15551234567", "+15551234568"),
+            recipients = listOf("+15555550167", "+15555550168"),
             attachments = first.attachments + part(4L, "image/png", "extra.png"),
         )
 
@@ -112,7 +112,7 @@ internal class MmsMessageIdTest {
         val b = message().copy(
             messageId = "<id1@example.com>",
             transactionId = "txn-2",
-            sender = "+15550000001",
+            sender = "+15555550181",
             body = "different content",
         )
         val transactionOnly = message().copy(messageId = null, transactionId = "txn-1")
@@ -140,7 +140,7 @@ internal class MmsMessageIdTest {
             subject = "Photos",
             size = 1024,
             contentClass = null,
-            address = "+15550009999",
+            address = "+15555550199",
             date = Date(1_700_000_000_000L),
             subscriptionId = 1,
         )
@@ -160,7 +160,7 @@ internal class MmsMessageIdTest {
             subject = null,
             size = 0,
             contentClass = null,
-            address = "+15550009999",
+            address = "+15555550199",
             date = Date(1_700_000_000_000L),
             subscriptionId = null,
         )
@@ -180,13 +180,13 @@ internal class MmsMessageIdTest {
 
     private fun message() = MmsContentReader.MmsMessage(
         id = 42L,
-        sender = "+15550009999",
+        sender = "+15555550199",
         subject = "Photos",
         body = "Hi!",
         date = Date(1_700_000_000_000L),
         attachments = listOf(part(3L, "image/jpeg", "photo.jpg", 38421L)),
         subscriptionId = 1,
-        recipients = listOf("+15551234567"),
+        recipients = listOf("+15555550167"),
     )
 
     private fun part(

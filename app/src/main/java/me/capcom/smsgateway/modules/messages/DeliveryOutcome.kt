@@ -31,10 +31,8 @@ internal fun deliveryOutcome(
     serviceCenterAddress: String?,
 ): DeliveryOutcome {
     if (pdu == null) {
-        return DeliveryOutcome.Resolved(
-            ProcessingState.Delivered,
-            "Delivered (confirmed by system, no status-report PDU)",
-        )
+        // The log already records why. The error field is what clients print as a failure.
+        return DeliveryOutcome.Resolved(ProcessingState.Delivered, null)
     }
     if (rawStatus == null) return DeliveryOutcome.Unparsable
 

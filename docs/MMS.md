@@ -77,7 +77,7 @@ content field, `mmsMessage`. Exactly one of `textMessage`, `dataMessage`,
 
 ```json
 {
-  "phoneNumbers": ["+15551234567"],
+  "phoneNumbers": ["+15555550167"],
   "mmsMessage": {
     "subject": "Optional subject line",
     "text": "Optional text body shown alongside attachments",
@@ -122,7 +122,7 @@ including the stored `mmsMessage` content:
   "isEncrypted": false,
   "mmsMessage": { "...": "..." },
   "recipients": [
-    { "phoneNumber": "+15551234567", "state": "Pending", "error": null }
+    { "phoneNumber": "+15555550167", "state": "Pending", "error": null }
   ],
   "states": {}
 }
@@ -142,7 +142,7 @@ Attachments are provided inline as `data` (base64-encoded bytes):
 B64=$(base64 -w0 < photo.jpg)
 curl -u "<user>:<pass>" -H 'Content-Type: application/json' \
   -d "{
-    \"phoneNumbers\":[\"+15551234567\"],
+    \"phoneNumbers\":[\"+15555550167\"],
     \"mmsMessage\":{
       \"text\":\"Say hi\",
       \"attachments\":[{
@@ -186,8 +186,8 @@ downloaded.
   "event": "mms:received",
   "payload": {
     "messageId": "mms-header:a1b2c3d4e5f60718293a4b5c",
-    "sender": "+15550009999",
-    "recipient": "+15551234567",
+    "sender": "+15555550199",
+    "recipient": "+15555550167",
     "simNumber": 1,
     "transactionId": "T0123abcd",
     "subject": "Photos",
@@ -211,8 +211,8 @@ the gateway.
   "event": "mms:downloaded",
   "payload": {
     "messageId": "mms:9f86d081884c7d659a2feaa0c55ad015a1b2",
-    "sender": "+15550009999",
-    "recipient": "+15551234567",
+    "sender": "+15555550199",
+    "recipient": "+15555550167",
     "simNumber": 1,
     "subject": "Photos",
     "body": "Hi! Here's the photo.",
@@ -317,8 +317,8 @@ Default response (attachments excluded):
   {
     "id": "mms:9f86d081884c7d659a2feaa0c55ad015a1b2",
     "type": "MMS_DOWNLOADED",
-    "sender": "+15550009999",
-    "recipient": "+15551234567",
+    "sender": "+15555550199",
+    "recipient": "+15555550167",
     "simNumber": 1,
     "contentPreview": "Hi! Here's the photo.",
     "createdAt": "2026-04-20T17:31:14.000+00:00",
@@ -334,8 +334,8 @@ Pass `?includeAttachments=true` to include attachment metadata:
   {
     "id": "mms:9f86d081884c7d659a2feaa0c55ad015a1b2",
     "type": "MMS_DOWNLOADED",
-    "sender": "+15550009999",
-    "recipient": "+15551234567",
+    "sender": "+15555550199",
+    "recipient": "+15555550167",
     "simNumber": 1,
     "contentPreview": "Hi! Here's the photo.",
     "createdAt": "2026-04-20T17:31:14.000+00:00",

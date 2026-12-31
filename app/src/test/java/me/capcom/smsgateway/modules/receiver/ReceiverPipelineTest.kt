@@ -45,12 +45,12 @@ class ReceiverPipelineTest {
         repeat(5) { gateway.server.enqueue(MockResponse(code = 200)) }
     }
 
-    private fun sms(text: String, sender: String = "+15551234567") =
+    private fun sms(text: String, sender: String = "+15555550167") =
         InboxMessage.Text(text, sender, Date(now), null)
 
     private fun notification(
         text: String,
-        sender: String = "+15551234567",
+        sender: String = "+15555550167",
         senderName: String? = "Atlas",
         groupName: String? = null,
     ) = InboxMessage.Notification(
@@ -86,7 +86,7 @@ class ReceiverPipelineTest {
         assertEquals("Atlas: hi", payload["message"].asString)
         assertEquals(saved().single().id, payload["messageId"].asString)
         assertTrue(payload["messageId"].asString.startsWith("text:"))
-        assertEquals("+15551234567", payload["sender"].asString)
+        assertEquals("+15555550167", payload["sender"].asString)
         assertEquals(1, saved().size)
     }
 
@@ -182,7 +182,7 @@ class ReceiverPipelineTest {
 
         receive(MessageChannel.SmsBroadcast, sms("hi"))
         // The provider can have another date for the same message, so its id differs as well.
-        receive(MessageChannel.SmsProvider, InboxMessage.Text("hi", "+15551234567", Date(now + 900), null))
+        receive(MessageChannel.SmsProvider, InboxMessage.Text("hi", "+15555550167", Date(now + 900), null))
         receive(MessageChannel.Notification, notification("hi"))
 
         assertEquals(listOf("SMS"), uploads())
@@ -194,7 +194,7 @@ class ReceiverPipelineTest {
 
         receive(MessageChannel.Notification, notification("hi"))
         receive(MessageChannel.SmsBroadcast, sms("hi"))
-        receive(MessageChannel.SmsProvider, InboxMessage.Text("hi", "+15551234567", Date(now + 900), null))
+        receive(MessageChannel.SmsProvider, InboxMessage.Text("hi", "+15555550167", Date(now + 900), null))
 
         assertEquals(listOf("SMS"), uploads())
     }
@@ -251,13 +251,13 @@ class ReceiverPipelineTest {
     @Test
     fun `a blocked sender doesn't wake a bot`() = runBlocking {
         gateway.addTarget()
-        gateway.get<FilterSettings>().rules = FilterRules(blockedSenders = listOf("+15551234567"))
+        gateway.get<FilterSettings>().rules = FilterRules(blockedSenders = listOf("+15555550167"))
 
         receive(MessageChannel.SmsBroadcast, sms("hi"))
-        receive(MessageChannel.SmsBroadcast, sms("hi", sender = "+15550000000"))
+        receive(MessageChannel.SmsBroadcast, sms("hi", sender = "+15555550180"))
 
         assertEquals(
-            "+15550000000",
+            "+15555550180",
             sent().single().second["payload"].asJsonObject["sender"].asString
         )
     }

@@ -106,6 +106,13 @@ BOT_EVENTS = (
     "system:ping",
     "app:started",
 )
+# The same outgoing state under the older name and the new name.
+EVENT_PAIRS = (
+    ("sms:sent", "message:sent"),
+    ("sms:delivered", "message:delivered"),
+    ("sms:failed", "message:failed"),
+    ("sms:cancelled", "message:cancelled"),
+)
 FILTER_LISTS = ("allowedSenders", "blockedSenders", "blockedKeywords", "requiredPrefixes", "requiredKeywords")
 FILTER_FLAGS = ("dropShortCodes", "dropOtp", "ignoreSelfEcho")
 
@@ -122,6 +129,25 @@ class ConfigError(Exception):
 
 
 # Checks
+
+
+def duplicate_event_notes(config):
+    """Notes for a bot that listens to both names of one outgoing state.
+
+    The file is still valid. Each name is delivered, so the bot gets two requests.
+    """
+    notes = []
+    for index, bot in enumerate(config.get("bots") or []):
+        if not isinstance(bot, dict):
+            continue
+        events = set(_texts(bot, "events", f"bots[{index}].") or [])
+        name = bot.get("name") or bot.get("id") or bot.get("prefix") or f"bots[{index}]"
+        for legacy, modern in EVENT_PAIRS:
+            if legacy in events and modern in events:
+                notes.append(
+                    f"Note: {name} listens to both {legacy} and {modern}, so it gets two requests."
+                )
+    return notes
 
 
 def validate(config):
@@ -155,6 +181,8 @@ def validate(config):
     _require_unique([normalize_prefix(bot["prefix"]) for bot in bots if bot.get("prefix")], "prefix")
     if sum(bot.get("isDefault") is True for bot in bots) > 1:
         raise ConfigError("Only one bot can have isDefault")
+    for note in duplicate_event_notes(config):
+        print(note, file=sys.stderr)
 
 
 def normalize_prefix(prefix):

@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MessageFilterTest {
-    private fun check(rules: FilterRules, sender: String = "+15551234567", text: String? = "Hello", name: String? = null) =
+    private fun check(rules: FilterRules, sender: String = "+15555550167", text: String? = "Hello", name: String? = null) =
         MessageFilter.check(rules, MessageFacts(sender, name, text))
 
     @Test
@@ -18,27 +18,27 @@ class MessageFilterTest {
 
     @Test
     fun `blocklist drops a sender in any formatting`() {
-        val rules = FilterRules(blockedSenders = listOf("(555) 123-4567"))
+        val rules = FilterRules(blockedSenders = listOf("(555) 555-0167"))
         assertEquals(DropReason.BlockedSender, check(rules))
-        assertNull(check(rules, sender = "+15551234568"))
+        assertNull(check(rules, sender = "+15555550168"))
     }
 
     @Test
     fun `allowlist drops everyone else and matches names`() {
-        val rules = FilterRules(allowedSenders = listOf("+15551234567", "Juno"))
+        val rules = FilterRules(allowedSenders = listOf("+15555550167", "Juno"))
         assertNull(check(rules))
-        assertNull(check(rules, sender = "+15550000000", name = "juno"))
-        assertEquals(DropReason.SenderNotAllowed, check(rules, sender = "+15550000000"))
+        assertNull(check(rules, sender = "+15555550180", name = "juno"))
+        assertEquals(DropReason.SenderNotAllowed, check(rules, sender = "+15555550180"))
     }
 
     @Test
     fun `blocklist wins over allowlist`() {
         val rules = FilterRules(
             allowedSenders = listOf("+1555*"),
-            blockedSenders = listOf("+15551234567")
+            blockedSenders = listOf("+15555550167")
         )
         assertEquals(DropReason.BlockedSender, check(rules))
-        assertNull(check(rules, sender = "+15550000000"))
+        assertNull(check(rules, sender = "+15555550180"))
     }
 
     @Test
@@ -95,7 +95,7 @@ class MessageFilterTest {
 
     @Test
     fun `sender rules with a star match the beginning`() {
-        val facts = MessageFacts("+15551234567", "Atlas Work")
+        val facts = MessageFacts("+15555550167", "Atlas Work")
         assertTrue(SenderMatcher.matches("+1555*", facts))
         assertTrue(SenderMatcher.matches("555*", facts))
         assertTrue(SenderMatcher.matches("Atlas*", facts))

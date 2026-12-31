@@ -37,7 +37,7 @@ class RcsMessagesServiceTest {
     private val scheduler = TestCoroutineScheduler()
     private val work = SupervisorJob()
     private val atlas =
-        Person.Builder().setName("Atlas").setUri("tel:+15551234567").build()
+        Person.Builder().setName("Atlas").setUri("tel:+15555550167").build()
     private lateinit var settings: RcsSettings
     private lateinit var startedAt: Date
 
@@ -74,7 +74,7 @@ class RcsMessagesServiceTest {
         val service = service()
         service.post("one" to 10)
 
-        gateway.get<FilterSettings>().rules = FilterRules(blockedSenders = listOf("+15551234567"))
+        gateway.get<FilterSettings>().rules = FilterRules(blockedSenders = listOf("+15555550167"))
         service.post("one" to 10, "two" to 20)
 
         assertEquals("the older handle is gone as well", 0, replies.size())
@@ -150,7 +150,7 @@ class RcsMessagesServiceTest {
         runBlocking {
             gateway.get<ReceiverService>().process(
                 gateway.context,
-                InboxMessage.Text("hi", "+15551234567", Date(startedAt.time + 5), null),
+                InboxMessage.Text("hi", "+15555550167", Date(startedAt.time + 5), null),
                 MessageChannel.SmsBroadcast
             )
         }

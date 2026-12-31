@@ -11,7 +11,7 @@ class DeliveryOutcomeTest {
         val outcome = deliveryOutcome(pdu = null, format = null, rawStatus = null, serviceCenterAddress = null)
         val resolved = outcome as DeliveryOutcome.Resolved
         assertEquals(ProcessingState.Delivered, resolved.state)
-        assertEquals("Delivered (confirmed by system, no status-report PDU)", resolved.error)
+        assertNull(resolved.error)
     }
 
     @Test
@@ -26,7 +26,7 @@ class DeliveryOutcomeTest {
     fun `3gpp success, temporary failure and permanent failure`() {
         assertEquals(ProcessingState.Delivered, resolved(0).state)
         assertNull(resolved(0).error)
-        assertEquals("Delivery result from SC +1555550100: 5", resolved(5).error)
+        assertEquals("Delivery result from SC +15555550100: 5", resolved(5).error)
 
         assertEquals(DeliveryOutcome.RetryLater, deliveryOutcome(pdu, "3gpp", 0b0100000, SC))
         assertEquals(ProcessingState.Failed, resolved(0b1000000).state)
@@ -42,7 +42,7 @@ class DeliveryOutcomeTest {
 
         val failed = deliveryOutcome(pdu, "3gpp2", (2 shl 24) or (7 shl 16), SC) as DeliveryOutcome.Resolved
         assertEquals(ProcessingState.Failed, failed.state)
-        assertEquals("Delivery result from SC +1555550100: 7", failed.error)
+        assertEquals("Delivery result from SC +15555550100: 7", failed.error)
     }
 
     private fun resolved(status: Int) =
@@ -50,6 +50,6 @@ class DeliveryOutcomeTest {
 
     private companion object {
         val pdu = byteArrayOf(0)
-        const val SC = "+1555550100"
+        const val SC = "+15555550100"
     }
 }
