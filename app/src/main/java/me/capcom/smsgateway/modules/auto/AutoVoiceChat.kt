@@ -221,17 +221,20 @@ class AutoVoiceChat(
     }
 
     private fun post(session: Session, announce: Boolean) {
-        val lines = synchronized(session) { session.lines.toList() }
-        notifications.post(
-            AutoVoiceCard(
-                botId = session.botId,
-                botName = session.displayName,
-                conversationId = session.conversationId,
-                portrait = session.portrait,
-                lines = lines,
-                announce = announce,
+        // Copy and publish together. A slower reply must not post an older copy of the
+        // lines after a newer turn has already updated the card.
+        synchronized(session) {
+            notifications.post(
+                AutoVoiceCard(
+                    botId = session.botId,
+                    botName = session.displayName,
+                    conversationId = session.conversationId,
+                    portrait = session.portrait,
+                    lines = session.lines.toList(),
+                    announce = announce,
+                )
             )
-        )
+        }
     }
 
     private fun newConversationId(): String {
