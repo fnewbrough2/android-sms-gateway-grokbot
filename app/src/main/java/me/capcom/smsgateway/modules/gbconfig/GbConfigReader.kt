@@ -213,8 +213,14 @@ object GbConfigReader {
                     fail("${path}events has an event that a bot can't get")
                 }
             }.also { events ->
-                WebhookTargetsService.duplicateEventNames(events.orEmpty()).forEach { (legacy, modern) ->
+                val names = events.orEmpty()
+                WebhookTargetsService.duplicateEventNames(names).forEach { (legacy, modern) ->
                     warnings += "${path}events listens to both $legacy and $modern, so this bot gets two requests for one state"
+                }
+                val modern = names.filter { it.startsWith("message:") }
+                if (modern.isNotEmpty()) {
+                    warnings += "${path}events uses ${modern.joinToString()}, which needs app 1.8.0 or later. " +
+                        "Version 1.7 rejects that name and says the event is one a bot can't get."
                 }
             },
             avatar = json.text("avatar", path)?.let { ConfigAvatar.parse(it, "${path}avatar") },

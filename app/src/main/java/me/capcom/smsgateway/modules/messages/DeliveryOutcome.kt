@@ -22,19 +22,21 @@ internal sealed interface DeliveryOutcome {
  *
  * A missing PDU means the system replayed a bare RESULT_OK after the provider
  * row reached a complete status. There is nothing to parse, and the delivery
- * is confirmed. A present PDU with no decoded status is left unchanged.
+ * is confirmed. A present PDU that is not a status report, or that has no
+ * decoded status, leaves the recipient state unchanged.
  */
 internal fun deliveryOutcome(
     pdu: ByteArray?,
     format: String?,
     rawStatus: Int?,
     serviceCenterAddress: String?,
+    isStatusReport: Boolean = true,
 ): DeliveryOutcome {
     if (pdu == null) {
         // The log already records why. The error field is what clients print as a failure.
         return DeliveryOutcome.Resolved(ProcessingState.Delivered, null)
     }
-    if (rawStatus == null) return DeliveryOutcome.Unparsable
+    if (rawStatus == null || !isStatusReport) return DeliveryOutcome.Unparsable
 
     val is3gpp2 = format == "3gpp2"
     val status = if (is3gpp2) rawStatus else rawStatus and 0x7F

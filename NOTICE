@@ -5,7 +5,7 @@ This product is a modified version of "SMS Gateway for Android"
 Copyright (c) Aleksandr Soloshenko and contributors,
 licensed under the Apache License, Version 2.0 (see LICENSE).
 
-Imported from upstream commit 7c56ca2 (after tag v1.80.3).
+Imported from upstream commit 91fa8a4 (tag v1.81.1).
 The files were modified for this fork. CHANGELOG.md lists the modifications.
 
 This fork is not affiliated with or endorsed by the upstream authors, xAI,

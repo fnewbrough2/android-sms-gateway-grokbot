@@ -227,10 +227,10 @@ class ReceiverService : KoinComponent {
         }
 
         if (incomingMessagesService.isMessageProcessed(message)) {
-            // A message already saved (received while cloud upload was off, or with no
-            // passphrase) must still reach the cloud when it is seen again. Re-enqueue
-            // is idempotent while a copy is pending, and the server ignores a second copy.
-            upload()
+            // The broadcast and the inbox observer both deliver one SMS, with the same id.
+            // Uploading on that second sight sends it twice. An export (no channel) is the
+            // replay of a message that was saved while upload was off or had no passphrase.
+            if (channel == null) upload()
             logsService.insert(
                 LogEntry.Priority.DEBUG,
                 MODULE_NAME,

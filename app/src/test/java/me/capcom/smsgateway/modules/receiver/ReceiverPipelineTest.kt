@@ -213,7 +213,7 @@ class ReceiverPipelineTest {
     }
 
     @Test
-    fun `a message already saved is uploaded when it is seen again`() = runBlocking {
+    fun `one sms seen twice uploads once`() = runBlocking {
         turnOnCloudInbox()
         val message = sms("hi")
         receive(MessageChannel.SmsBroadcast, message)
@@ -221,7 +221,22 @@ class ReceiverPipelineTest {
         uploads()
         repository.complete(repository.getPending().map { it.id })
 
+        receive(MessageChannel.SmsProvider, message)
+
+        assertEquals(emptyList<String>(), repository.getPending().map { it.type })
+    }
+
+    @Test
+    fun `a message saved without a passphrase uploads on export`() = runBlocking {
+        gateway.get<GatewaySettings>().enabled = true
+        val message = sms("hi")
         receive(MessageChannel.SmsBroadcast, message)
+        val repository = gateway.get<InboxUploadRepository>()
+        delay(200)
+        assertEquals(emptyList<Long>(), repository.getPending().map { it.id })
+
+        PreferencesStorage(gateway.get(), "encryption").set("passphrase", "test")
+        receiver.process(gateway.context, message, channel = null)
 
         assertEquals(listOf("SMS"), uploads())
         assertEquals(message.id, repository.getPending().single().messageId)

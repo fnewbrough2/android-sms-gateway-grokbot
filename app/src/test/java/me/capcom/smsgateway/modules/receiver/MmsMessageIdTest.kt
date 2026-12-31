@@ -153,6 +153,29 @@ internal class MmsMessageIdTest {
     }
 
     @Test
+    fun blankHeaderIdsUseAContentDigest() {
+        fun headers(sender: String, whenMillis: Long) = InboxMessage.MmsHeaders(
+            messageId = null,
+            transactionId = "",
+            subject = "Photos",
+            size = 1024,
+            contentClass = null,
+            address = sender,
+            date = Date(whenMillis),
+            subscriptionId = null,
+        )
+
+        val first = headers("+15555550100", 1_700_000_000_000L)
+        val same = headers("+15555550100", 1_700_000_000_000L)
+        val otherSender = headers("+15555550101", 1_700_000_000_000L)
+
+        assertEquals(first.id, same.id)
+        assertNotEquals(first.id, otherSender.id)
+        assertTrue(first.id.startsWith("mms-header:"))
+        assertEquals(35, first.id.length)
+    }
+
+    @Test
     fun receivedIdFallsBackToTransactionIdWithoutCarrierMessageId() {
         fun headers(messageId: String?) = InboxMessage.MmsHeaders(
             messageId = messageId,

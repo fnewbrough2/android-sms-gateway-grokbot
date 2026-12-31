@@ -147,6 +147,12 @@ def duplicate_event_notes(config):
                 notes.append(
                     f"Note: {name} listens to both {legacy} and {modern}, so it gets two requests."
                 )
+        modern = sorted(event for event in events if event.startswith("message:"))
+        if modern:
+            notes.append(
+                f"Note: {name} uses {', '.join(modern)}, which needs app 1.8.0 or later. "
+                "Version 1.7 rejects that name and says the event is one a bot can't get."
+            )
     return notes
 
 

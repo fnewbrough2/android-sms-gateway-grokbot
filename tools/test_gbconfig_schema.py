@@ -143,8 +143,18 @@ class SchemaFixturesTest(unittest.TestCase):
         )
         self.assertEqual(mixed["bots"][0]["events"], ["sms:received", "sms:sent", "message:delivered"])
         self.assertEqual(gen.duplicate_event_notes(legacy), [])
-        self.assertEqual(gen.duplicate_event_notes(fresh), [])
-        self.assertEqual(gen.duplicate_event_notes(mixed), [])
+        version_note = (
+            "Note: Atlas uses {names}, which needs app 1.8.0 or later. "
+            "Version 1.7 rejects that name and says the event is one a bot can't get."
+        )
+        self.assertEqual(
+            gen.duplicate_event_notes(fresh),
+            [version_note.format(names="message:cancelled, message:delivered, message:failed, message:sent")],
+        )
+        self.assertEqual(
+            gen.duplicate_event_notes(mixed),
+            [version_note.format(names="message:delivered")],
+        )
         both = {
             "version": 1,
             "bots": [{
@@ -157,7 +167,10 @@ class SchemaFixturesTest(unittest.TestCase):
         gen.validate(both)
         self.assertEqual(
             gen.duplicate_event_notes(both),
-            ["Note: Atlas listens to both sms:sent and message:sent, so it gets two requests."],
+            [
+                "Note: Atlas listens to both sms:sent and message:sent, so it gets two requests.",
+                version_note.format(names="message:delivered, message:sent"),
+            ],
         )
         self.assertIn("sms:batch:received", unknown["bots"][0]["events"])
         with self.assertRaises(gen.ConfigError):

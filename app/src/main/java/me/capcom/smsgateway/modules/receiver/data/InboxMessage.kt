@@ -80,8 +80,17 @@ sealed class InboxMessage(
         subscriptionId: Int?,
     ) : InboxMessage(address, date, subscriptionId) {
         override val id: String
-            get() = "mms-header:" +
-                (headerKey(messageId, transactionId) ?: hashHex(encode(transactionId), 12))
+            get() = "mms-header:" + (headerKey(messageId, transactionId) ?: headerDigest())
+
+        /**
+         * Used when the notification has neither a carrier Message-ID nor a
+         * transaction id. Sender, time, subject, size and content class keep
+         * two such notifications from sharing one id.
+         */
+        private fun headerDigest(): String = hashHex(
+            encode(address, date.time.toString(), subject, size.toString(), contentClass),
+            12,
+        )
 
         override fun equals(other: Any?): Boolean {
             return other is MmsHeaders && other.transactionId == this.transactionId

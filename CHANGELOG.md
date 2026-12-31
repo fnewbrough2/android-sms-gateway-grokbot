@@ -10,21 +10,23 @@ This release brings in upstream v1.80.4, v1.81.0 and v1.81.1 (commits `1b948c6`,
 
 ### Added
 
-- **Outgoing webhook names.** A sent, delivered, failed or cancelled message is announced as `message:sent`, `message:delivered`, `message:failed` or `message:cancelled`. The same announcement is still sent as `sms:sent`, `sms:delivered`, `sms:failed` or `sms:cancelled`, with the same payload. Use the `message:` names for a new bot. A bot that already listens to the `sms:` names keeps receiving them. A bot that listens to both gets two requests. Incoming events are unchanged.
+- **Outgoing webhook names.** A sent, delivered, failed or cancelled message is announced as `message:sent`, `message:delivered`, `message:failed` or `message:cancelled`. The same announcement is still sent as `sms:sent`, `sms:delivered`, `sms:failed` or `sms:cancelled`, with the same payload. Use the `message:` names for a new bot. A bot that already listens to the `sms:` names keeps receiving them. A bot that listens to both gets two requests. The two copies are queued one after the other, but they can arrive in either order. A consumer that listens to both should treat them as one delivery by `messageId` and the state (`sent`, `delivered`, `failed` or `cancelled`). The envelope id and the `X-SMSGate-Delivery` id are different on each request, so they do not match the two copies. Incoming event names are the same. The `messageId` value is not: see Migration.
 - The same four `message:` names are accepted in a version 1 `.gbconfig` file, in the bot editor and on `POST /webhooks`. Any other unknown event name is still rejected. The file stays version 1, so an existing file imports unchanged.
 
 ### Changed
 
 - **One id per message.** The webhook `messageId`, the row in the incoming list, the cloud inbox upload and an MMS attachment download all use the same id. An SMS id looks like `text:` and hex. An RCS notification looks like `rcs:` and hex. An MMS id looks like `mms:` or `mms-header:` and hex, taken from the carrier Message-ID when the message has one. Without that header, the id is a digest that also includes the Android conversation, so two conversations that share a second and the same text stay apart. See [docs/MMS.md](docs/MMS.md#message-id-and-deduplication).
 - An update rewrites stored SMS, data-SMS and RCS ids, and pending SMS and data uploads, from the older signed number to that hex form. MMS rows already on the phone keep their older `mms:` id. A later refresh does not save them a second time, and an attachment stored under the older id can still be downloaded with it.
-- A message that was saved while cloud upload was off, or while no encryption passphrase was set, is uploaded when the phone sees it again. A second upload of the same id is ignored.
+- A message that was saved while cloud upload was off, or while no encryption passphrase was set, is uploaded when you export the inbox. A second look at the same SMS, which is what the inbox observer does after the broadcast, does not upload it again. An export of a message that was already uploaded still uploads it again, for a new cloud account. Upstream says the server ignores a second copy of the same id. A message uploaded before 1.8.0 used a different id, so an export after the update can store a second copy in the cloud.
 - A delivery report that arrives with no status PDU is treated as delivered. A report that contains a PDU the app cannot read still leaves the message as it was.
 
 ### Migration
 
 - No new config file is required. Bots, routes, filters, pictures and voice introductions import as before.
-- A routine that only understands `sms:received` and `mms:downloaded` does not need a change. Those events are the same.
-- A routine that stored the old SMS `messageId` (hex with no `text:` prefix) or the MMS provider row number will see new ids after the update. Match on `deviceId` and `messageId` together. Do not subscribe a bot to both `sms:sent` and `message:sent` unless two requests are wanted.
+- A routine that only understands `sms:received` and `mms:downloaded` does not need a new event name. The fields are the same. The `messageId` value changed: an SMS that used to be bare hex is now `text:` and that hex, and an MMS that used to be the provider row number is now `mms:` and a hash. See [docs/MMS.md](docs/MMS.md#message-id-and-deduplication).
+- A routine that stored the old SMS `messageId` or the MMS provider row number will see new ids after the update. Match on `deviceId` and `messageId` together. Do not subscribe a bot to both `sms:sent` and `message:sent` unless two requests are wanted. If it does, dedupe on `messageId` and the state, not on the envelope id or `X-SMSGate-Delivery`.
+- There is no migration back to 1.7.1. Before upgrading, export the `.gbconfig` and keep the 1.7.1 APK. Installing 1.7.1 again means uninstalling this version first, which drops the incoming list, pending cloud uploads and stored MMS attachments. The export brings the bots back.
+- The names `message:sent`, `message:delivered`, `message:failed` and `message:cancelled` need app 1.8.0 or later. Version 1.7 rejects them and says the event is one a bot can't get.
 
 ## 1.7.1
 

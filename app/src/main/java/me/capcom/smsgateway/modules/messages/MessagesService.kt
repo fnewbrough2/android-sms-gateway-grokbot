@@ -473,17 +473,18 @@ class MessagesService(
             null
         }
 
-        if (message == null) {
+        if (message == null || !message.isStatusReportMessage()) {
             logsService.insert(
                 LogEntry.Priority.WARN,
                 MODULE_NAME,
-                "Delivery report has no parsable PDU, leaving recipient state unchanged",
+                "Delivery report has no status-report PDU, leaving recipient state unchanged",
                 mapOf(
                     "format" to format,
                     "pdu" to pdu.joinToString("") { "%02x".format(it) },
+                    "parsed" to (message != null),
                 )
             )
-            return deliveryOutcome(pdu, format, null, null)
+            return deliveryOutcome(pdu, format, message?.status, message?.serviceCenterAddress, false)
         }
 
         val rawStatus = message.status
@@ -499,7 +500,7 @@ class MessagesService(
                 "scAddress" to scAddress,
             )
         )
-        return deliveryOutcome(pdu, format, rawStatus, scAddress)
+        return deliveryOutcome(pdu, format, rawStatus, scAddress, true)
     }
 
     private fun mmsErrorToMessage(resultCode: Int): String {

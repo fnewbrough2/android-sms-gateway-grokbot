@@ -15,6 +15,14 @@ class DeliveryOutcomeTest {
     }
 
     @Test
+    fun `a parsed message that is not a status report leaves the state unchanged`() {
+        assertEquals(
+            DeliveryOutcome.Unparsable,
+            deliveryOutcome(pdu, "3gpp", 0, SC, isStatusReport = false),
+        )
+    }
+
+    @Test
     fun `a PDU that cannot be parsed leaves the state unchanged`() {
         assertEquals(
             DeliveryOutcome.Unparsable,

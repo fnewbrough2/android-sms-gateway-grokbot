@@ -63,7 +63,11 @@ class GbConfigReaderTest {
         )
         assertEquals(listOf("sms:sent", "message:sent", "message:delivered"), config.bots.single().events)
         assertEquals(
-            listOf("bots[0].events listens to both sms:sent and message:sent, so this bot gets two requests for one state"),
+            listOf(
+                "bots[0].events listens to both sms:sent and message:sent, so this bot gets two requests for one state",
+                "bots[0].events uses message:sent, message:delivered, which needs app 1.8.0 or later. " +
+                    "Version 1.7 rejects that name and says the event is one a bot can't get.",
+            ),
             config.warnings,
         )
     }
