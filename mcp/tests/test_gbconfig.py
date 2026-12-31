@@ -214,8 +214,10 @@ class ListBotsTest(unittest.TestCase):
         self.assertTrue(mixed["ok"])
         self.assertEqual(legacy["bots"][0]["id"], "atlas")
         self.assertFalse(unknown["ok"])
-        self.assertIn("event", unknown["error"])
-        self.assertNotIn("sms:batch:received", unknown["error"])
+        self.assertIn("sms:batch:received", unknown["error"])
+        self.assertIn("sms:received", unknown["error"])
+        self.assertIn("message:sent", unknown["error"])
+        self.assertNotIn("example.com", unknown["error"])
 
     def test_missing_path(self):
         result = list_bots_tool(env={})

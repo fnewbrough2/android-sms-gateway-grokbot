@@ -6,9 +6,13 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.checkbox.MaterialCheckBox
 import androidx.core.view.isVisible
 import com.google.android.material.switchmaterial.SwitchMaterial
 import me.capcom.smsgateway.R
@@ -32,6 +36,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowToast
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -75,6 +80,44 @@ class TargetEditFragmentTest {
         }
         open(target).save()
         assertEquals(target, saved(target))
+    }
+
+    @Test
+    fun `both event families ask before the editor closes`() {
+        val target = gateway.addTarget()
+        val screen = open(target)
+        assertEquals(
+            gateway.context.getString(R.string.event_family_hint),
+            screen.findViewById<TextView>(R.id.textEventsHint).text.toString()
+        )
+
+        val events = screen.findViewById<ViewGroup>(R.id.layoutEvents)
+        val boxes = (0 until events.childCount).map { events.getChildAt(it) as MaterialCheckBox }
+        boxes.single { it.text == "Message sent" }.isChecked = true
+        boxes.single { it.text == "SMS sent (older name)" }.isChecked = true
+
+        val warning = screen.findViewById<TextView>(R.id.textEventWarning)
+        assertTrue(warning.isVisible)
+        assertTrue(warning.text.toString(), warning.text.contains("Message sent and SMS sent (older name)"))
+        assertTrue(warning.text.toString(), warning.text.contains("not notified twice"))
+        assertFalse(warning.text.contains("sms:sent"))
+
+        screen.save()
+        assertFalse(controller.get().isFinishing)
+        val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+        assertTrue(dialog.isShowing)
+        assertTrue(dialog.findViewById<TextView>(android.R.id.message)!!.text.contains("Message sent"))
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(target.events, saved(target).events)
+
+        screen.save()
+        val again = ShadowDialog.getLatestDialog() as AlertDialog
+        assertTrue(again.isShowing)
+        again.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(controller.get().isFinishing)
+        assertTrue(saved(target).events.toString(), saved(target).events.containsAll(listOf("message:sent", "sms:sent")))
     }
 
     @Test

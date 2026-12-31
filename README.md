@@ -24,8 +24,20 @@ Now open **Grok Bot setup** on the Home tab, allow access to your messages, send
 
 The bot's part is also available as [a skill you can install in Grok Bot](docs/GROKBOT_SETUP_SKILL.md).
 
+## Upgrading from 1.7.x to 1.8.0
+
+Your bots, pictures and settings stay when 1.8.0 installs over the app you already have. Do the export first, so you can go back.
+
+1. **Export with keys.** On the Grok Bot tab, tap **Export bots, routes and filters** and choose **With keys, encrypted**. Type a passphrase twice, at least 12 characters. **Without keys** writes a file whose secrets are blank, so it is not a backup of your keys. The steps are under [Export](#export).
+2. **Keep the 1.7.1 APK.** Download [sms-gateway-grokbot-v1.7.1.apk](../../releases/download/v1.7.1/sms-gateway-grokbot-v1.7.1.apk) from the [1.7.1 release](../../releases/tag/v1.7.1) and leave that file where you can find it. The app cannot move its data back to 1.7.1, so this file is the way back.
+3. **Check the signing key before you install.** 1.8.0 has to be signed with the same key as the 1.7.1 already on the phone. A release APK from the [releases page](../../releases) uses that key. A debug APK from Actions has its own key unless [the signing key](#signing-key) is set up. Android then refuses to install it over 1.7.1. Uninstalling to get past that deletes the bots and their keys. Stop if the keys differ, and use the encrypted export from step 1. The same note is in [Install on Android 17](#install-on-android-17).
+4. **Install 1.8.0** from the [releases page](../../releases) over the app that is already there. Do not uninstall first.
+5. **Prove the upgrade before you import anything.** Open the app, send a test ping, and text the phone once. The bots that were already there should still answer. Import a config only after that works, and only if the file has something the phone does not. Re-importing updates a bot that is already on the phone when the file has the same id, or else the same prefix, such as `Atlas:`. It does not add a second copy of that bot, and it does not remove bots the file never mentions. A bot the phone has never seen is added beside the ones you already have.
+6. **Go back if you need to.** Uninstall 1.8.0. That drops the list of incoming messages, anything waiting to upload, and stored attachments. Install the 1.7.1 APK you kept, then import the encrypted file from step 1. There is no other way to undo the upgrade.
+
 ## Contents
 
+- [Upgrading from 1.7.x to 1.8.0](#upgrading-from-17x-to-180)
 - [Install on Android 17](#install-on-android-17)
 - [Set up in detail](#set-up-in-detail)
 - [Where your messages go](#where-your-messages-go)
@@ -108,9 +120,9 @@ A config file can bring pictures too, in the field [`avatar`](#make-a-config-fil
 Both are off until you set them in the bot's **Options** or in the config file.
 
 - **Largest number of requests per hour.** The bot gets at most this many requests in any 60 minutes. Test pings and retries count too. More messages wait in the queue and are sent when the hour allows it. Other bots are not held up. For Grok Bot, 180 stays below its [200 runs per hour](#limits-you-should-know).
-- **Collect text messages for seconds.** The first text waits this long, up to 60 seconds. All texts for the bot that arrive in the meantime, SMS and RCS, go out in one signed request, up to 100 and up to the bot's *Largest request*. The event is then `sms:batch:received`, and `payload.messages` is a list of what `payload` is in `sms:received`. A text that is alone still arrives as `sms:received`. MMS are never collected. Texts that wait for the hourly limit are joined the same way.
+- **Collect text messages for seconds.** The first text waits this long, up to 60 seconds. Texts for this bot that arrive in that time, SMS and RCS, go out together in one signed request, up to 100 and up to the bot's *Largest request*. You still choose **SMS and RCS received** for the bot. There is no extra event to turn on, and `sms:batch:received` is not one a bot can subscribe to. That is only the name on the combined request, and `payload.messages` is the list of texts. A text that arrives alone is still one `sms:received`. MMS are never collected. Texts that wait for the hourly limit are joined the same way.
 
-A receiver that only knows `sms:received` ignores the batch, so change it before you turn this on.
+A bot that only understands one text at a time ignores the combined request, so teach it that before you turn this on.
 
 ### Earlier messages
 

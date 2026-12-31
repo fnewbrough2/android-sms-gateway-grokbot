@@ -113,6 +113,29 @@ EVENT_PAIRS = (
     ("sms:failed", "message:failed"),
     ("sms:cancelled", "message:cancelled"),
 )
+# The same words as the checkboxes in the bot editor.
+EVENT_TITLES = {
+    "sms:received": "SMS and RCS received",
+    "mms:downloaded": "MMS received, with attachments",
+    "mms:received": "MMS announced, before its download",
+    "message:sent": "Message sent",
+    "message:delivered": "Message delivered",
+    "message:failed": "Message failed, with the reason",
+    "message:cancelled": "Message cancelled",
+    "sms:sent": "SMS sent (older name)",
+    "sms:delivered": "SMS delivered (older name)",
+    "sms:failed": "SMS failed, with the reason (older name)",
+    "sms:cancelled": "SMS cancelled (older name)",
+    "sms:data-received": "Data SMS received",
+    "system:ping": "Heartbeat",
+    "app:started": "Gateway started",
+}
+STATE_WORDS = {
+    "message:sent": "sent",
+    "message:delivered": "delivered",
+    "message:failed": "failed",
+    "message:cancelled": "cancelled",
+}
 FILTER_LISTS = ("allowedSenders", "blockedSenders", "blockedKeywords", "requiredPrefixes", "requiredKeywords")
 FILTER_FLAGS = ("dropShortCodes", "dropOtp", "ignoreSelfEcho")
 
@@ -131,27 +154,38 @@ class ConfigError(Exception):
 # Checks
 
 
+def _bot_label(bot, path):
+    """The name a person gave the bot, so a note is not a field path."""
+    return bot.get("name") or bot.get("id") or bot.get("prefix") or path.rstrip(".") or "This bot"
+
+
 def duplicate_event_notes(config):
     """Notes for a bot that listens to both names of one outgoing state.
 
-    The file is still valid. Each name is delivered, so the bot gets two requests.
+    The file is still valid. The bot gets two notifications, and the person who
+    received the text does not.
     """
     notes = []
     for index, bot in enumerate(config.get("bots") or []):
         if not isinstance(bot, dict):
             continue
-        events = set(_texts(bot, "events", f"bots[{index}].") or [])
-        name = bot.get("name") or bot.get("id") or bot.get("prefix") or f"bots[{index}]"
+        events = _texts(bot, "events", f"bots[{index}].") or []
+        name = _bot_label(bot, f"bots[{index}]")
+        chosen = set(events)
         for legacy, modern in EVENT_PAIRS:
-            if legacy in events and modern in events:
+            if legacy in chosen and modern in chosen:
                 notes.append(
-                    f"Note: {name} listens to both {legacy} and {modern}, so it gets two requests."
+                    f"Note: {name} gets two notifications when a message is {STATE_WORDS[modern]}, "
+                    f"from {EVENT_TITLES[modern]} and {EVENT_TITLES[legacy]}. "
+                    "Keep one of those. The person who received the text is not notified twice."
                 )
-        modern = sorted(event for event in events if event.startswith("message:"))
+        modern = [event for event in events if event.startswith("message:")]
         if modern:
             notes.append(
-                f"Note: {name} uses {', '.join(modern)}, which needs app 1.8.0 or later. "
-                "Version 1.7 rejects that name and says the event is one a bot can't get."
+                f"Note: {name} uses {' · '.join(EVENT_TITLES[event] for event in modern)}. "
+                "This file imports fine here. "
+                "That only matters if the file goes back to a phone with version 1.7, "
+                "which will refuse those names."
             )
     return notes
 
@@ -287,8 +321,13 @@ def _validate_bot(bot, path):
         _int_in(bot, name, path, limits)
     for name in BOT_LISTS:
         _texts(bot, name, path)
-    if any(event and event not in BOT_EVENTS for event in _texts(bot, "events", path)):
-        raise ConfigError(f"{path}events has an event that a bot can't get")
+    events = _texts(bot, "events", path) or []
+    bad = next((event for event in events if event and event not in BOT_EVENTS), None)
+    if bad:
+        raise ConfigError(
+            f"{_bot_label(bot, path)} has {bad}, which a bot can't get. "
+            f"Use one of: {', '.join(BOT_EVENTS)}."
+        )
     _validate_avatar(_text(bot, "avatar", path), path)
     # A bad introduction is left out. It does not refuse the bot.
     voice_intro(_text(bot, "voiceIntro", path))

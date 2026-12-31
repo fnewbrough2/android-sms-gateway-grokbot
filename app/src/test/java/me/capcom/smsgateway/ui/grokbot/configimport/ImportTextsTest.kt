@@ -47,7 +47,10 @@ class ImportTextsTest {
             "New address, and the stored key will be used for it. Until now: ${gateway.url("/juno")}",
             texts.warning(plan.bots[1])
         )
-        assertEquals("hermes: · Signature", texts.details(plan.bots[2]))
+        assertEquals(
+            "hermes: · Signature · Will get: SMS and RCS received, MMS received, with attachments",
+            texts.details(plan.bots[2])
+        )
     }
 
     @Test
@@ -63,9 +66,9 @@ class ImportTextsTest {
         )
         assertEquals(
             listOf(
-                "No prefix · Signature · New picture",
-                "No prefix · Signature · Removes the picture",
-                "No prefix · Signature",
+                "No prefix · Signature · Will get: SMS and RCS received, MMS received, with attachments · New picture",
+                "No prefix · Signature · Will get: SMS and RCS received, MMS received, with attachments · Removes the picture",
+                "No prefix · Signature · Will get: SMS and RCS received, MMS received, with attachments",
             ),
             plan.bots.map(texts::details)
         )

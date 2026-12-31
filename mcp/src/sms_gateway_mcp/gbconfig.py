@@ -97,10 +97,25 @@ def _validate(data: dict) -> None:
     errors = sorted(validator.iter_errors(data), key=lambda err: [str(part) for part in err.absolute_path])
     if not errors:
         return
+    refusal = _event_refusal(errors[0])
+    if refusal:
+        raise GatewayError(refusal)
     location = "/".join(str(part) for part in errors[0].absolute_path)
     if location:
         raise GatewayError(f"The config does not match gbconfig v1 at {location}.")
     raise GatewayError("The config does not match gbconfig v1.")
+
+
+def _event_refusal(err) -> str | None:
+    """Name a rejected event and the ones a bot can get. Other values stay out of the message."""
+    if err.validator != "enum" or "events" not in err.absolute_path:
+        return None
+    bad = err.instance
+    allowed = err.validator_value
+    if not isinstance(bad, str) or not bad or len(bad) > 80 or not isinstance(allowed, list):
+        return None
+    names = ", ".join(str(item) for item in allowed)
+    return f"{bad} is not an event a bot can get. Use one of: {names}."
 
 
 def _schema_validator() -> Draft202012Validator:

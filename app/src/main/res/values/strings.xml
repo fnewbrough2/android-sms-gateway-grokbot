@@ -344,7 +344,10 @@
     <string name="event_sms_received">SMS and RCS received</string>
     <string name="event_mms_downloaded">MMS received, with attachments</string>
     <string name="event_mms_received">MMS announced, before its download</string>
-    <string name="event_both_names">Saved. This bot gets two requests for each of these, because it listens to both names: %1$s</string>
+    <string name="event_family_hint">Pick one family. The Message names and the older SMS names are the same notification.</string>
+    <string name="event_both_names">This bot gets two notifications for one update, because both %1$s are checked. Keep one of them. The person who received the text is not notified twice.</string>
+    <string name="event_keep_both">Keep both</string>
+    <string name="event_go_back">Go back</string>
     <string name="event_message_sent">Message sent</string>
     <string name="event_message_delivered">Message delivered</string>
     <string name="event_message_failed">Message failed, with the reason</string>
@@ -368,7 +371,7 @@
     <string name="target_max_per_hour_hint">0 is no limit. More messages wait until the hour allows them. Grok Bot runs a routine 200 times an hour, so 180 is a safe limit</string>
     <string name="target_max_per_hour_error">Enter a number of requests from 0 to 3600</string>
     <string name="target_coalesce">Collect text messages for seconds</string>
-    <string name="target_coalesce_hint">0 sends each one at once. With 10, all texts of 10 seconds arrive as one sms:batch:received event. The bot has to understand that event</string>
+    <string name="target_coalesce_hint">0 sends each text on its own. With 10, the texts from those 10 seconds go out together in one request. There is no separate event to turn on for that. The bot has to understand a request that holds several texts.</string>
     <string name="target_coalesce_error">Enter a number of seconds from 0 to 60</string>
     <string name="target_delete">Delete bot</string>
     <string name="target_delete_confirm">Delete %1$s? Its key is removed from this phone.</string>
@@ -536,6 +539,8 @@
     <string name="import_bot_keywords">Keywords: %1$s</string>
     <string name="import_bot_replies">Can reply into conversations</string>
     <string name="import_bot_recent">Gets earlier messages</string>
+    <string name="import_bot_events">Will get: %1$s</string>
+    <string name="import_bot_no_events">Will get no events</string>
     <string name="import_bot_picture">New picture</string>
     <string name="import_bot_no_picture">Removes the picture</string>
     <string name="import_bot_voice">Spoken introduction</string>

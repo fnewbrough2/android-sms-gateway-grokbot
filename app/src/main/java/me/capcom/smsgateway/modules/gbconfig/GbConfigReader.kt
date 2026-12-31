@@ -210,17 +210,23 @@ object GbConfigReader {
             morePrefixes = json.texts("morePrefixes", path),
             events = json.texts("events", path)?.onEach { event ->
                 if (WebhookTargetsService.EVENTS.none { it.value == event }) {
-                    fail("${path}events has an event that a bot can't get")
+                    val valid = WebhookTargetsService.EVENTS.joinToString(", ") { it.value }
+                    fail("${json.who(path)} has $event, which a bot can't get. Use one of: $valid.")
                 }
             }.also { events ->
                 val names = events.orEmpty()
+                val who = json.who(path)
                 WebhookTargetsService.duplicateEventNames(names).forEach { (legacy, modern) ->
-                    warnings += "${path}events listens to both $legacy and $modern, so this bot gets two requests for one state"
+                    warnings += "$who gets two notifications when a message is ${stateWord(modern)}, " +
+                        "from ${eventTitle(modern)} and ${eventTitle(legacy)}. " +
+                        "Keep one of those. The person who received the text is not notified twice."
                 }
                 val modern = names.filter { it.startsWith("message:") }
                 if (modern.isNotEmpty()) {
-                    warnings += "${path}events uses ${modern.joinToString()}, which needs app 1.8.0 or later. " +
-                        "Version 1.7 rejects that name and says the event is one a bot can't get."
+                    warnings += "$who uses ${modern.joinToString(" · ") { eventTitle(it) }}. " +
+                        "This file imports fine on this phone. " +
+                        "That only matters if you take the file back to a phone with version 1.7, " +
+                        "which will refuse those names."
                 }
             },
             avatar = json.text("avatar", path)?.let { ConfigAvatar.parse(it, "${path}avatar") },
@@ -341,6 +347,40 @@ object GbConfigReader {
     }
 
     private fun JsonObject.value(name: String): JsonElement? = get(name)?.takeUnless { it.isJsonNull }
+
+    /** The name a person gave the bot, or its id, so a warning is not a field path. */
+    private fun JsonObject.who(path: String): String =
+        text("name", path)?.takeIf { it.isNotEmpty() }
+            ?: text("id", path)?.takeIf { it.isNotEmpty() }
+            ?: text("prefix", path)?.takeIf { it.isNotEmpty() }
+            ?: "This bot"
+
+    /** The same words as the checkboxes in the bot editor. */
+    private fun eventTitle(event: String): String = when (event) {
+        "sms:received" -> "SMS and RCS received"
+        "mms:downloaded" -> "MMS received, with attachments"
+        "mms:received" -> "MMS announced, before its download"
+        "message:sent" -> "Message sent"
+        "message:delivered" -> "Message delivered"
+        "message:failed" -> "Message failed, with the reason"
+        "message:cancelled" -> "Message cancelled"
+        "sms:sent" -> "SMS sent (older name)"
+        "sms:delivered" -> "SMS delivered (older name)"
+        "sms:failed" -> "SMS failed, with the reason (older name)"
+        "sms:cancelled" -> "SMS cancelled (older name)"
+        "sms:data-received" -> "Data SMS received"
+        "system:ping" -> "Heartbeat"
+        "app:started" -> "Gateway started"
+        else -> event
+    }
+
+    private fun stateWord(modern: String): String = when (modern) {
+        "message:sent" -> "sent"
+        "message:delivered" -> "delivered"
+        "message:failed" -> "failed"
+        "message:cancelled" -> "cancelled"
+        else -> modern
+    }
 
     private fun JsonObject.text(name: String, path: String): String? =
         value(name)?.let { text(it, path + name) }

@@ -4,7 +4,7 @@ The first release of SMS Gateway (Grok Bot). Changes compared to upstream [capco
 
 ## 1.8.0
 
-Older `.gbconfig` and `.gbconfig.enc` files import as before, and an update keeps all bots, pictures, introductions and settings. Nothing new has to be turned on.
+Older `.gbconfig` and `.gbconfig.enc` files import as before, and an update keeps all bots, pictures, introductions and settings. Nothing new has to be turned on. How to move from 1.7.x, including the export and the way back, is in [Upgrading from 1.7.x to 1.8.0](README.md#upgrading-from-17x-to-180).
 
 This release brings in upstream v1.80.4, v1.81.0 and v1.81.1 (commits `1b948c6`, `d5c5a11`, `a9db8cb`, `2974073` and `91fa8a4`, on top of v1.80.3 at `7c56ca2`).
 
@@ -27,7 +27,7 @@ This release brings in upstream v1.80.4, v1.81.0 and v1.81.1 (commits `1b948c6`,
 - No new config file is required. Bots, routes, filters, pictures and voice introductions import as before.
 - A routine that only understands `sms:received` and `mms:downloaded` does not need a new event name. The fields are the same. The `messageId` value changed: an SMS that used to be bare hex is now `text:` and that hex, and an MMS that used to be the provider row number is now `mms:` and a hash. See [docs/MMS.md](docs/MMS.md#message-id-and-deduplication).
 - A routine that stored the old SMS `messageId` or the MMS provider row number will see new ids after the update. Match on `deviceId` and `messageId` together. Do not subscribe a bot to both `sms:sent` and `message:sent` unless two requests are wanted. If it does, dedupe on `messageId` and the state, not on the envelope id or `X-SMSGate-Delivery`.
-- There is no migration back to 1.7.1. Before upgrading, export the `.gbconfig` and keep the 1.7.1 APK. Installing 1.7.1 again means uninstalling this version first, which drops the incoming list, pending cloud uploads and stored MMS attachments. The export brings the bots back.
+- There is no migration back to 1.7.1. Before upgrading, follow [Upgrading from 1.7.x to 1.8.0](README.md#upgrading-from-17x-to-180): export with keys, keep the 1.7.1 APK, and check that 1.8.0 is signed with the same key. Installing 1.7.1 again means uninstalling this version first, which drops the incoming list, pending cloud uploads and stored MMS attachments. The export brings the bots back.
 - The names `message:sent`, `message:delivered`, `message:failed` and `message:cancelled` need app 1.8.0 or later. Version 1.7 rejects them and says the event is one a bot can't get.
 
 ## 1.7.1

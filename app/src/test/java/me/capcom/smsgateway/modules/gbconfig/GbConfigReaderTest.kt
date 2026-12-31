@@ -58,18 +58,34 @@ class GbConfigReaderTest {
     @Test
     fun `both names of one state are kept and noted`() {
         val config = read(
-            """{"version":1,"bots":[{"id":"atlas","webhookUrl":"https://example.com/hooks/atlas",
+            """{"version":1,"bots":[{"id":"atlas","name":"Atlas","webhookUrl":"https://example.com/hooks/atlas",
               "events":["sms:sent","message:sent","message:delivered"]}]}"""
         )
         assertEquals(listOf("sms:sent", "message:sent", "message:delivered"), config.bots.single().events)
         assertEquals(
             listOf(
-                "bots[0].events listens to both sms:sent and message:sent, so this bot gets two requests for one state",
-                "bots[0].events uses message:sent, message:delivered, which needs app 1.8.0 or later. " +
-                    "Version 1.7 rejects that name and says the event is one a bot can't get.",
+                "Atlas gets two notifications when a message is sent, " +
+                    "from Message sent and SMS sent (older name). " +
+                    "Keep one of those. The person who received the text is not notified twice.",
+                "Atlas uses Message sent · Message delivered. " +
+                    "This file imports fine on this phone. " +
+                    "That only matters if you take the file back to a phone with version 1.7, " +
+                    "which will refuse those names.",
             ),
             config.warnings,
         )
+    }
+
+    @Test
+    fun `an unknown event is named with the events a bot can get`() {
+        val message = error(
+            """{"version":1,"bots":[{"id":"atlas","name":"Atlas","webhookUrl":"https://example.com/hooks/atlas",
+              "events":["sms:received","sms:batch:received"]}]}"""
+        )
+        assertTrue(message, message.contains("Atlas has sms:batch:received"))
+        assertTrue(message, message.contains("sms:received"))
+        assertTrue(message, message.contains("message:sent"))
+        assertFalse(message.contains("bots[0]"))
     }
 
     @Test
