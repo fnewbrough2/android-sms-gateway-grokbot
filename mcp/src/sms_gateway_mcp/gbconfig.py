@@ -114,8 +114,51 @@ def _event_refusal(err) -> str | None:
     allowed = err.validator_value
     if not isinstance(bad, str) or not bad or len(bad) > 80 or not isinstance(allowed, list):
         return None
-    names = ", ".join(str(item) for item in allowed)
-    return f"{bad} is not an event a bot can get. Use one of: {names}."
+    return f"{bad} is not an event a bot can get. Use one of: {_event_choices(allowed)}."
+
+
+_EVENT_LABELS = {
+    "sms:received": "SMS and RCS received",
+    "mms:downloaded": "MMS received, with attachments",
+    "mms:received": "MMS announced, before its download",
+    "message:sent": "Message sent",
+    "message:delivered": "Message delivered",
+    "message:failed": "Message failed, with the reason",
+    "message:cancelled": "Message cancelled",
+    "sms:sent": "SMS sent",
+    "sms:delivered": "SMS delivered",
+    "sms:failed": "SMS failed",
+    "sms:cancelled": "SMS cancelled",
+    "sms:data-received": "Data SMS received",
+    "system:ping": "Heartbeat",
+    "app:started": "Gateway started",
+}
+_RECOMMENDED_EVENTS = (
+    "sms:received",
+    "mms:downloaded",
+    "mms:received",
+    "message:sent",
+    "message:delivered",
+    "message:failed",
+    "message:cancelled",
+    "sms:data-received",
+    "system:ping",
+    "app:started",
+)
+_OLDER_EVENTS = ("sms:sent", "sms:delivered", "sms:failed", "sms:cancelled")
+
+
+def _event_choices(allowed: list) -> str:
+    """Recommended names first, then the four older outgoing names."""
+    known = {str(item) for item in allowed}
+    recommended = [name for name in _RECOMMENDED_EVENTS if name in known]
+    older = [name for name in _OLDER_EVENTS if name in known]
+    rest = [str(item) for item in allowed if str(item) not in recommended and str(item) not in older]
+    labels = [_EVENT_LABELS.get(name, name) for name in recommended + rest]
+    text = " · ".join(labels)
+    if older:
+        text += ". Older: " + " · ".join(_EVENT_LABELS.get(name, name) for name in older)
+    return text
 
 
 def _schema_validator() -> Draft202012Validator:

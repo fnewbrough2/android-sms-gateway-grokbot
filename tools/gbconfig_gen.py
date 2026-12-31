@@ -154,6 +154,28 @@ class ConfigError(Exception):
 # Checks
 
 
+def event_choices():
+    """Recommended names first, then the four older outgoing names."""
+    recommended = (
+        "sms:received",
+        "mms:downloaded",
+        "mms:received",
+        "message:sent",
+        "message:delivered",
+        "message:failed",
+        "message:cancelled",
+        "sms:data-received",
+        "system:ping",
+        "app:started",
+    )
+    older = ("sms:sent", "sms:delivered", "sms:failed", "sms:cancelled")
+    return (
+        " · ".join(EVENT_TITLES[name] for name in recommended)
+        + ". Older: "
+        + " · ".join(EVENT_TITLES[name].split(" (")[0] for name in older)
+    )
+
+
 def _bot_label(bot, path):
     """The name a person gave the bot, so a note is not a field path."""
     return bot.get("name") or bot.get("id") or bot.get("prefix") or path.rstrip(".") or "This bot"
@@ -326,7 +348,7 @@ def _validate_bot(bot, path):
     if bad:
         raise ConfigError(
             f"{_bot_label(bot, path)} has {bad}, which a bot can't get. "
-            f"Use one of: {', '.join(BOT_EVENTS)}."
+            f"Use one of: {event_choices()}."
         )
     _validate_avatar(_text(bot, "avatar", path), path)
     # A bad introduction is left out. It does not refuse the bot.

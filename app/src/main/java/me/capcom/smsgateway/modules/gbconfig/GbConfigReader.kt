@@ -210,8 +210,7 @@ object GbConfigReader {
             morePrefixes = json.texts("morePrefixes", path),
             events = json.texts("events", path)?.onEach { event ->
                 if (WebhookTargetsService.EVENTS.none { it.value == event }) {
-                    val valid = WebhookTargetsService.EVENTS.joinToString(", ") { it.value }
-                    fail("${json.who(path)} has $event, which a bot can't get. Use one of: $valid.")
+                    fail("${json.who(path)} has $event, which a bot can't get. Use one of: ${validEvents()}.")
                 }
             }.also { events ->
                 val names = events.orEmpty()
@@ -372,6 +371,25 @@ object GbConfigReader {
         "system:ping" -> "Heartbeat"
         "app:started" -> "Gateway started"
         else -> event
+    }
+
+    /** Recommended names first. The four older outgoing names are a separate group. */
+    private fun validEvents(): String {
+        val recommended = listOf(
+            "sms:received",
+            "mms:downloaded",
+            "mms:received",
+            "message:sent",
+            "message:delivered",
+            "message:failed",
+            "message:cancelled",
+            "sms:data-received",
+            "system:ping",
+            "app:started",
+        )
+        val older = listOf("sms:sent", "sms:delivered", "sms:failed", "sms:cancelled")
+        return recommended.joinToString(" · ") { eventTitle(it) } +
+            ". Older: " + older.joinToString(" · ") { eventTitle(it).substringBefore(" (") }
     }
 
     private fun stateWord(modern: String): String = when (modern) {

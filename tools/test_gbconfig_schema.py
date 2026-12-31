@@ -182,9 +182,11 @@ class SchemaFixturesTest(unittest.TestCase):
         self.assertIn("sms:batch:received", unknown["bots"][0]["events"])
         with self.assertRaises(gen.ConfigError) as caught:
             gen.validate(unknown)
-        self.assertIn("sms:batch:received", str(caught.exception))
-        self.assertIn("sms:received", str(caught.exception))
-        self.assertIn("message:sent", str(caught.exception))
+        message = str(caught.exception)
+        self.assertIn("sms:batch:received", message)
+        self.assertIn("Message sent", message)
+        self.assertIn("Older: SMS sent", message)
+        self.assertLess(message.index("Message sent"), message.index("Older:"))
         with self.assertRaises(ValidationError):
             self.validator.validate(unknown)
 

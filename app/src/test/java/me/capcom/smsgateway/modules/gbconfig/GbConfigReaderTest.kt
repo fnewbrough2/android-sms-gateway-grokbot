@@ -83,8 +83,9 @@ class GbConfigReaderTest {
               "events":["sms:received","sms:batch:received"]}]}"""
         )
         assertTrue(message, message.contains("Atlas has sms:batch:received"))
-        assertTrue(message, message.contains("sms:received"))
-        assertTrue(message, message.contains("message:sent"))
+        assertTrue(message, message.contains("Message sent"))
+        assertTrue(message, message.contains("Older: SMS sent"))
+        assertTrue(message.indexOf("Message sent") < message.indexOf("Older:"))
         assertFalse(message.contains("bots[0]"))
     }
 

@@ -344,7 +344,7 @@
     <string name="event_sms_received">SMS and RCS received</string>
     <string name="event_mms_downloaded">MMS received, with attachments</string>
     <string name="event_mms_received">MMS announced, before its download</string>
-    <string name="event_family_hint">Pick one family. The Message names and the older SMS names are the same notification.</string>
+    <string name="event_family_hint">New bots: use the Message names. The older SMS names are kept for existing setups.</string>
     <string name="event_both_names">This bot gets two notifications for one update, because both %1$s are checked. Keep one of them. The person who received the text is not notified twice.</string>
     <string name="event_keep_both">Keep both</string>
     <string name="event_go_back">Go back</string>
